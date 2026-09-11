@@ -50,7 +50,6 @@ model AdministrativeZone {
   hq_settlement Settlement? @relation("ZoneHQ", fields: [hq_place_id], references: [settlement_id])
 
   users            User[]
-  user_roles       UserRole[]
   settlements      Settlement[]      @relation("SettlementZone")
   pois             Poi[]
   road_segments    RoadSegment[]
@@ -62,6 +61,81 @@ model AdministrativeZone {
   @@index([level])
   @@map("administrative_zones")
   // GIST(geom) — add via raw SQL migration, see RAW_SQL_NOTES.md
+}
+
+// =====================================================================
+// [A] USERS & AUTH
+// One role, one district per user — flat, matches plan doc's users
+// table sketch. No multi-role join table until a real case needs it.
+// =====================================================================
+
+enum UserRoleType {
+  admin
+  state_officer
+  district_officer
+  pwd_engineer
+  logistician
+  driver
+  citizen
+}
+
+enum PreferredLanguage {
+  en
+  hi
+  as
+}
+
+model User {
+  user_id            String            @id @default(uuid()) @db.Uuid
+  name               String
+  phone              String?           @unique
+  email              String?           @unique
+  password_hash      String?
+  role               UserRoleType
+  district_id        Int?
+  preferred_language PreferredLanguage @default(en)
+
+  // Trust engine — Beta distribution prior (plan doc §6.2)
+  reliability_alpha Decimal @default(2) @db.Decimal(6, 2)
+  reliability_beta  Decimal @default(1) @db.Decimal(6, 2)
+  reports_confirmed Int     @default(0)
+  reports_rejected  Int     @default(0)
+  is_verified       Boolean @default(false)
+
+  fcm_token    String?
+  last_seen_at DateTime?
+  created_at   DateTime  @default(now())
+
+  // Email OTP — login alternative + forgot-password
+  otp_code_hash   String?
+  otp_expires_at  DateTime?
+
+  district       AdministrativeZone? @relation(fields: [district_id], references: [zone_id])
+  refresh_tokens RefreshToken[]
+
+  field_reports    FieldReport[]
+  route_requests   RouteRequest[]
+  notifications    Notification[]
+  driven_vehicles  Vehicle[]           @relation("VehicleCurrentDriver")
+  driven_trips     Trip[]              @relation("TripDriver")
+
+  @@index([district_id])
+  @@map("users")
+}
+
+model RefreshToken {
+  token_id    String    @id @default(uuid()) @db.Uuid
+  user_id     String    @db.Uuid
+  token_hash  String    @unique
+  device_info String?
+  expires_at  DateTime
+  revoked_at  DateTime?
+  created_at  DateTime  @default(now())
+
+  user User @relation(fields: [user_id], references: [user_id], onDelete: Cascade)
+
+  @@index([user_id])
+  @@map("refresh_tokens")
 }
 
 enum SettlementKind {
