@@ -775,7 +775,7 @@ model GpsPing {
 // =====================================================================
 
 model TransportFacility {
-  transport_id   BigInt  @id
+  transport_id   BigInt  @id @default(autoincrement())
   name           String? @db.VarChar(100)
   source_ref     String? @db.VarChar(12)
   transport_type String? @db.VarChar(30)
