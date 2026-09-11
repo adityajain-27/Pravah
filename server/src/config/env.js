@@ -21,6 +21,7 @@ export const env = {
     .split(",").map((s) => s.trim()),
 
   REDIS_URL: process.env.REDIS_URL || "redis://localhost:6379",
+  GPS_LOCATION_TTL_SECONDS: Number(process.env.GPS_LOCATION_TTL_SECONDS) || 120,
   OSRM_URL: process.env.OSRM_URL || "http://localhost:5000",
   ML_SERVICE_URL: process.env.ML_SERVICE_URL || "http://localhost:8001",
 

@@ -1,6 +1,8 @@
 import { AppError } from "../../shared/errors/app.error.js";
 import * as repo from "./gps.repository.js";
 import { emitGpsUpdate } from "../../integrations/websocket/ws.emitter.js";
+import { getLatestLocation, setLatestLocation } from "../../integrations/redis/redis.gps.js";
+import { logger } from "../../config/logger.js";
 
 // id is BigInt — doesn't survive JSON.stringify. geom comes back from
 // ST_AsGeoJSON as a JSON string; parse it into a real GeoJSON object so API
@@ -12,6 +14,39 @@ function present(ping) {
     id: ping.id.toString(),
     geom: ping.geom ? JSON.parse(ping.geom) : null,
   };
+}
+
+function liveLocation(ping, requester) {
+  const coordinates = ping.geom?.coordinates ?? [ping.lng, ping.lat];
+  return {
+    ...ping,
+    driver_id: requester.role === "driver" ? requester.id : null,
+    latitude: coordinates[1],
+    longitude: coordinates[0],
+    ts: new Date(ping.ts).toISOString(),
+  };
+}
+
+function apiLocation(location) {
+  return {
+    id: location.id,
+    trip_id: location.trip_id,
+    vehicle_id: location.vehicle_id,
+    ts: location.ts,
+    speed_kmh: location.speed_kmh,
+    event_type: location.event_type,
+    geom: location.geom,
+  };
+}
+
+async function cacheLocation(ping, requester) {
+  try {
+    return await setLatestLocation(liveLocation(ping, requester));
+  } catch (err) {
+    // Redis is a hot cache; durable PostgreSQL ingestion must remain successful.
+    logger.error({ err, vehicle_id: ping.vehicle_id }, "Unable to update GPS Redis state");
+    return false;
+  }
 }
 
 // A driver may only report/see pings for the vehicle currently assigned to
@@ -39,7 +74,10 @@ export async function recordPing(dto, requester) {
   const ping = present(row);
   // Fire-and-forget: a dropped realtime frame shouldn't fail the ingest —
   // the row is already durably written above.
-  if (ping) emitGpsUpdate(ping);
+  if (ping) {
+    const accepted = await cacheLocation({ ...ping, ...dto, id: ping.id, geom: ping.geom }, requester);
+    if (accepted) emitGpsUpdate(ping);
+  }
   return ping;
 }
 
@@ -56,7 +94,13 @@ export async function recordPings(pings, requester) {
 
   const rows = await repo.insertPings(pings);
   const presented = rows.map(present);
-  for (const ping of presented) emitGpsUpdate(ping);
+  for (const ping of presented) {
+    const input = pings.find((candidate) =>
+      candidate.vehicle_id === ping.vehicle_id
+      && new Date(candidate.ts).getTime() === new Date(ping.ts).getTime());
+    const accepted = await cacheLocation(input ? { ...ping, ...input, id: ping.id, geom: ping.geom } : ping, requester);
+    if (accepted) emitGpsUpdate(ping);
+  }
   return presented;
 }
 
@@ -67,9 +111,14 @@ export async function getLatestForVehicle(vehicle_id, requester) {
       throw AppError.notFound("Vehicle not found");
     }
   }
+  const cached = await getLatestLocation(vehicle_id);
+  if (cached) return apiLocation(cached);
+  logger.info({ vehicle_id }, "GPS Redis miss — falling back to PostgreSQL");
   const row = await repo.latestForVehicle(vehicle_id);
   if (!row) throw AppError.notFound("No GPS pings for this vehicle yet");
-  return present(row);
+  const ping = present(row);
+  await cacheLocation(ping, requester);
+  return ping;
 }
 
 export async function getHistoryForTrip(trip_id, { since, limit }, requester) {
