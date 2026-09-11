@@ -29,33 +29,25 @@ enum ZoneSource {
 }
 
 model AdministrativeZone {
-  zone_id      Int       @id @default(autoincrement())
-  name         String
-  name_local   String?
-  lgd_code     String?
-  level        ZoneLevel
-  parent_id    Int?
+  zone_id   Int        @id @default(autoincrement())
+  name      String
+  level     ZoneLevel
+  parent_id Int?
   // geom (MULTIPOLYGON 4326) — read/write via $queryRaw only.
-  geom         Unsupported("geometry(MultiPolygon, 4326)")?
-  hq_place_id  Int?
-  population   Int?
-  area_sqkm    Decimal?  @db.Decimal(12, 3)
-  source       ZoneSource?
-  source_ref   String?
+  geom      Unsupported("geometry(MultiPolygon, 4326)")?
+  area_sqkm Decimal?   @db.Decimal(12, 3)
+  source    ZoneSource?
+  source_ref String?
 
   parent   AdministrativeZone?  @relation("ZoneParent", fields: [parent_id], references: [zone_id])
   children AdministrativeZone[] @relation("ZoneParent")
-  // HQ is a ROLE, not a table: Guwahati is a settlement that happens
-  // to be a state HQ. hq_place_id points at that settlement row.
-  hq_settlement Settlement? @relation("ZoneHQ", fields: [hq_place_id], references: [settlement_id])
 
-  users            User[]
-  settlements      Settlement[]      @relation("SettlementZone")
-  pois             Poi[]
-  road_segments    RoadSegment[]
-  disruptions      Disruption[]
-  supply_gaps      SupplyGap[]
-  alerts           Alert[]
+  users         User[]
+  pois          Poi[]
+  road_segments RoadSegment[]
+  disruptions   Disruption[]
+  supply_gaps   SupplyGap[]
+  alerts        Alert[]
 
   @@index([parent_id])
   @@index([level])
@@ -155,25 +147,16 @@ enum SettlementSource {
 }
 
 model Settlement {
-  settlement_id   Int      @id @default(autoincrement())
-  name            String
-  name_local      String?
-  kind            SettlementKind
+  settlement_id Int              @id @default(autoincrement())
+  name          String
+  kind          SettlementKind
   // geom (POINT 4326) — read/write via $queryRaw only.
-  geom            Unsupported("geometry(Point, 4326)")?
-  population      Int?
-  zone_id         Int?
-  nearest_node_id Int?
-  source          SettlementSource
-  source_ref      String
-
-  zone         AdministrativeZone? @relation("SettlementZone", fields: [zone_id], references: [zone_id])
-  nearest_node RoadNode?           @relation(fields: [nearest_node_id], references: [node_id])
-
-  hq_of_zones AdministrativeZone[] @relation("ZoneHQ")
+  geom          Unsupported("geometry(Point, 4326)")?
+  population    Int?
+  source        SettlementSource
+  source_ref    String
 
   @@unique([source, source_ref]) // identity key — NEVER name
-  @@index([zone_id])
   @@map("settlements")
   // GIST(geom), GIN trigram(name) — add via raw SQL migration
 }
@@ -221,10 +204,9 @@ model RoadNode {
   geom            Unsupported("geometry(Point, 4326)")?
   junction_degree Int?
 
-  segments_from    RoadSegment[] @relation("SegmentSourceNode")
-  segments_to      RoadSegment[] @relation("SegmentTargetNode")
-  settlements_near Settlement[]
-  pois_near        Poi[]
+  segments_from RoadSegment[] @relation("SegmentSourceNode")
+  segments_to   RoadSegment[] @relation("SegmentTargetNode")
+  pois_near     Poi[]
 
   @@map("road_nodes")
 }
@@ -781,4 +763,21 @@ model GpsPing {
   @@unique([trip_id, ts])
   @@index([vehicle_id])
   @@map("gps_pings")
+}
+
+// =====================================================================
+// [K] TRANSPORT FACILITIES  (from GIS layer: facilities - transport)
+// =====================================================================
+
+model TransportFacility {
+  transport_id   BigInt  @id
+  name           String? @db.VarChar(100)
+  source_ref     String? @db.VarChar(12)
+  transport_type String? @db.VarChar(30)
+  source         String? @db.VarChar(20)
+  // geom (POINT 4326) — read/write via $queryRaw only.
+  geom           Unsupported("geometry(Point, 4326)")?
+
+  @@map("transport_facilities")
+  // GIST(geom) — created in migration SQL
 }
