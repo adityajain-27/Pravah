@@ -10,6 +10,7 @@ import gpsRoutes from "../modules/gps/gps.routes.js";
 import roadRoutes from "../modules/infrastructure/roads/road.routes.js";
 import bridgeRoutes from "../modules/infrastructure/bridges/bridge.routes.js";
 import incidentRoutes from "../modules/incidents/incidents.routes.js";
+import predictionRoutes from "../modules/predictions/prediction.routes.js";
 
 const router = Router();
 router.use("/auth", authRoutes);
@@ -23,6 +24,7 @@ router.use("/gps", gpsRoutes);
 router.use("/roads", roadRoutes);
 router.use("/bridges", bridgeRoutes);
 router.use("/disruptions", incidentRoutes);
+router.use("/predictions", predictionRoutes);
 
 // Not end-user facing — see middleware/internal-auth.middleware.js.
 // Deliberately its own top-level prefix (not nested under /alerts) so it's

@@ -64,3 +64,11 @@ export const SNAP_AMBIGUITY_MARGIN_M = 15;
 // in schema.prisma yet — score arrives only through the ingest payload
 // until a teammate adds persistent storage for it.
 export const FIELD_REPORT_AUTO_CONFIRM_SCORE = 0.3;
+
+// Routing cost multiplier for predicted risk — Plan.md §7.2. The
+// (not-yet-built) routing module's pgRouting cost function is
+// `... * (1 + ML_RISK_WEIGHT * predicted_risk_24h)`, so a segment ML
+// flags as high-risk costs more to route through without ever being
+// marked impassable — predictions writes predicted_risk_24h, never
+// status (docs/SERVER_PLAN.md §8.4.3 / §8.9's hard rule).
+export const ML_RISK_WEIGHT = 2.0;
