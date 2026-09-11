@@ -219,14 +219,30 @@ model RoadSegment {
   surface              String?  @db.VarChar(50)
   geom                 Unsupported("geometry(LineString, 4326)")?
   length_m             Decimal? @db.Decimal(10, 2)
-  source_node          BigInt?  // Changed from Int? to BigInt?
-  target_node          BigInt?  // Changed from Int? to BigInt?
+  source_node          BigInt?  // = from_osm_node_id used in OSRM --segment-speed-file
+  target_node          BigInt?  // = to_osm_node_id   used in OSRM --segment-speed-file
   max_height_m         Decimal? @db.Decimal(5, 2)
   max_weight_t         Decimal? @db.Decimal(6, 2)
   bridge_load_rating_t Decimal? @db.Decimal(6, 2)
   gsi_susceptibility   Decimal? @db.Decimal(4, 3)
   avg_slope            Decimal? @db.Decimal(5, 2)
   practical_speed_kmh  Decimal? @db.Decimal(5, 2)
+
+  // ── OSRM disruption sync ─────────────────────────────────────────────────
+  // base_speed:    Nominal speed in km/h, computed by ner_truck_profile.lua
+  //                (highway type → maxspeed cap → 0.6× unpaved penalty).
+  //                Populated once at import time via export_base_speeds.py /
+  //                build_segments_gpkg.py.  NEVER updated after that — it is
+  //                the "road is fully clear" baseline OSRM was extracted with.
+  //
+  // current_speed: Speed (km/h) currently being sent to osrm-customize via
+  //                --segment-speed-file.  Equals base_speed when clear.
+  //                Disruption events set it lower (minimum 1.0 — OSRM rejects 0).
+  //                sync_disruptions.py queries WHERE current_speed < base_speed
+  //                every 30 min and sends ALL such segments to osrm-customize.
+  base_speed    Decimal? @db.Decimal(5, 2)
+  current_speed Decimal? @db.Decimal(5, 2)
+
   zone   AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
   source RoadNode?           @relation("SegmentSourceNode", fields: [source_node], references: [node_id])
   target RoadNode?           @relation("SegmentTargetNode", fields: [target_node], references: [node_id])
@@ -234,6 +250,7 @@ model RoadSegment {
   osm_nodes        SegmentOsmNode[]
   field_reports    FieldReport[]
   risk_scores      RiskScore[]
+
   @@index([source_node])
   @@index([target_node])
   @@index([osm_way_id])
@@ -262,6 +279,7 @@ model SegmentOsmNode {
 // =====================================================================
 
 enum Severity {
+  unknown  // pipeline cold-start / no evidence
   low
   medium
   high
@@ -274,6 +292,9 @@ enum DisruptionOrReportType {
   road_damage
   bridge_damage
   congestion
+  road_blockage      // pipeline: ROAD_BLOCKAGE
+  traffic_disruption // pipeline: TRAFFIC_DISRUPTION
+  other              // pipeline: OTHER / fallback
 }
 
 enum FieldReportStatus {
@@ -296,6 +317,9 @@ model FieldReport {
   snap_distance_m    Decimal? @db.Decimal(6, 2)
   type               DisruptionOrReportType
   severity           Severity
+  // AI-inferred incident label from field_report_processor pipeline (e.g. ROAD_BLOCKAGE).
+  // Nullable — not set until the FastAPI pipeline processes the report.
+  incident_type      String?  @db.VarChar(50)
   photo_keys         String[]
   captured_at        DateTime // drives ALL recency decay
   status             FieldReportStatus @default(pending)
