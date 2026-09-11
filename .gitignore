@@ -48,3 +48,4 @@ DEPLOYMENT_PLAN.md
 Plan.md
 SERVER_PLAN.md
 aws rds.txt
+router/data/derived/edge_to_way.pkl

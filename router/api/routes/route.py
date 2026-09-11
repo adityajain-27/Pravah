@@ -25,12 +25,16 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
+
+import pickle
 
 import httpx
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
+
+from pipeline.node_id_resolver import NodeIdResolver
 
 router = APIRouter(tags=["routing"])
 
@@ -38,10 +42,11 @@ OSRM_URL = os.getenv("OSRM_URL", "http://localhost:5000")
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 
 # ---------------------------------------------------------------------------
-# Load risk scores at startup (small CSV — fine to keep in memory)
+# Load risk scores + node-pair -> way_id lookup at startup
 # ---------------------------------------------------------------------------
 
 _risk_scores: Dict[int, float] = {}
+_edge_to_way: Dict[Tuple[int, int], int] = {}
 
 
 def _load_risk_scores() -> Dict[int, float]:
@@ -55,16 +60,59 @@ def _load_risk_scores() -> Dict[int, float]:
         return {}
 
 
-# Loaded once on first request (lazy) — avoids startup crash if CSV not yet built
+def _load_edge_to_way() -> Dict[Tuple[int, int], int]:
+    """
+    (from_node, to_node) -> way_id, both directions, since OSRM route
+    annotations don't indicate which way a node pair was traversed in.
+
+    Prefers the pre-built pickle (data/derived/edge_to_way.pkl) — deriving
+    this from the .osm.pbf via NodeIdResolver takes several minutes and a
+    few GB of RAM (a full two-pass parse over every way in the region), too
+    heavy to redo on every service start on a small box. Build it once
+    offline on a machine with RAM to spare, ship the pickle, and only fall
+    back to a live PBF parse if that pickle isn't present.
+    """
+    pickle_path = REPO_ROOT / "data" / "derived" / "edge_to_way.pkl"
+    if pickle_path.exists():
+        try:
+            with open(pickle_path, "rb") as f:
+                return pickle.load(f)
+        except Exception:
+            pass
+
+    pbf_path = REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf"
+    if not pbf_path.exists():
+        return {}
+    try:
+        resolver = NodeIdResolver(pbf_path)
+    except Exception:
+        return {}
+    edge_to_way: Dict[Tuple[int, int], int] = {}
+    for way_id in resolver.all_way_ids():
+        for from_node, to_node in resolver.way_to_edges(way_id):
+            edge_to_way[(from_node, to_node)] = way_id
+            edge_to_way[(to_node, from_node)] = way_id
+    return edge_to_way
+
+
+# Loaded once on first request (lazy) — avoids startup crash if data not yet built
 _loaded = False
 
 
 def get_risk_scores() -> Dict[int, float]:
-    global _risk_scores, _loaded
+    global _risk_scores, _edge_to_way, _loaded
     if not _loaded:
         _risk_scores = _load_risk_scores()
+        _edge_to_way = _load_edge_to_way()
         _loaded = True
     return _risk_scores
+
+
+def get_edge_to_way() -> Dict[Tuple[int, int], int]:
+    global _edge_to_way, _loaded
+    if not _loaded:
+        get_risk_scores()
+    return _edge_to_way
 
 
 # ---------------------------------------------------------------------------
@@ -75,20 +123,25 @@ def _annotate_risk(osrm_response: dict) -> dict:
     """
     Walk the OSRM route response and inject risk_summary into each route.
 
-    OSRM encodes way IDs in route.legs[*].annotation.wayids (when
-    annotations=true&overview=full is requested). If not present, we return
-    a neutral summary.
+    OSRM's annotation gives a `nodes` list (the OSM node IDs traversed),
+    not way IDs directly. We resolve each consecutive node pair to the OSM
+    way it belongs to via the edge_to_way index (built from the .osm.pbf by
+    NodeIdResolver), then look up that way's risk score.
     """
     scores = get_risk_scores()
+    edge_to_way = get_edge_to_way()
     routes = osrm_response.get("routes", [])
 
     for route in routes:
         way_scores: List[float] = []
         for leg in route.get("legs", []):
             annotation = leg.get("annotation", {})
-            way_ids = annotation.get("wayids", [])
-            for wid in way_ids:
-                s = scores.get(int(wid))
+            nodes = annotation.get("nodes", [])
+            for i in range(len(nodes) - 1):
+                way_id = edge_to_way.get((nodes[i], nodes[i + 1]))
+                if way_id is None:
+                    continue
+                s = scores.get(way_id)
                 if s is not None:
                     way_scores.append(s)
 
