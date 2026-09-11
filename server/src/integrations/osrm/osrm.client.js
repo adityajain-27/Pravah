@@ -1,0 +1,59 @@
+import { env } from "../../config/env.js";
+import { logger } from "../../config/logger.js";
+
+// Express -> router/ (the FastAPI service), NOT Express -> OSRM directly.
+// docs/PLAN_RECONCILIATION.md §0.1: this was an open contradiction in the
+// plan docs, resolved in conversation — risk annotation and the truck
+// profile stay in one place (router/). env.OSRM_URL actually points at
+// router/'s deployed URL (router.pravah-ner.tech per server/.env), despite
+// the variable's name still saying "OSRM" — direct-OSRM was the original
+// plan, router/ is what actually got built and deployed.
+//
+// Circuit breaker: docs/SERVER_PLAN.md §8.6 — without one, a router/ box
+// that's up-but-hanging makes every route request wait out the full
+// timeout before falling through to pgRouting, and the demo feels broken
+// even though the eventual answer is correct.
+const FAILURE_THRESHOLD = 5;
+const BREAKER_OPEN_MS = 30_000;
+const REQUEST_TIMEOUT_MS = 2_000;
+
+let consecutiveFailures = 0;
+let breakerOpenUntil = 0;
+
+function recordFailure() {
+  consecutiveFailures += 1;
+  if (consecutiveFailures >= FAILURE_THRESHOLD) {
+    breakerOpenUntil = Date.now() + BREAKER_OPEN_MS;
+    logger.warn(`router/ circuit breaker OPEN for ${BREAKER_OPEN_MS}ms after ${consecutiveFailures} consecutive failures`);
+  }
+}
+
+function recordSuccess() {
+  consecutiveFailures = 0;
+  breakerOpenUntil = 0;
+}
+
+// GET /route on router/ (router/api/routes/route.py) — proxies OSRM
+// /route/v1/driving and returns the same shape plus a risk_summary per
+// route. `coordinates` is "lon1,lat1;lon2,lat2" — lon first, matching
+// OSRM's own convention (and this codebase's rule everywhere else:
+// field-report.validation.js, shipment.validation.js).
+export async function route({ origin, destination, alternatives = false }) {
+  if (Date.now() < breakerOpenUntil) {
+    throw new Error("router/ circuit breaker open — skipping straight to pgRouting");
+  }
+
+  const coordinates = `${origin.lng},${origin.lat};${destination.lng},${destination.lat}`;
+  const url = `${env.OSRM_URL}/route?coordinates=${encodeURIComponent(coordinates)}&overview=full&geometries=geojson&annotations=true&alternatives=${alternatives}`;
+
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (!res.ok) throw new Error(`router/ responded ${res.status}`);
+    const data = await res.json();
+    recordSuccess();
+    return data;
+  } catch (err) {
+    recordFailure();
+    throw err;
+  }
+}
