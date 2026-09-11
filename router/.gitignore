@@ -12,3 +12,6 @@ data/other_raw/
 __pycache__/
 *.pyc
 .venv/
+
+#.segments.gpkg
+data/derived/segments.gpkg

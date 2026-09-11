@@ -126,11 +126,23 @@ SPLITTING_TAGS = {
 class _NodeRefCounter(osmium.SimpleHandler):
     """Pass 1: count how many ways reference each node — a node referenced
     by more than one way is a real intersection and therefore a graph
-    edge boundary."""
+    edge boundary. Also captures tags for the (small) subset of nodes that
+    carry a splitting-relevant tag (traffic signals, stop, barrier, ...) —
+    way.nodes only exposes lightweight NodeRefs with no .tags, so tags must
+    be read here, from the full Node objects the node() callback receives.
+    PBF files are node-ordered before ways, so this tag map is fully built
+    by the time way() (in the second pass) runs."""
 
     def __init__(self):
         super().__init__()
         self.ref_count: Dict[int, int] = {}
+        self.node_tags: Dict[int, Dict[str, str]] = {}
+
+    def node(self, n):
+        for tag_key in SPLITTING_TAGS:
+            if tag_key in n.tags:
+                self.node_tags[n.id] = {t.k: t.v for t in n.tags}
+                break
 
     def way(self, w):
         for n in w.nodes:
@@ -158,15 +170,19 @@ class NodeIdResolver:
 
     # ---- Loading ----
 
-    def _is_boundary(self, node, ref_count: Dict[int, int], is_endpoint: bool) -> bool:
+    def _is_boundary(self, node, ref_count: Dict[int, int],
+                      node_tags: Dict[int, Dict[str, str]],
+                      is_endpoint: bool) -> bool:
         if is_endpoint:
             return True
         if ref_count.get(node.ref, 0) > 1:
             return True
-        for tag_key, split_values in SPLITTING_TAGS.items():
-            if tag_key in node.tags:
-                if split_values is None or node.tags[tag_key] in split_values:
-                    return True
+        tags = node_tags.get(node.ref)
+        if tags:
+            for tag_key, split_values in SPLITTING_TAGS.items():
+                if tag_key in tags:
+                    if split_values is None or tags[tag_key] in split_values:
+                        return True
         return False
 
     def load(self, edge_file: Path) -> None:
@@ -200,7 +216,7 @@ class NodeIdResolver:
                     n = nodes[i]
                     current_coords.append((n.lon, n.lat))
                     is_endpoint = i == len(nodes) - 1
-                    if self._is_boundary(n, counter.ref_count, is_endpoint):
+                    if self._is_boundary(n, counter.ref_count, counter.node_tags, is_endpoint):
                         to_node = n.ref
                         self._way_edges.setdefault(w.id, []).append((from_node, to_node))
                         self._edge_geometry[(from_node, to_node)] = current_coords
