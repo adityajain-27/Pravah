@@ -7,6 +7,7 @@ import prisma from "./config/database.js";
 import { globalRateLimit } from "./middleware/rate-limit.middleware.js";
 import { notFoundHandler, errorHandler } from "./middleware/error.middleware.js";
 import apiRouter from "./routes/index.js";
+import { pingRedis } from "./integrations/redis/redis.client.js";
 
 const app = express();
 
@@ -24,11 +25,12 @@ app.use(globalRateLimit);
 // --- health checks (before auth; must never 500 the load balancer) ---
 app.get("/health", (req, res) => res.json({ status: "ok", uptime: process.uptime() }));
 app.get("/health/deep", async (req, res) => {
-  const checks = { db: false };
+  const checks = { db: false, redis: false };
   try {
     await prisma.$queryRaw`SELECT 1`;
     checks.db = true;
   } catch {}
+  checks.redis = await pingRedis();
   const healthy = Object.values(checks).every(Boolean);
   res.status(healthy ? 200 : 503).json({ status: healthy ? "ok" : "degraded", checks });
 });
