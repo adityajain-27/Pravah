@@ -36,4 +36,15 @@ logs/
 
 # System files
 .DS_Store
-Thumbs.db
+Thumbs.db
+node_modules/
+.next/
+.env.local
+.expo/
+.env
+dataLakeForSIH/
+BACKEND_PLAN.md
+DEPLOYMENT_PLAN.md
+Plan.md
+SERVER_PLAN.md
+aws rds.txt
