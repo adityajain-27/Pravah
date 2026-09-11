@@ -1,6 +1,5 @@
 import "dotenv/config";
 
-
 const required = ["DATABASE_URL", "JWT_SECRET"];
 
 for (const key of required) {
