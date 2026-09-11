@@ -3,24 +3,31 @@ import authRoutes from "../modules/auth/auth.routes.js";
 import vehicleRoutes from "../modules/vehicles/vehicle.routes.js";
 import shipmentRoutes from "../modules/shipments/shipment.routes.js";
 import deliveryRoutes from "../modules/deliveries/deliveries.routes.js";
+import fieldReportRoutes, { internalFieldReportRouter } from "../modules/field-reports/field-report.routes.js";
 import alertRoutes, { internalAlertsRouter } from "../modules/alerts/alerts.routes.js";
 import notificationRoutes from "../modules/notifications/notification.routes.js";
-import infrastructureRoutes from "../modules/infrastructure/infrastructure.routes.js";
 import gpsRoutes from "../modules/gps/gps.routes.js";
+import roadRoutes from "../modules/infrastructure/roads/road.routes.js";
+import bridgeRoutes from "../modules/infrastructure/bridges/bridge.routes.js";
+import incidentRoutes from "../modules/incidents/incidents.routes.js";
 
 const router = Router();
 router.use("/auth", authRoutes);
 router.use("/vehicles", vehicleRoutes);
 router.use("/shipments", shipmentRoutes);
 router.use("/deliveries", deliveryRoutes);
+router.use("/field-reports", fieldReportRoutes);
 router.use("/alerts", alertRoutes);
 router.use("/notifications", notificationRoutes);
-router.use("/infrastructure", infrastructureRoutes);
 router.use("/gps", gpsRoutes);
+router.use("/roads", roadRoutes);
+router.use("/bridges", bridgeRoutes);
+router.use("/disruptions", incidentRoutes);
 
 // Not end-user facing — see middleware/internal-auth.middleware.js.
 // Deliberately its own top-level prefix (not nested under /alerts) so it's
 // obvious at a glance in logs/monitoring which calls are inter-service.
 router.use("/internal/alerts", internalAlertsRouter);
+router.use("/internal/field-reports", internalFieldReportRouter);
 
 export default router;

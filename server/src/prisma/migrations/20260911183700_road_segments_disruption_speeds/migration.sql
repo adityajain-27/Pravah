@@ -1,4 +1,4 @@
-﻿-- Migration: 20260911183700_road_segments_disruption_speeds
+-- Migration: 20260911183700_road_segments_disruption_speeds
 -- ──────────────────────────────────────────────────────────
 -- Adds base_speed and current_speed to road_segments.
 --

@@ -1,0 +1,36 @@
+import { Router } from "express";
+import * as c from "./incidents.controller.js";
+import * as v from "./incidents.validation.js";
+import { validate } from "../../middleware/validation.middleware.js";
+import { requireAuth, requireRole } from "../../middleware/auth.middleware.js";
+
+const r = Router();
+
+// Same set field-report.routes.js uses for confirm/reject — officer-type
+// roles are the ones allowed to add manual evidence or override status.
+const DISRUPTION_MANAGERS = ["admin", "state_officer", "district_officer", "pwd_engineer"];
+
+// Read is public, no auth — a disruption's status/confidence is
+// public-safety information (same reasoning as infrastructure/roads),
+// not gated behind a login.
+r.get("/", validate({ query: v.listQuerySchema }), c.list);
+r.get("/:id", validate({ params: v.idParamSchema }), c.getById);
+r.get("/:id/impact", validate({ params: v.idParamSchema }), c.getImpact);
+
+r.post(
+  "/:id/evidence",
+  requireAuth,
+  requireRole(...DISRUPTION_MANAGERS),
+  validate({ params: v.idParamSchema, body: v.addEvidenceSchema }),
+  c.addEvidence,
+);
+
+r.patch(
+  "/:id/status",
+  requireAuth,
+  requireRole(...DISRUPTION_MANAGERS),
+  validate({ params: v.idParamSchema, body: v.updateStatusSchema }),
+  c.updateStatus,
+);
+
+export default r;
