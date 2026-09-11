@@ -26,6 +26,9 @@ enum ZoneSource {
   census
   lgd
   osm
+  soi
+  nwdp_derived
+  nwdp
 }
 
 model AdministrativeZone {
@@ -137,6 +140,7 @@ enum SettlementKind {
   hamlet
   habitation
   suburb
+  administrative_hq
 }
 
 enum SettlementSource {
@@ -144,6 +148,7 @@ enum SettlementSource {
   geosadak
   census
   lgd
+  soi
 }
 
 model Settlement {
