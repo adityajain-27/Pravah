@@ -603,6 +603,7 @@ model Notification {
   // alert-fatigue control
   dedupe_hash     String   @unique
   created_at      DateTime @default(now())
+  read_at         DateTime?
   // ws channel needs the socket.io Redis adapter in production:
   // >1 API container without it = events silently reach only one
   // instance's clients.

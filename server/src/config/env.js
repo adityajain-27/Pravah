@@ -31,6 +31,38 @@ export const env = {
 
   RATE_LIMIT_WINDOW_MS: Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
   RATE_LIMIT_MAX: Number(process.env.RATE_LIMIT_MAX) || 300,
+
+  // --- Alert system (field_intelligence -> server -> ws/push/sms) ---
+
+  // Shared secret the FastAPI field_intelligence service must send as the
+  // `x-internal-token` header on POST /api/v1/internal/alerts/ingest.
+  // Not in `required` above on purpose: the server should still boot (and
+  // every other module still work) if the ML side isn't wired up yet —
+  // internal-auth.middleware.js just rejects ingest calls with a clear
+  // 503 until this is set, instead of crashing the whole process.
+  INTERNAL_SERVICE_TOKEN: process.env.INTERNAL_SERVICE_TOKEN || null,
+
+  // Firebase Cloud Messaging — push channel. fcm.client.js no-ops (logs a
+  // warning once) if this isn't set, so notification fan-out degrades to
+  // ws + sms only rather than throwing.
+  FCM_SERVICE_ACCOUNT_JSON: process.env.FCM_SERVICE_ACCOUNT_JSON || null,
+
+  // SMS gateway — offline/critical fallback channel (README: "offline-first
+  // + SMS fallback"). Generic REST gateway (MSG91-shaped); swap the fetch
+  // call in sms.client.js if a different provider is used.
+  SMS_API_KEY: process.env.SMS_API_KEY || null,
+  SMS_API_URL: process.env.SMS_API_URL || null,
+  SMS_SENDER_ID: process.env.SMS_SENDER_ID || "PRAVAH",
+
+  // How often the in-process dispatch worker drains queued notifications.
+  // A simple setInterval poller is fine at hackathon/single-instance
+  // scale; see dispatch.worker.js for the note on moving to a real queue
+  // (BullMQ + REDIS_URL above) once there's more than one API instance.
+  NOTIFICATION_DISPATCH_INTERVAL_MS: Number(process.env.NOTIFICATION_DISPATCH_INTERVAL_MS) || 5_000,
+
+  // Radius (metres) used by geofence.js to find drivers whose active route
+  // passes near a new critical/emergency alert, for proactive reroute pings.
+  ALERT_PROXIMITY_RADIUS_M: Number(process.env.ALERT_PROXIMITY_RADIUS_M) || 5_000,
 };
 
 export const isProd = env.NODE_ENV === "production";

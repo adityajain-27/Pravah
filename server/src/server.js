@@ -3,11 +3,15 @@ import app from "./app.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
+import { initWebsocket } from "./integrations/websocket/ws.server.js";
+import { startDispatchLoop, stopDispatchLoop } from "./modules/notifications/dispatch.worker.js";
 
 const server = http.createServer(app);
 
 async function start() {
   await connectDatabase();
+  initWebsocket(server);
+  startDispatchLoop();
   server.listen(env.PORT, () => logger.info(`API listening on :${env.PORT} [${env.NODE_ENV}]`));
 }
 
@@ -16,6 +20,7 @@ async function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   logger.info(`${signal} received — draining`);
+  stopDispatchLoop();
   server.close(async () => {
     await disconnectDatabase();
     process.exit(0);
