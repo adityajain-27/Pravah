@@ -1,7 +1,30 @@
+import http from "node:http";
 import app from "./app.js";
+import { env } from "./config/env.js";
+import { logger } from "./config/logger.js";
+import { connectDatabase, disconnectDatabase } from "./config/database.js";
 
-const PORT = process.env.PORT || 3000;
+const server = http.createServer(app);
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-});
+async function start() {
+  await connectDatabase();
+  server.listen(env.PORT, () => logger.info(`API listening on :${env.PORT} [${env.NODE_ENV}]`));
+}
+
+let shuttingDown = false;
+async function shutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info(`${signal} received — draining`);
+  server.close(async () => {
+    await disconnectDatabase();
+    process.exit(0);
+  });
+  setTimeout(() => { logger.error("drain timed out, forcing exit"); process.exit(1); }, 10_000);
+}
+
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+process.on("unhandledRejection", (r) => { logger.error({ err: r }, "unhandledRejection"); });
+
+start().catch((err) => { logger.error({ err }, "boot failed"); process.exit(1); });
