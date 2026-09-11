@@ -1,0 +1,42 @@
+# ── Core Web Framework ────────────────────────────────────────────────────────
+fastapi>=0.100.0
+uvicorn[standard]>=0.22.0
+pydantic>=2.0.0
+sqlalchemy>=2.0.0
+
+# ── HTTP client (used by Nominatim GIS provider) ──────────────────────────────
+httpx>=0.24.0
+
+# ── File uploads ──────────────────────────────────────────────────────────────
+python-multipart>=0.0.6
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest>=7.0.0
+pytest-asyncio>=0.21.0
+
+# ══════════════════════════════════════════════════════════════════════════════
+# REAL AI/ML — ACTIVE BY DEFAULT (ENABLE_REAL_AI=true, *_PROVIDER=sklearn_ml)
+# ══════════════════════════════════════════════════════════════════════════════
+# Text classifier: TF-IDF + Linear SVM  -> training/train_text_classifier.py
+# Vision classifier: OpenCV features + RandomForest -> training/train_vision_classifier.py
+# Trained checkpoints ship in data/models/*.joblib (see *_meta.json for
+# reported held-out accuracy). These are genuinely trained, offline-safe
+# models — no external model-hub download required.
+scikit-learn>=1.3.0
+opencv-python-headless>=4.8.0
+numpy>=1.24.0
+joblib>=1.3.0
+Pillow>=10.0.0
+
+# ══════════════════════════════════════════════════════════════════════════════
+# OPTIONAL DEEP-LEARNING UPGRADE PATH (not active by default)
+# ══════════════════════════════════════════════════════════════════════════════
+# The code for these providers still exists (RealVisionProvider / spaCy /
+# Transformers) for environments with GPU + model-hub access. They are NOT
+# required to run this project and were not installable in this sandbox
+# (torch's wheel + CUDA deps exceed available disk here, and pretrained
+# weights live on hosts this environment cannot reach). To enable:
+#   pip install torch torchvision              # then set VISION_PROVIDER=real
+#   pip install spacy && python -m spacy download en_core_web_sm
+#   pip install transformers torch              # NLP_PROVIDER=transformers
+#   pip install openai-whisper                   # STT_PROVIDER=whisper (not yet wired)

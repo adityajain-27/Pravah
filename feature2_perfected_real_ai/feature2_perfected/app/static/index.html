@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NER Logistics & Accessibility — Field Intelligence System (SIH26002)</title>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header -->
+        <header class="navbar">
+            <div class="brand">
+                <div class="brand-icon">⚡</div>
+                <div>
+                    <h1>NER FIELD INTELLIGENCE PIPELINE</h1>
+                    <span class="subtitle">AI-Powered Disruption & Accessibility Intelligence System (SIH26002)</span>
+                </div>
+            </div>
+            <div class="nav-metrics">
+                <div class="metric-pill">
+                    <span class="dot live" id="sse-dot"></span> <span id="sse-status">SSE CONNECTED</span>
+                </div>
+                <div class="metric-pill">
+                    <span class="label">NETWORK MODE:</span> <strong id="data-mode-label">REAL_GIS_DATA_MODE</strong>
+                </div>
+                <button class="btn btn-sm" id="btn-toggle-mode" onclick="toggleNetworkMode()">🔄 SWITCH TO REAL GIS (22 DISTRICTS)</button>
+            </div>
+        </header>
+
+        <!-- Main Workspace -->
+        <main class="main-content">
+            <!-- Sidebar: Demo Scenarios & Interactive Ingestion Form -->
+            <aside class="sidebar-panel">
+                <div class="panel-header">
+                    <h2>🧪 MASTER DEMO SCENARIOS</h2>
+                </div>
+                <div class="scenario-buttons" id="scenario-list">
+                    <!-- Scenario buttons dynamically populated -->
+                </div>
+
+                <div class="panel-header" style="margin-top: 20px;">
+                    <h2>📥 SUBMIT FIELD REPORT</h2>
+                </div>
+                <form id="report-form" class="ingest-form">
+                    <div class="form-group">
+                        <label for="f-report-id">Report ID</label>
+                        <input type="text" id="f-report-id" value="REP-CUSTOM-99" required>
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="f-lat">Latitude (°N)</label>
+                            <input type="number" step="0.0001" id="f-lat" value="27.5872">
+                        </div>
+                        <div class="form-group">
+                            <label for="f-lon">Longitude (°E)</label>
+                            <input type="number" step="0.0001" id="f-lon" value="91.8675">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="f-text">Text Description</label>
+                        <textarea id="f-text" rows="3" placeholder="e.g. Heavy rainfall caused mudslide blocking NH-13..."></textarea>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="f-photo">Photo URL / Media Reference</label>
+                        <input type="text" id="f-photo" value="/data/media/landslide_debris_photo.jpg">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="f-voice">Voice URL / Audio Recording</label>
+                        <input type="text" id="f-voice" value="/data/media/landslide_report_audio.wav">
+                    </div>
+
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="f-sev">Reported Severity</label>
+                            <select id="f-sev">
+                                <option value="CRITICAL" selected>CRITICAL</option>
+                                <option value="HIGH">HIGH</option>
+                                <option value="MODERATE">MODERATE</option>
+                                <option value="LOW">LOW</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="f-acc">Accessibility</label>
+                            <select id="f-acc">
+                                <option value="COMPLETELY_BLOCKED" selected>COMPLETELY BLOCKED</option>
+                                <option value="PARTIALLY_BLOCKED">PARTIALLY BLOCKED</option>
+                                <option value="PASSABLE_SINGLE_LANE">SINGLE LANE</option>
+                                <option value="FULLY_ACCESSIBLE">FULLY ACCESSIBLE</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary" id="btn-submit-report">🚀 RUN INTELLIGENCE PIPELINE</button>
+                </form>
+            </aside>
+
+            <!-- Center Panel: Active Incidents & Detailed Intelligence Inspector -->
+            <section class="center-panel">
+                <div class="tab-bar">
+                    <button class="tab-btn active" data-tab="tab-incidents">🚨 ACTIVE DISRUPTIONS (<span id="inc-count">0</span>)</button>
+                    <button class="tab-btn" data-tab="tab-digital-twin">🕸️ LOGISTICS DIGITAL TWIN & CASCADE</button>
+                    <button class="tab-btn" data-tab="tab-alerts">🔔 ALERTS (<span id="alert-count">0</span>)</button>
+                    <button class="tab-btn" data-tab="tab-events">🌐 INTEGRATION EVENT BUS (<span id="event-count">0</span>)</button>
+                </div>
+
+                <!-- Incidents View -->
+                <div class="tab-content active" id="tab-incidents">
+                    <div class="filter-strip">
+                        <select id="filter-state"><option value="">All States</option></select>
+                        <select id="filter-sev">
+                            <option value="">All Severities</option>
+                            <option value="CRITICAL">CRITICAL</option>
+                            <option value="HIGH">HIGH</option>
+                            <option value="MODERATE">MODERATE</option>
+                            <option value="LOW">LOW</option>
+                        </select>
+                        <select id="filter-type">
+                            <option value="">All Incident Types</option>
+                            <option value="LANDSLIDE">LANDSLIDE</option>
+                            <option value="FLOOD">FLOOD</option>
+                            <option value="ROAD_BLOCKAGE">ROAD BLOCKAGE</option>
+                            <option value="BRIDGE_DAMAGE">BRIDGE DAMAGE</option>
+                        </select>
+                        <button class="btn btn-sm" id="btn-refresh-incidents">🔄 REFRESH</button>
+                    </div>
+
+                    <div class="incidents-grid" id="incidents-list">
+                        <!-- Incidents dynamically rendered -->
+                    </div>
+
+                    <!-- Inspector Modal / Detail View -->
+                    <div class="inspector-box" id="inspector-box" style="display:none;">
+                        <div class="inspector-header">
+                            <div>
+                                <span class="badge" id="insp-badge">CRITICAL</span>
+                                <h3 id="insp-title">INC-001 — LANDSLIDE</h3>
+                                <span class="loc-tag" id="insp-location">NH-13, Tawang, Arunachal Pradesh</span>
+                            </div>
+                            <button class="btn btn-close" onclick="closeInspector()">✕</button>
+                        </div>
+                        <div class="inspector-body">
+                            <div class="insp-card">
+                                <h4>📊 COMPLEATNESS & QUALITY SCORE</h4>
+                                <div class="progress-bar"><div class="progress-fill" id="insp-quality-bar" style="width: 85%;"></div></div>
+                                <span id="insp-quality-text">Overall Quality: 85% | Fused Confidence: 91%</span>
+                            </div>
+
+                            <div class="insp-card">
+                                <h4>🧩 MULTIMODAL EVIDENCE FUSION</h4>
+                                <ul class="bullet-list" id="insp-fusion-list"></ul>
+                            </div>
+
+                            <div class="insp-card">
+                                <h4>⚠️ EXPLAINABLE SEVERITY BREAKDOWN</h4>
+                                <ul class="bullet-list" id="insp-severity-list"></ul>
+                            </div>
+
+                            <div class="insp-card">
+                                <h4>🔁 DUPLICATE DETECTION LOG</h4>
+                                <p id="insp-dup-text">No duplicate detected; new incident created.</p>
+                            </div>
+
+                            <div class="insp-card">
+                                <h4>📜 IMMUTABLE INCIDENT TIMELINE</h4>
+                                <div class="timeline" id="insp-timeline"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Digital Twin View -->
+                <div class="tab-content" id="tab-digital-twin">
+                    <div class="dt-dashboard">
+                        <div class="dt-metrics-bar">
+                            <div class="dt-card">
+                                <h4>🛡️ NETWORK RESILIENCE</h4>
+                                <div class="dt-metric-val" id="dt-resilience-val">85.0 <span class="dt-unit">/ 100</span></div>
+                                <span class="dt-sub" id="dt-resilience-sub">Baseline: 85.0 | Change: 0.0</span>
+                            </div>
+                            <div class="dt-card">
+                                <h4>🔴 BLOCKED CORRIDORS</h4>
+                                <div class="dt-metric-val" id="dt-blocked-val">0</div>
+                                <span class="dt-sub" id="dt-blocked-sub">Degraded: 0 | Health: 100%</span>
+                            </div>
+                            <div class="dt-card">
+                                <h4>🏘️ ISOLATED VILLAGES</h4>
+                                <div class="dt-metric-val" id="dt-isolated-val">0</div>
+                                <span class="dt-sub" id="dt-isolated-sub">Hospitals Disconnected: 0</span>
+                            </div>
+                            <div class="dt-card">
+                                <h4>🚚 VEHICLES & SUPPLY GAPS</h4>
+                                <div class="dt-metric-val" id="dt-vehicles-val">0</div>
+                                <span class="dt-sub" id="dt-supply-sub">Supply Gap Risk: NORMAL</span>
+                            </div>
+                        </div>
+
+                        <div class="dt-grid">
+                            <div class="dt-panel">
+                                <h3>🔮 COUNTERFACTUAL WHAT-IF SIMULATOR</h3>
+                                <p class="dt-desc">Simulate road corridor failures on isolated graph snapshots without mutating the live network.</p>
+                                <div class="dt-sim-form">
+                                    <select id="dt-sim-road">
+                                        <option value="NH-702">NH-702 (Imphal-Ukhrul Mountain Corridor)</option>
+                                        <option value="NH-44">NH-44 / GS Road (Guwahati-Shillong Highway)</option>
+                                        <option value="NH-6">NH-6 (Shillong-Silchar Hill Highway)</option>
+                                        <option value="NH-39">NH-39 (Dimapur-Kohima Road)</option>
+                                        <option value="NH-54">NH-54 (Silchar-Aizawl Hill Corridor)</option>
+                                        <option value="NH-13">NH-13 (Trans-Arunachal Tawang Highway)</option>
+                                        <option value="NH-27">NH-27 (Guwahati-Tezpur Expressway)</option>
+                                    </select>
+                                    <button class="btn btn-primary" id="btn-run-sim" onclick="runWhatIfSimulation()">⚡ SIMULATE ROAD FAILURE</button>
+                                </div>
+                                <div id="dt-sim-results" class="dt-sim-output" style="display:none;"></div>
+                            </div>
+
+                            <div class="dt-panel">
+                                <h3>🎯 ACTIONABLE INTERVENTION OPTIMIZER</h3>
+                                <p class="dt-desc">Multi-objective utility optimization engine ranking optimal authority actions.</p>
+                                <div id="dt-interventions-list" class="dt-interventions">
+                                    <div class="dt-empty">Run a simulation or ingest an incident to view ranked intervention recommendations.</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Priority 3 & 4: Vehicles Telemetry & Supply Depletion Grid -->
+                        <div class="dt-grid" style="margin-top: 20px;">
+                            <div class="dt-panel">
+                                <h3>🚚 LIVE GPS VEHICLE TELEMETRY & DISRUPTION REROUTING</h3>
+                                <p class="dt-desc">Real-time GPS tracking of active medical, emergency relief, and food trucks across NER corridors.</p>
+                                <div id="dt-vehicles-list" class="dt-interventions">
+                                    <div class="dt-empty">Loading live vehicle telemetry...</div>
+                                </div>
+                            </div>
+
+                            <div class="dt-panel">
+                                <h3>📦 DYNAMIC SUPPLY INVENTORY & DEPLETION COUNTDOWN</h3>
+                                <p class="dt-desc">Continuous stock depletion tracking, stockout countdown hours, and emergency resupply actions.</p>
+                                <div id="dt-supply-list" class="dt-interventions">
+                                    <div class="dt-empty">Loading supply inventory countdowns...</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alerts View -->
+                <div class="tab-content" id="tab-alerts">
+                    <div class="alerts-feed" id="alerts-feed">
+                        <!-- Alerts rendered dynamically -->
+                    </div>
+                </div>
+
+                <!-- Events View -->
+                <div class="tab-content" id="tab-events">
+                    <div class="events-feed" id="events-feed">
+                        <!-- Integration events rendered dynamically -->
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
