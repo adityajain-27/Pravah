@@ -11,7 +11,11 @@ let io = null;
 // Rooms:
 //   user:<user_id>  — one per user, for direct pings (their own trip's alert)
 //   zone:<zone_id>  — one per district, for staff/broadcast alerts
-// A socket joins both on connect, based on the JWT it authenticates with.
+//   trip:<trip_id>  — joined on demand (see "trip:join" below), for
+//                      dashboards/drivers watching one delivery's live GPS
+// A socket joins user/zone rooms automatically on connect, based on the
+// JWT it authenticates with. trip rooms are opt-in since most clients
+// only care about one or two trips at a time, not every vehicle's stream.
 export function initWebsocket(httpServer) {
   io = new Server(httpServer, {
     cors: { origin: env.CORS_ORIGIN, credentials: true },
@@ -40,6 +44,15 @@ export function initWebsocket(httpServer) {
     if (["admin", "state_officer"].includes(socket.user.role)) socket.join("statewide");
 
     logger.debug(`ws connected: user=${socket.user.id} role=${socket.user.role}`);
+
+    // Client-driven: a dashboard opening a trip's tracking view emits this
+    // to start receiving that trip's "gps:update" events (see
+    // gps.emitter.js#emitGpsUpdate). No authorization check here beyond
+    // "authenticated" — trip_id isn't sensitive on its own, and the REST
+    // history/latest endpoints already enforce the driver-can-only-see-
+    // their-own-trip rule for anyone who wants the backing data.
+    socket.on("trip:join", (trip_id) => socket.join(`trip:${trip_id}`));
+    socket.on("trip:leave", (trip_id) => socket.leave(`trip:${trip_id}`));
 
     socket.on("disconnect", () => {
       logger.debug(`ws disconnected: user=${socket.user.id}`);

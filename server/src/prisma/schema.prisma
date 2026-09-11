@@ -108,11 +108,12 @@ model User {
   district       AdministrativeZone? @relation(fields: [district_id], references: [zone_id])
   refresh_tokens RefreshToken[]
 
-  field_reports    FieldReport[]
-  route_requests   RouteRequest[]
-  notifications    Notification[]
-  driven_vehicles  Vehicle[]           @relation("VehicleCurrentDriver")
-  driven_trips     Trip[]              @relation("TripDriver")
+  field_reports       FieldReport[]
+  route_requests      RouteRequest[]
+  notifications       Notification[]
+  disruption_evidence DisruptionEvidence[]
+  driven_vehicles     Vehicle[]            @relation("VehicleCurrentDriver")
+  driven_trips        Trip[]               @relation("TripDriver")
 
   @@index([district_id])
   @@map("users")
@@ -380,6 +381,12 @@ model DisruptionEvidence {
   evidence_id   Int      @id @default(autoincrement())
   disruption_id Int
   source_type   EvidenceSourceType
+  // Only set for source_type = field_report — weather/fleet_telemetry/
+  // ml_prediction/news evidence has no human behind it. Needed twice by
+  // the confidence engine (incidents.confidence.js): to weight by this
+  // reporter's reliability_alpha/beta, and to detect that N reports from
+  // the SAME person are not N independent confirmations.
+  reporter_id   String?  @db.Uuid
   // false = CONTRADICTING evidence
   supports      Boolean
   // authority x reliability x recency
@@ -389,8 +396,10 @@ model DisruptionEvidence {
   // APPEND-ONLY. Never updated — "why did it reroute?" = a SELECT.
 
   disruption Disruption @relation(fields: [disruption_id], references: [disruption_id], onDelete: Cascade)
+  reporter   User?       @relation(fields: [reporter_id], references: [user_id])
 
   @@index([disruption_id])
+  @@index([reporter_id])
   @@map("disruption_evidence")
 }
 

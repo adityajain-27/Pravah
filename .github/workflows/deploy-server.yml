@@ -1,0 +1,91 @@
+name: Deploy server
+
+on:
+  push:
+    branches: [Staging]
+    paths:
+      - "server/**"
+      - ".github/workflows/deploy-server.yml"
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.tag.outputs.tag }}
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')/pravah-api" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: server
+          push: true
+          tags: |
+            ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}
+            ${{ steps.tag.outputs.image }}:latest
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          script: |
+            set -e
+            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            IMAGE="${{ needs.build-and-push.outputs.image }}"
+            IMAGE_TAG="${{ needs.build-and-push.outputs.image_tag }}"
+            sudo docker pull $IMAGE:$IMAGE_TAG
+
+            cat > ~/pravah-api.env <<EOF
+            NODE_ENV=production
+            PORT=8000
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            JWT_SECRET=${{ secrets.JWT_SECRET }}
+            JWT_REFRESH_SECRET=${{ secrets.JWT_REFRESH_SECRET }}
+            CORS_ORIGIN=${{ secrets.CORS_ORIGIN }}
+            OSRM_URL=${{ secrets.OSRM_URL }}
+            EOF
+
+            # Apply pending migrations (migrate deploy is additive-only —
+            # never resets/drops data, unlike migrate dev).
+            sudo docker run --rm --network host --env-file ~/pravah-api.env \
+              $IMAGE:$IMAGE_TAG \
+              npx prisma migrate deploy --schema=src/prisma/schema.prisma
+
+            sudo docker stop pravah-api || true
+            sudo docker rm pravah-api || true
+
+            sudo docker run -d --name pravah-api \
+              --network host \
+              --env-file ~/pravah-api.env \
+              --restart unless-stopped \
+              $IMAGE:$IMAGE_TAG
+
+            sudo docker image prune -f

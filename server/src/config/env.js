@@ -63,6 +63,29 @@ export const env = {
   // Radius (metres) used by geofence.js to find drivers whose active route
   // passes near a new critical/emergency alert, for proactive reroute pings.
   ALERT_PROXIMITY_RADIUS_M: Number(process.env.ALERT_PROXIMITY_RADIUS_M) || 5_000,
+
+  // --- SACHET (NDMA CAP disaster alert portal) ---
+  //
+  // Public, no-auth endpoints (RSS -> CAP XML -> Polygon XML) — confirmed
+  // working against the Kerala and Himachal Pradesh feeds. No API key
+  // exists for this integration; SACHET_BASE_URL is only overridable for
+  // testing against a mock server.
+  SACHET_BASE_URL: process.env.SACHET_BASE_URL || "https://sachet.ndma.gov.in",
+
+  // Comma-separated list of SACHET RSS state slugs to poll, e.g.
+  // "kerala,himachal,assam". Slugs are NOT guessable from state names —
+  // confirm each one against https://sachet.ndma.gov.in/CapFeed before
+  // adding it here. Empty by default so the poller no-ops (and logs a
+  // warning once) until NER states relevant to this project are confirmed
+  // and added.
+  SACHET_STATES: (process.env.SACHET_STATES || "")
+    .split(",").map((s) => s.trim()).filter(Boolean),
+
+  // How often government-alert.poller.js re-polls every configured state.
+  // NDMA's integration guide doesn't publish a rate limit, so this starts
+  // conservative; tighten only after confirming with NDMA / the backend
+  // engineer that faster polling is acceptable.
+  SACHET_POLL_INTERVAL_MS: Number(process.env.SACHET_POLL_INTERVAL_MS) || 5 * 60_000,
 };
 
 export const isProd = env.NODE_ENV === "production";

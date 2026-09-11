@@ -34,3 +34,16 @@ export function emitAlertCreated(alert) {
   emitToStatewide("alert:new", alert);
   if (alert.zone_id != null) emitToZone(alert.zone_id, "alert:new", alert);
 }
+
+// One room per trip — a dashboard tracking a specific delivery joins
+// `trip:<trip_id>` (see ws.server.js's "trip:join" handler) instead of
+// every client receiving every vehicle's position. Pings with no trip_id
+// (idle/unassigned vehicle pings) simply aren't broadcast live.
+export function emitToTrip(trip_id, event, payload) {
+  return safeEmit((io) => io.to(`trip:${trip_id}`).emit(event, payload));
+}
+
+// Used by gps.service.js right after a ping is durably written.
+export function emitGpsUpdate(ping) {
+  if (ping.trip_id != null) emitToTrip(ping.trip_id, "gps:update", ping);
+}

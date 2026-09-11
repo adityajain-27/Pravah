@@ -84,6 +84,57 @@ export async function findZoneContainingPoint(lat, lng) {
   return rows[0]?.zone_id ?? null;
 }
 
+// Builds a PostGIS polygon literal from [[lat, lon], ...] pairs (SACHET's
+// FetchPolygonXMLFile order) — note the lat/lon -> lon/lat flip, since
+// WKT/PostGIS always takes (X Y) = (lon, lat).
+//
+// Auto-closes the ring if the source list didn't repeat the first point
+// (CAP polygons aren't guaranteed closed the way WKT requires).
+function polygonWkt(coords) {
+  if (!coords || coords.length < 3) return null;
+
+  const ring = coords.map(([lat, lon]) => `${lon} ${lat}`);
+  const [firstLat, firstLon] = coords[0];
+  const [lastLat, lastLon] = coords[coords.length - 1];
+  if (firstLat !== lastLat || firstLon !== lastLon) {
+    ring.push(`${firstLon} ${firstLat}`);
+  }
+
+  return `POLYGON((${ring.join(", ")}))`;
+}
+
+// zone_id[] for every district whose boundary intersects a given polygon —
+// the multi-district counterpart to findZoneContainingPoint(), needed
+// because SACHET alerts arrive as an area (a polygon spanning one or more
+// districts), not a single point. ST_Intersects (not ST_Contains): an
+// alert polygon straddling a district boundary should still count that
+// district as affected, even if the polygon doesn't fully enclose it.
+export async function findZonesIntersectingPolygon(coords) {
+  const wkt = polygonWkt(coords);
+  if (!wkt) return [];
+
+  const rows = await prisma.$queryRaw`
+    SELECT zone_id
+    FROM administrative_zones
+    WHERE level = 'district'
+      AND ST_Intersects(geom, ST_SetSRID(ST_GeomFromText(${wkt}), 4326))
+  `;
+  return rows.map((r) => r.zone_id);
+}
+
+// Same idea, but matched against SACHET's LGD district geocodes directly —
+// used as the fallback path when an alert has no polygon (or the polygon
+// fetch failed). AdministrativeZone.source_ref holds the LGD code for
+// rows imported with source = 'lgd' (see schema.prisma comment).
+export async function findZonesByLgdCodes(lgdCodes) {
+  if (!lgdCodes?.length) return [];
+  const rows = await prisma.administrativeZone.findMany({
+    where: { source: "lgd", source_ref: { in: lgdCodes } },
+    select: { zone_id: true },
+  });
+  return rows.map((r) => r.zone_id);
+}
+
 export function uniqueIds(...lists) {
   return [...new Set(lists.flat().filter(Boolean))];
 }
