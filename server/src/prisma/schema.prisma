@@ -179,24 +179,20 @@ enum PoiKind {
 }
 
 model Poi {
-  poi_id          Int     @id @default(autoincrement())
+  poi_id          Int       @id @default(autoincrement())
   name            String?
-  // geom (POINT 4326) — read/write via $queryRaw only.
   geom            Unsupported("geometry(Point, 4326)")?
   kind            PoiKind
   capacity        Int?
   contact_phone   String?
-  is_operational  Boolean @default(true)
+  is_operational  Boolean   @default(true)
   zone_id         Int?
-  nearest_node_id Int?
-
-  zone         AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
-  nearest_node RoadNode?           @relation(fields: [nearest_node_id], references: [node_id])
-
+  nearest_node_id BigInt?   // Changed from Int? to BigInt?
+  zone            AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
+  nearest_node    RoadNode?           @relation(fields: [nearest_node_id], references: [node_id])
   @@index([zone_id])
   @@index([kind])
   @@map("pois")
-  // GIST(geom) — add via raw SQL migration
 }
 
 // =====================================================================
@@ -204,51 +200,44 @@ model Poi {
 // =====================================================================
 
 model RoadNode {
-  node_id         Int     @id @default(autoincrement())
-  // geom (POINT) — read/write via $queryRaw only. Built by pgr_createTopology().
+  node_id         BigInt   @id // Changed from Int to BigInt
   geom            Unsupported("geometry(Point, 4326)")?
   junction_degree Int?
-
   segments_from RoadSegment[] @relation("SegmentSourceNode")
   segments_to   RoadSegment[] @relation("SegmentTargetNode")
   pois_near     Poi[]
-
   @@map("road_nodes")
 }
 
 model RoadSegment {
   segment_id           BigInt   @id @default(autoincrement())
   zone_id              Int?
-  // geom (LINESTRING 4326) — read/write via $queryRaw only.
+  osm_way_id           BigInt?
+  name                 String?  @db.VarChar(255)
+  highway              String?  @db.VarChar(50)
+  oneway               String?  @default("no") @db.VarChar(10)
+  surface              String?  @db.VarChar(50)
   geom                 Unsupported("geometry(LineString, 4326)")?
   length_m             Decimal? @db.Decimal(10, 2)
-  source_node          Int?
-  target_node          Int?
+  source_node          BigInt?  // Changed from Int? to BigInt?
+  target_node          BigInt?  // Changed from Int? to BigInt?
   max_height_m         Decimal? @db.Decimal(5, 2)
   max_weight_t         Decimal? @db.Decimal(6, 2)
-  // Binding NER constraint: without this, 24T trucks route over
-  // 10T bridges. `bridges` table was cut for MVP — this column
-  // carries that constraint instead.
   bridge_load_rating_t Decimal? @db.Decimal(6, 2)
-  // Top static ML feature — without it the landslide model is
-  // rainfall-only. susceptibility x trigger is the domain insight.
   gsi_susceptibility   Decimal? @db.Decimal(4, 3)
   avg_slope            Decimal? @db.Decimal(5, 2)
   practical_speed_kmh  Decimal? @db.Decimal(5, 2)
-
   zone   AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
   source RoadNode?           @relation("SegmentSourceNode", fields: [source_node], references: [node_id])
   target RoadNode?           @relation("SegmentTargetNode", fields: [target_node], references: [node_id])
-
   segment_state    SegmentState?
   osm_nodes        SegmentOsmNode[]
   field_reports    FieldReport[]
   risk_scores      RiskScore[]
-
   @@index([source_node])
   @@index([target_node])
+  @@index([osm_way_id])
   @@map("road_segments")
-  // GIST(geom) — add via raw SQL migration
 }
 
 model SegmentOsmNode {
