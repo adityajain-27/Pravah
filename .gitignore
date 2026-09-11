@@ -18,6 +18,7 @@ __pycache__/
 .coverage
 htmlcov/
 .cache/
+CLAUDE.md
 
 # Virtual environments
 .venv/
@@ -43,9 +44,6 @@ node_modules/
 .expo/
 .env
 dataLakeForSIH/
-BACKEND_PLAN.md
-DEPLOYMENT_PLAN.md
-Plan.md
-SERVER_PLAN.md
 aws rds.txt
 router/data/derived/edge_to_way.pkl
+docs/
