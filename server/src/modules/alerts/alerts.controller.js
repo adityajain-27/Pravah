@@ -1,4 +1,5 @@
 import * as service from "./alerts.service.js";
+import { pollAllStates } from "./government-alert.poller.js";
 import { ok, paginated } from "../../shared/utils/response.js";
 
 export async function list(req, res) {
@@ -23,5 +24,14 @@ export async function getById(req, res) {
 // alerts.service.js#ingestMlEvent.
 export async function ingest(req, res) {
   const result = await service.ingestMlEvent(req.body);
+  res.status(202).json(ok(result));
+}
+
+// Manual trigger for the SACHET poll loop — for testing/demo without
+// waiting on SACHET_POLL_INTERVAL_MS, and for ops to force a refresh.
+// Same internal-auth gate as /ingest (see alerts.routes.js): this isn't
+// something an end-user client should be able to call.
+export async function syncGovernmentAlerts(req, res) {
+  const result = await pollAllStates();
   res.status(202).json(ok(result));
 }

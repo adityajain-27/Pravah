@@ -27,6 +27,25 @@ function pointSql(lat, lng) {
   return Prisma.sql`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)`;
 }
 
+// [[lat, lon], ...] -> ST_GeomFromText(...) — same lon/lat flip and
+// ring-closing as shared/utils/geofence.js#polygonWkt. Duplicated rather
+// than imported to keep this file's only dependency direction "raw SQL
+// helpers stay local to the repository that uses them" (matches how
+// pointSql() above isn't shared either); consolidate into one helper
+// module if a third caller shows up.
+function polygonSql(coords) {
+  if (!coords || coords.length < 3) return Prisma.sql`NULL`;
+
+  const ring = coords.map(([lat, lon]) => `${lon} ${lat}`);
+  const [firstLat, firstLon] = coords[0];
+  const [lastLat, lastLon] = coords[coords.length - 1];
+  if (firstLat !== lastLat || firstLon !== lastLon) {
+    ring.push(`${firstLon} ${firstLat}`);
+  }
+  const wkt = `POLYGON((${ring.join(", ")}))`;
+  return Prisma.sql`ST_SetSRID(ST_GeomFromText(${wkt}), 4326)`;
+}
+
 export async function create({
   type,
   severity,
@@ -45,6 +64,34 @@ export async function create({
       ${trip_id},
       ${zone_id},
       ${pointSql(lat, lng)}
+    )
+    RETURNING ${RETURNING_COLUMNS}
+  `;
+  return rows[0];
+}
+
+// Polygon-geometry counterpart to create() above — used for SACHET alerts,
+// which arrive as an area, not a point. zone_id here is "one representative
+// district" for the FK column; the full set of affected districts is
+// tracked on the linked Disruption row instead (Alert has only a single
+// zone_id column, per schema.prisma).
+export async function createWithPolygon({
+  type,
+  severity,
+  disruption_id = null,
+  trip_id = null,
+  zone_id = null,
+  polygon = null,
+}) {
+  const rows = await prisma.$queryRaw`
+    INSERT INTO alerts (type, severity, disruption_id, trip_id, zone_id, geom)
+    VALUES (
+      ${type}::"AlertType",
+      ${severity}::"AlertSeverity",
+      ${disruption_id},
+      ${trip_id},
+      ${zone_id},
+      ${polygonSql(polygon)}
     )
     RETURNING ${RETURNING_COLUMNS}
   `;
@@ -100,4 +147,82 @@ export async function findRecentDuplicate({ disruption_id, type, severity, windo
     LIMIT 1
   `;
   return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------
+// Disruption / DisruptionEvidence writes needed for SACHET ingest.
+//
+// NOTE: there is no dedicated `disruptions` module in this codebase yet
+// (Disruption only exists as a Prisma model + the disruption_id FK on
+// Alert). These belong there once that module exists — kept here for now
+// so ingestGovernmentAlert() has somewhere real to call rather than
+// inventing a parallel module structure unasked.
+// ---------------------------------------------------------------------
+
+// Finds an existing, still-active Disruption previously created from this
+// exact SACHET identifier, so re-polling the same alert (SACHET issues
+// "Update" msgType revisions of the same identifier) updates one row
+// instead of creating duplicates. Relies on Disruption.source_ref — see
+// the migration in this same change for why that column didn't exist
+// before (same gap already flagged in ingestMlEvent()'s TODO for the
+// Python incident_id case; this reuses that column with a "sachet:" prefix
+// to keep the two source namespaces distinguishable).
+export async function findDisruptionBySourceRef(source_ref) {
+  const rows = await prisma.$queryRaw`
+    SELECT disruption_id FROM disruptions
+    WHERE source_ref = ${source_ref} AND status != 'resolved'
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+export async function createDisruption({
+  type,
+  severity,
+  zone_id,
+  polygon,
+  source_ref,
+  started_at,
+  expected_clear_at,
+}) {
+  const rows = await prisma.$queryRaw`
+    INSERT INTO disruptions (type, severity, status, zone_id, geom, source_ref, started_at, expected_clear_at)
+    VALUES (
+      ${type}::"DisruptionOrReportType",
+      ${severity}::"Severity",
+      'active',
+      ${zone_id},
+      ${polygonSql(polygon)},
+      ${source_ref},
+      ${started_at},
+      ${expected_clear_at}
+    )
+    RETURNING disruption_id
+  `;
+  return rows[0];
+}
+
+export async function updateDisruptionOnReIngest({ disruption_id, severity, expected_clear_at }) {
+  await prisma.$queryRaw`
+    UPDATE disruptions
+    SET severity = ${severity}::"Severity",
+        expected_clear_at = ${expected_clear_at}
+    WHERE disruption_id = ${disruption_id}
+  `;
+}
+
+// APPEND-ONLY per schema.prisma comment on DisruptionEvidence — every
+// re-poll of an unchanged SACHET alert still gets its own evidence row
+// (recency of official confirmation is itself signal for the confidence
+// engine), it just doesn't create a second Disruption.
+export async function addDisruptionEvidence({ disruption_id, weight, captured_at }) {
+  await prisma.disruptionEvidence.create({
+    data: {
+      disruption_id,
+      source_type: "government_alert",
+      supports: true,
+      weight,
+      captured_at,
+    },
+  });
 }

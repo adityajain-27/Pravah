@@ -18,13 +18,23 @@ r.get("/:id", validate({ params: v.idParamSchema }), c.getById);
 
 export default r;
 
-// Separate router for the ML ingest webhook — mounted at a different base
-// path (see routes/index.js: "/internal/alerts") so it never sits behind
-// requireAuth above. field_intelligence has no end-user JWT to send.
+// Separate router for internal-only webhooks/triggers — mounted at a
+// different base path (see routes/index.js: "/internal/alerts") so these
+// never sit behind requireAuth above. Neither field_intelligence nor an
+// ops cron job has an end-user JWT to send.
 export const internalAlertsRouter = Router();
+
 internalAlertsRouter.post(
   "/ingest",
   requireInternalAuth,
   validate({ body: v.ingestAlertSchema }),
   c.ingest,
+);
+
+// Manual SACHET poll trigger — see alerts.controller.js#syncGovernmentAlerts.
+// No request body: it re-polls every state configured in env.SACHET_STATES.
+internalAlertsRouter.post(
+  "/sync-government",
+  requireInternalAuth,
+  c.syncGovernmentAlerts,
 );

@@ -5,6 +5,7 @@ import { logger } from "./config/logger.js";
 import { connectDatabase, disconnectDatabase } from "./config/database.js";
 import { initWebsocket } from "./integrations/websocket/ws.server.js";
 import { startDispatchLoop, stopDispatchLoop } from "./modules/notifications/dispatch.worker.js";
+import { startGovernmentAlertPoller, stopGovernmentAlertPoller } from "./modules/alerts/government-alert.poller.js";
 
 const server = http.createServer(app);
 
@@ -12,6 +13,7 @@ async function start() {
   await connectDatabase();
   initWebsocket(server);
   startDispatchLoop();
+  startGovernmentAlertPoller();
   server.listen(env.PORT, () => logger.info(`API listening on :${env.PORT} [${env.NODE_ENV}]`));
 }
 
@@ -21,6 +23,7 @@ async function shutdown(signal) {
   shuttingDown = true;
   logger.info(`${signal} received — draining`);
   stopDispatchLoop();
+  stopGovernmentAlertPoller();
   server.close(async () => {
     await disconnectDatabase();
     process.exit(0);

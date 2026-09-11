@@ -1,5 +1,9 @@
 import * as repo from "./alerts.repository.js";
-import { findZoneContainingPoint } from "../../shared/utils/geofence.js";
+import {
+  findZoneContainingPoint,
+  findZonesIntersectingPolygon,
+  findZonesByLgdCodes,
+} from "../../shared/utils/geofence.js";
 import { emitAlertCreated } from "../../integrations/websocket/ws.emitter.js";
 import { fanOutForAlert } from "../notifications/notification.service.js";
 import { logger } from "../../config/logger.js";
@@ -94,6 +98,13 @@ export async function ingestMlEvent(payload) {
   // already used on AdministrativeZone/RoadSegment) or keep a small
   // separate incident_id -> disruption_id lookup table. Left null for now
   // rather than guessing.
+  //
+  // UPDATE: source_ref now exists on Disruption (see prisma migration
+  // 20260912000000_add_government_alert_evidence_and_disruption_source_ref,
+  // added for the SACHET path below). Wiring ML incidents through it too
+  // is a follow-up — left as disruption_id = null here still, to keep this
+  // change scoped to the SACHET integration rather than also touching the
+  // ML ingest contract.
   const disruption_id = null;
   const trip_id = null;
 
@@ -140,4 +151,186 @@ export async function ingestMlEvent(payload) {
   }
 
   return { deduped: false, alert_id: alert.alert_id };
+}
+
+// --- SACHET (NDMA CAP) -> Node enum mapping --------------------------------
+//
+// CAP's <cap:event> is free text set by whichever agency issued the alert
+// (IMD, CWC, SDMA, ...) — there is no fixed enum on their side. This is a
+// best-effort keyword classifier, not an exhaustive one; unmatched events
+// fall through to `null` and are intentionally NOT turned into a
+// Disruption (see ingestGovernmentAlert below) since e.g. a generic
+// "Moderate Rain" advisory isn't itself a road disruption the way a flood
+// or landslide alert is. Extend this list as new event strings are seen
+// in production feeds.
+const SACHET_EVENT_TYPE_MAP = [
+  [/landslide|land\s*slide|mudslide/i, "landslide"],
+  [/flood|flash flood|inundation/i, "flood"],
+  [/bridge/i, "bridge_damage"],
+  [/road (damage|breach|collapse)/i, "road_damage"],
+];
+
+export function mapSachetEventType(capEvent) {
+  if (!capEvent) return null;
+  for (const [pattern, type] of SACHET_EVENT_TYPE_MAP) {
+    if (pattern.test(capEvent)) return type;
+  }
+  return null;
+}
+
+// CAP severity ("Extreme" | "Severe" | "Moderate" | "Minor" | "Unknown")
+// -> schema.prisma::Severity (used on Disruption) and ::AlertSeverity
+// (used on Alert). Two separate maps because the two enums don't line up
+// 1:1 (Disruption has no "info"-equivalent below "low").
+const CAP_TO_DISRUPTION_SEVERITY = {
+  Extreme: "critical",
+  Severe: "high",
+  Moderate: "medium",
+  Minor: "low",
+};
+
+const CAP_TO_ALERT_SEVERITY = {
+  Extreme: "emergency",
+  Severe: "critical",
+  Moderate: "warning",
+  Minor: "info",
+};
+
+export function mapCapSeverity(capSeverity) {
+  return {
+    disruptionSeverity: CAP_TO_DISRUPTION_SEVERITY[capSeverity] || "medium",
+    alertSeverity: CAP_TO_ALERT_SEVERITY[capSeverity] || "warning",
+  };
+}
+
+// "authority x reliability x recency" per the confidence_breakdown comment
+// on Disruption in schema.prisma. SACHET is an official government source,
+// so authority is fixed high; reliability nudges up/down with CAP
+// certainty; recency isn't applied here since this weight is computed at
+// ingest time (i.e. recency = 1.0 at the moment it's written) — decay over
+// time is the confidence engine's job when it re-scores stored evidence,
+// not this ingest function's.
+const CERTAINTY_RELIABILITY = {
+  Observed: 1.0,
+  Likely: 0.85,
+  Possible: 0.6,
+  Unlikely: 0.3,
+  Unknown: 0.5,
+};
+
+function computeEvidenceWeight(certainty) {
+  const AUTHORITY = 0.9; // government/IMD/CWC source
+  const reliability = CERTAINTY_RELIABILITY[certainty] ?? 0.5;
+  return Number((AUTHORITY * reliability).toFixed(4));
+}
+
+// Entry point for the SACHET poller (integrations/government/government.client.js
+// -> modules/alerts/government-alert.poller.js -> here, one call per parsed
+// CAP alert). Unlike ingestMlEvent(), a SACHET alert covers an AREA
+// (polygon and/or a list of LGD district codes), not a single point, and
+// is treated as EVIDENCE feeding the confidence-scoring pipeline (per the
+// README's "Multi-Source Alert Ingestion -> Confidence Scoring System"
+// flow) rather than an immediate, unconditional Alert — a flood advisory
+// from IMD is one input toward confirming a disruption, same as a field
+// report is, not an automatic override of it.
+//
+// capAlert shape (from government.client.js#pollState):
+//   { identifier, event, severity, certainty, urgency, headline,
+//     effective, onset, expires, areaDesc, state, districtCodes: string[],
+//     polygon: [[lat, lon], ...] }
+export async function ingestGovernmentAlert(capAlert) {
+  const type = mapSachetEventType(capAlert.event);
+  if (!type) {
+    logger.info(`SACHET alert ${capAlert.identifier} ("${capAlert.event}") — no road-disruption mapping, skipped`);
+    return { skipped: true, reason: "unmapped_event_type" };
+  }
+
+  const { disruptionSeverity, alertSeverity } = mapCapSeverity(capAlert.severity);
+  const source_ref = `sachet:${capAlert.identifier}`;
+
+  // Polygon is the precise signal; LGD codes are the fallback when a
+  // polygon wasn't returned (not guaranteed by SACHET for every alert —
+  // see government.client.js's header comment).
+  let zoneIds = [];
+  if (capAlert.polygon?.length) {
+    zoneIds = await findZonesIntersectingPolygon(capAlert.polygon).catch((err) => {
+      logger.warn({ err }, `polygon zone lookup failed for ${capAlert.identifier}`);
+      return [];
+    });
+  }
+  if (zoneIds.length === 0 && capAlert.districtCodes?.length) {
+    zoneIds = await findZonesByLgdCodes(capAlert.districtCodes).catch((err) => {
+      logger.warn({ err }, `LGD code zone lookup failed for ${capAlert.identifier}`);
+      return [];
+    });
+  }
+  const primaryZoneId = zoneIds[0] ?? null;
+
+  const existing = await repo.findDisruptionBySourceRef(source_ref);
+
+  let disruption_id;
+  if (existing) {
+    // Same SACHET identifier, still active — SACHET sent an "Update"
+    // revision (extended validity, escalated severity, etc). Refresh the
+    // mutable fields; APPEND new evidence either way (see repo comment).
+    disruption_id = existing.disruption_id;
+    await repo.updateDisruptionOnReIngest({
+      disruption_id,
+      severity: disruptionSeverity,
+      expected_clear_at: capAlert.expires ? new Date(capAlert.expires) : null,
+    });
+  } else {
+    const created = await repo.createDisruption({
+      type,
+      severity: disruptionSeverity,
+      zone_id: primaryZoneId,
+      polygon: capAlert.polygon,
+      source_ref,
+      started_at: capAlert.effective ? new Date(capAlert.effective) : new Date(),
+      expected_clear_at: capAlert.expires ? new Date(capAlert.expires) : null,
+    });
+    disruption_id = created.disruption_id;
+  }
+
+  await repo.addDisruptionEvidence({
+    disruption_id,
+    weight: computeEvidenceWeight(capAlert.certainty),
+    captured_at: capAlert.sent ? new Date(capAlert.sent) : new Date(),
+  });
+
+  // Alert-fatigue guard, same as ingestMlEvent(): don't re-notify on every
+  // poll tick for an unchanged alert, only on first ingest or a genuine
+  // severity change.
+  const alertType = INCIDENT_TYPE_MAP[capAlert.event] || (type === "flood" || type === "landslide" ? "high_risk" : "blocked_road");
+  const duplicate = await repo.findRecentDuplicate({ disruption_id, type: alertType, severity: alertSeverity });
+  if (duplicate) {
+    logger.info(`SACHET ingest: evidence recorded, notification skipped (duplicate of alert ${duplicate.alert_id})`);
+    return { deduped: true, disruption_id, alert_id: duplicate.alert_id };
+  }
+
+  const alert = await repo.createWithPolygon({
+    type: alertType,
+    severity: alertSeverity,
+    disruption_id,
+    zone_id: primaryZoneId,
+    polygon: capAlert.polygon,
+  });
+
+  try {
+    emitAlertCreated(alert);
+  } catch (err) {
+    logger.error({ err }, "ws emit failed after SACHET alert ingest");
+  }
+
+  try {
+    await fanOutForAlert({
+      ...alert,
+      title: capAlert.headline || `${capAlert.event} — ${capAlert.areaDesc || capAlert.state}`,
+      road_name: null,
+    });
+  } catch (err) {
+    logger.error({ err }, "notification fan-out failed after SACHET alert ingest");
+  }
+
+  return { deduped: false, disruption_id, alert_id: alert.alert_id };
 }
