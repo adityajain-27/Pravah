@@ -3,39 +3,48 @@
 node_id_resolver.py
 ===================
 Two utilities that translate between OSM way IDs / geographic coordinates
-and OSRM internal graph edge (from_node, to_node) pairs — the identifier
-format that OSRM's segment-speed-file / segment-weight-file CSV requires.
+and real OSRM node-based-graph edge (from_node, to_node) pairs — both IDs
+are plain OSM node IDs, the identifier format OSRM's segment-speed-file /
+segment-weight-file CSV requires.
+
+NOTE: --generate-edge-lookup is a no-op as of OSRM 5.7+ and produces no
+file. There is no OSRM-generated artifact that maps way_id to node_id —
+that mapping is derived here directly from the .osm.pbf, before OSRM ever
+runs, using the same boundary rule OSRM's own extraction uses internally:
+a node is a real graph edge boundary if it's shared by more than one way,
+is a way's own endpoint, or carries a tag that forces per-node behavior
+(traffic signals, stop/give-way, level crossing, barrier).
 
 Classes
 -------
 NodeIdResolver
-    Parses the --generate-edge-lookup output produced by osrm-extract and
-    builds a way_id → [(from_node, to_node), ...] index.
-    Also exposes expand_way_scores() for bulk way-keyed updates.
+    Reads the .osm.pbf directly (two passes) and builds a
+    way_id → [(from_node, to_node), ...] index, plus exact per-edge
+    geometry. Also exposes expand_way_scores() for bulk way-keyed updates.
 
 DisruptionResolver
-    Builds an R-tree spatial index over per-edge geometries (derived from
-    OSM node coordinates), and snaps an incoming disruption coordinate
-    (lon, lat) to the specific graph edge(s) it falls on — with an optional
-    buffer radius so a report covering a stretch of road affects all edges
-    within that stretch.
+    Builds an R-tree spatial index over the exact per-edge geometries
+    NodeIdResolver already derived, and snaps an incoming disruption
+    coordinate (lon, lat) to the specific graph edge(s) it falls on — with
+    an optional buffer radius so a report covering a stretch of road
+    affects all edges within that stretch.
 
 Usage
 -----
   from pipeline.node_id_resolver import NodeIdResolver, DisruptionResolver
 
-  # After osrm-extract --generate-edge-lookup:
-  resolver = NodeIdResolver("data/processed/ner_tagged.osrm.edges")
+  resolver = NodeIdResolver("data/raw/ner_tagged.osm.pbf")
   edge_map = resolver.expand_way_scores({12345678: 0.72, ...})
   # → {(from_node, to_node): 0.72, ...}
 
   d_resolver = DisruptionResolver(resolver)
+  d_resolver.build_index()
   edges = d_resolver.edges_for_point(lon=93.12, lat=24.81, radius_m=200)
 
 Debug
 -----
-  python pipeline/node_id_resolver.py --edge-file data/processed/ner_tagged.osrm.edges --stats
-  python pipeline/node_id_resolver.py --snap 93.12 24.81 --radius 200
+  python pipeline/node_id_resolver.py --edge-file data/raw/ner_tagged.osm.pbf --stats
+  python pipeline/node_id_resolver.py --edge-file data/raw/ner_tagged.osm.pbf --snap 93.12 24.81 --radius 200
 """
 
 from __future__ import annotations
@@ -57,7 +66,9 @@ if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", line_buffering=True)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_EDGE_FILE = REPO_ROOT / "data" / "processed" / "ner_tagged.osrm.edges"
+# NOTE: despite the name (kept for call-site compatibility), this now points
+# at the OSM PBF, not an OSRM-generated file — no such file is ever produced.
+DEFAULT_EDGE_FILE = REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf"
 
 log = logging.getLogger("node_resolver")
 
@@ -99,14 +110,35 @@ def _point_to_segment_dist_m(px: float, py: float,
 # NodeIdResolver
 # ---------------------------------------------------------------------------
 
-# OSRM edge-lookup format (--generate-edge-lookup):
-# Text CSV: way_id, from_node, to_node  (one edge per line)
-# (The exact format can vary by OSRM version; we handle the common TSV/CSV form)
+# NodeIdResolver derives (from_node, to_node) OSM-node-ID pairs directly
+# from the .osm.pbf. A node is a real edge boundary if it's referenced by
+# more than one way (an intersection), is a way's own first/last node (an
+# endpoint), or carries a tag that forces per-node routing behavior
+# (traffic signals, stop/give-way, level crossing, barrier). Everything
+# else is a shape-tracing point folded into edge geometry, not a boundary.
+SPLITTING_TAGS = {
+    "highway": {"traffic_signals", "stop", "give_way", "mini_roundabout"},
+    "railway": {"level_crossing"},
+    "barrier": None,  # None = any value on this key splits (gate, bollard, lift_gate, etc.)
+}
+
+
+class _NodeRefCounter(osmium.SimpleHandler):
+    """Pass 1: count how many ways reference each node — a node referenced
+    by more than one way is a real intersection and therefore a graph
+    edge boundary."""
+
+    def __init__(self):
+        super().__init__()
+        self.ref_count: Dict[int, int] = {}
+
+    def way(self, w):
+        for n in w.nodes:
+            self.ref_count[n.ref] = self.ref_count.get(n.ref, 0) + 1
 
 class NodeIdResolver:
     """
-    Parses the edge-lookup file produced by:
-        osrm-extract --generate-edge-lookup <pbf>
+    Derives real OSRM graph-edge boundaries directly from the .osm.pbf.
 
     Provides:
       way_to_edges(way_id)             → [(from_node, to_node), ...]
@@ -119,42 +151,68 @@ class NodeIdResolver:
         self._log = log or logging.getLogger("node_resolver")
         # way_id → list of (from_node, to_node)
         self._way_edges: Dict[int, List[Tuple[int, int]]] = {}
+        # (from_node, to_node) → exact [(lon, lat), ...] geometry between them
+        self._edge_geometry: Dict[Tuple[int, int], List[Tuple[float, float]]] = {}
         if edge_file is not None:
             self.load(edge_file)
 
     # ---- Loading ----
 
+    def _is_boundary(self, node, ref_count: Dict[int, int], is_endpoint: bool) -> bool:
+        if is_endpoint:
+            return True
+        if ref_count.get(node.ref, 0) > 1:
+            return True
+        for tag_key, split_values in SPLITTING_TAGS.items():
+            if tag_key in node.tags:
+                if split_values is None or node.tags[tag_key] in split_values:
+                    return True
+        return False
+
     def load(self, edge_file: Path) -> None:
-        """Parse the edge-lookup file into the internal index."""
-        self._log.info("━━━ NodeIdResolver: loading edge-lookup ━━━")
+        """Build the index from the .osm.pbf at *edge_file* (kept as the
+        parameter name for call-site compatibility — it is a PBF path)."""
+        self._log.info("━━━ NodeIdResolver: building from PBF ━━━")
         self._log.info("  File: %s", edge_file)
-        if not edge_file.exists():
+        if not Path(edge_file).exists():
             raise FileNotFoundError(
-                f"Edge-lookup file not found: {edge_file}\n"
-                "Run osrm/scripts/extract.sh with --generate-edge-lookup first."
+                f"PBF not found: {edge_file}\n"
+                "Pass the path to your .osm.pbf — no OSRM-generated file is needed."
             )
 
         t0 = time.time()
-        n_lines = 0
-        with open(edge_file, encoding="utf-8") as f:
-            for line in f:
-                line = line.strip()
-                if not line or line.startswith("#"):
-                    continue
-                parts = line.split(",") if "," in line else line.split()
-                if len(parts) < 3:
-                    continue
-                try:
-                    way_id, from_node, to_node = int(parts[0]), int(parts[1]), int(parts[2])
-                except ValueError:
-                    continue
-                self._way_edges.setdefault(way_id, []).append((from_node, to_node))
-                n_lines += 1
+        counter = _NodeRefCounter()
+        counter.apply_file(str(edge_file), locations=False)
+        self._log.info("  Pass 1/2 — tallied refs for %d nodes  (%.1f s)",
+                       len(counter.ref_count), time.time() - t0)
 
+        class _EdgeBuilder(osmium.SimpleHandler):
+            def __init__(inner_self):
+                super().__init__()
+
+            def way(inner_self, w):
+                nodes = w.nodes
+                if len(nodes) < 2:
+                    return
+                current_coords = [(nodes[0].lon, nodes[0].lat)]
+                from_node = nodes[0].ref
+                for i in range(1, len(nodes)):
+                    n = nodes[i]
+                    current_coords.append((n.lon, n.lat))
+                    is_endpoint = i == len(nodes) - 1
+                    if self._is_boundary(n, counter.ref_count, is_endpoint):
+                        to_node = n.ref
+                        self._way_edges.setdefault(w.id, []).append((from_node, to_node))
+                        self._edge_geometry[(from_node, to_node)] = current_coords
+                        from_node = to_node
+                        current_coords = [(n.lon, n.lat)]
+
+        t0 = time.time()
+        _EdgeBuilder().apply_file(str(edge_file), locations=True)
         n_ways = len(self._way_edges)
         n_edges = sum(len(v) for v in self._way_edges.values())
-        self._log.info("  ✓ %d lines → %d ways, %d edges  (%.1f s)",
-                       n_lines, n_ways, n_edges, time.time() - t0)
+        self._log.info("  Pass 2/2 — %d ways → %d edges  (%.1f s)",
+                       n_ways, n_edges, time.time() - t0)
         self._log.info("  Avg edges/way: %.1f", n_edges / max(n_ways, 1))
 
     # ---- Queries ----
@@ -244,95 +302,42 @@ class DisruptionResolver:
 
     # ---- Build ----
 
-    def build_index(self, pbf_path: Path) -> None:
+    def build_index(self, pbf_path: Optional[Path] = None) -> None:
         """
-        Read OSM node coordinates from *pbf_path*, build a geometry for every
-        known edge, and insert all edges into the R-tree.
+        Build the R-tree from NodeIdResolver's already-derived edge geometry.
+
+        *pbf_path* is accepted (and, if given, checked for existence) only
+        for call-site compatibility with earlier code that expected a
+        second PBF pass here — it is not re-parsed. NodeIdResolver already
+        captured exact per-edge geometry from its own PBF pass, and that is
+        the only source of truth this method needs.
         """
         self._log.info("━━━ DisruptionResolver: building spatial index ━━━")
-        self._log.info("  PBF: %s", pbf_path)
+        if pbf_path is not None and not Path(pbf_path).exists():
+            self._log.warning("  pbf_path %s not found (unused for indexing, "
+                              "geometry comes from the resolver)", pbf_path)
 
-        # Pass 1: collect node coordinates
-        node_coords = _NodeCoordCollector()
-        self._log.info("  Pass 1/2 — collecting node coordinates …")
         t0 = time.time()
-        node_coords.apply_file(str(pbf_path), locations=True)
-        self._log.info("  → %d nodes  (%.1f s)", len(node_coords.coords), time.time() - t0)
-
-        # Pass 2: build edge geometries
-        self._log.info("  Pass 2/2 — building edge geometries …")
-        t0 = time.time()
-        n_edges_built = 0
-        n_edges_missing = 0
-
-        if _RTREE_AVAILABLE:
-            idx = rtree_index.Index()
-        else:
-            idx = None
-
+        idx = rtree_index.Index() if _RTREE_AVAILABLE else None
         edge_list = []
         i = 0
-        for way_id, edges in self._resolver._way_edges.items():
-            # We need the ordered node list for this way — stored in the resolver
-            # The DisruptionResolver gets it from the PBF node coords
-            # (edges carry from_node, to_node but not coordinates)
-            pass   # see _NodeCoordCollector for per-edge geometry below
-
-        # Actually, we need the way's node list order to build segment geometry.
-        # Build way→nodes index from a second PBF pass.
-        way_nodes = _WayNodeCollector(set(self._resolver.all_way_ids()))
-        way_nodes.apply_file(str(pbf_path), locations=False)
-        self._log.info("  → %d way-node lists collected  (%.1f s)",
-                       len(way_nodes.way_to_nodes), time.time() - t0)
-
-        # Build R-tree from edge segments
-        t0 = time.time()
-        for way_id, edges in self._resolver._way_edges.items():
-            node_list = way_nodes.way_to_nodes.get(way_id, [])
-            if len(node_list) < 2:
-                n_edges_missing += len(edges)
-                continue
-
-            # Split node_list into per-edge (from_node, to_node) segments
-            # A way [A,B,C,D] → edges (A,B), (B,C), (C,D) in OSRM
-            coords = [node_coords.coords.get(n) for n in node_list]
-            coords = [c for c in coords if c is not None]
+        for edge, coords in self._resolver._edge_geometry.items():
             if len(coords) < 2:
-                n_edges_missing += len(edges)
                 continue
-
-            # Each consecutive pair of coords is a sub-segment
-            for seg_idx in range(len(coords) - 1):
-                lon1, lat1 = coords[seg_idx]
-                lon2, lat2 = coords[seg_idx + 1]
-                # Bounding box for R-tree
-                min_lon = min(lon1, lon2)
-                min_lat = min(lat1, lat2)
-                max_lon = max(lon1, lon2)
-                max_lat = max(lat1, lat2)
-
-                # Find which edge this sub-segment belongs to (approximation:
-                # use the edge pair whose from_node is closest to coords[seg_idx])
-                # For simplicity, assign to the first matching edge
-                from_n = node_list[seg_idx] if seg_idx < len(node_list) else node_list[0]
-                to_n = node_list[seg_idx + 1] if seg_idx + 1 < len(node_list) else node_list[-1]
-
-                seg = (from_n, to_n, [(lon1, lat1), (lon2, lat2)])
-                edge_list.append(seg)
-
-                if idx is not None:
-                    idx.insert(i, (min_lon, min_lat, max_lon, max_lat))
-                i += 1
-                n_edges_built += 1
+            from_n, to_n = edge
+            lons = [c[0] for c in coords]
+            lats = [c[1] for c in coords]
+            edge_list.append((from_n, to_n, coords))
+            if idx is not None:
+                idx.insert(i, (min(lons), min(lats), max(lons), max(lats)))
+            i += 1
 
         self._edges = edge_list
         self._rtree = idx
         self._built = True
 
-        self._log.info("  ✓ R-tree built: %d segments indexed  (%.1f s)",
-                       n_edges_built, time.time() - t0)
-        if n_edges_missing > 0:
-            self._log.warning("  ⚠ %d edges had missing node coordinates", n_edges_missing)
+        self._log.info("  ✓ R-tree built: %d real edges indexed  (%.1f s)",
+                       len(edge_list), time.time() - t0)
 
     # ---- Query ----
 
@@ -396,29 +401,6 @@ class DisruptionResolver:
 # osmium helpers for DisruptionResolver
 # ---------------------------------------------------------------------------
 
-class _NodeCoordCollector(osmium.SimpleHandler):
-    """Collect {node_id: (lon, lat)} from a PBF."""
-    def __init__(self):
-        super().__init__()
-        self.coords: Dict[int, Tuple[float, float]] = {}
-
-    def node(self, n):
-        if n.location.valid():
-            self.coords[n.id] = (n.location.lon, n.location.lat)
-
-
-class _WayNodeCollector(osmium.SimpleHandler):
-    """Collect {way_id: [node_id, ...]} for a specific set of way IDs."""
-    def __init__(self, way_ids: set):
-        super().__init__()
-        self.way_ids = way_ids
-        self.way_to_nodes: Dict[int, List[int]] = {}
-
-    def way(self, w):
-        if w.id in self.way_ids:
-            self.way_to_nodes[w.id] = [n.ref for n in w.nodes]
-
-
 # ---------------------------------------------------------------------------
 # CLI (debug / inspection mode)
 # ---------------------------------------------------------------------------
@@ -427,16 +409,14 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--edge-file", type=Path, default=DEFAULT_EDGE_FILE,
-                   help="OSRM edge-lookup file from osrm-extract --generate-edge-lookup")
+                   help="Path to the .osm.pbf (name kept for compatibility; "
+                        "no OSRM-generated edge-lookup file exists)")
     p.add_argument("--stats", action="store_true",
                    help="Print index stats and exit")
     p.add_argument("--snap", nargs=2, type=float, metavar=("LON", "LAT"),
                    help="Snap a coordinate to nearest edge(s)")
     p.add_argument("--radius", type=float, default=100.0,
                    help="Buffer radius in metres for --snap (default: 100)")
-    p.add_argument("--pbf", type=Path,
-                   default=REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf",
-                   help="PBF for building DisruptionResolver geometry index")
     p.add_argument("--verbose", action="store_true")
     return p
 
@@ -456,8 +436,8 @@ def main() -> int:
     if args.edge_file.exists():
         resolver.load(args.edge_file)
     else:
-        log.warning("Edge file not found: %s", args.edge_file)
-        log.warning("(Run osrm-extract first, or pass --edge-file)")
+        log.warning("PBF not found: %s", args.edge_file)
+        log.warning("(Pass --edge-file pointing at your .osm.pbf)")
 
     if args.stats:
         log.info("Index stats:")
@@ -470,11 +450,8 @@ def main() -> int:
     if args.snap:
         lon, lat = args.snap
         log.info("Snapping (%.5f, %.5f) radius=%.0f m …", lon, lat, args.radius)
-        if not args.pbf.exists():
-            log.error("Need --pbf to build DisruptionResolver geometry index")
-            return 1
         dr = DisruptionResolver(resolver, log=log)
-        dr.build_index(args.pbf)
+        dr.build_index()
         edges = dr.edges_for_point(lon, lat, args.radius)
         log.info("Matched edges: %s", edges)
 
