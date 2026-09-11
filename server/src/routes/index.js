@@ -6,6 +6,7 @@ import deliveryRoutes from "../modules/deliveries/deliveries.routes.js";
 import alertRoutes, { internalAlertsRouter } from "../modules/alerts/alerts.routes.js";
 import notificationRoutes from "../modules/notifications/notification.routes.js";
 import infrastructureRoutes from "../modules/infrastructure/infrastructure.routes.js";
+import gpsRoutes from "../modules/gps/gps.routes.js";
 
 const router = Router();
 router.use("/auth", authRoutes);
@@ -15,6 +16,7 @@ router.use("/deliveries", deliveryRoutes);
 router.use("/alerts", alertRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/infrastructure", infrastructureRoutes);
+router.use("/gps", gpsRoutes);
 
 // Not end-user facing — see middleware/internal-auth.middleware.js.
 // Deliberately its own top-level prefix (not nested under /alerts) so it's
