@@ -119,4 +119,5 @@ const rows = await prisma.$queryRaw`
   FROM settlements
   WHERE zone_id = ${zoneId}
 `;
+
 ```
