@@ -29,7 +29,7 @@ CROSS-CHECK RESULTS  (gpkg_build_spec.md section 0)
      However, OSRM's extractor **DOES** force node splits at barrier=* /
      traffic_signals / stop / give_way / level_crossing regardless of profile
      behaviour (hardcoded in extractor_callbacks.hpp).  Tag-based splitting is
-     therefore INCLUDED by default (matching node_id_resolver.py).
+     therefore INCLUDED by default.
      Use ``--no-tag-splitting`` for strict spec-section-3 behaviour.
   4. Node splitting at endpoints + shared nodes.  **CONFIRMED**.
   5. Oneway handling matches ner_truck_profile.lua.  **CONFIRMED**.
@@ -117,7 +117,7 @@ MOTOR_VEH_FORBIDDEN = frozenset({"no", "private"})
 HGV_FORBIDDEN       = frozenset({"no", "prohibited"})
 
 # Node tags that force a graph-edge split regardless of profile behaviour.
-# Matches node_id_resolver.py's SPLITTING_TAGS.
+# Matches OSRM extractor's internal tag-based node-splitting behaviour.
 SPLITTING_TAGS: Dict[str, Optional[Set[str]]] = {
     "highway": {"traffic_signals", "stop", "give_way", "mini_roundabout"},
     "railway": {"level_crossing"},
@@ -168,6 +168,29 @@ def _normalize_oneway(tags: Dict[str, str]) -> str:
     if ow == "-1":
         return "-1"
     return "no"
+
+
+# Unpaved surface tags that trigger the 0.6x speed penalty
+# Exact mirror of ner_truck_profile.lua lines 158-162
+_UNPAVED_SURFACES = frozenset({"unpaved", "dirt", "gravel", "grass", "sand"})
+
+
+def _compute_base_speed(tags: Dict[str, str]) -> float:
+    """
+    Compute base speed in km/h for a way, mirroring ner_truck_profile.lua
+    process_way() lines 151-165 exactly:
+      1. Start from HIGHWAY_SPEED[highway]
+      2. Cap at maxspeed tag if present and lower
+      3. Apply 0.6x penalty for unpaved surfaces
+    """
+    highway    = tags.get("highway", "")
+    speed: float = float(HIGHWAY_SPEED.get(highway, 20))
+    maxspeed   = _parse_number(tags.get("maxspeed"))
+    if maxspeed is not None and maxspeed < speed:
+        speed = maxspeed
+    if tags.get("surface", "").lower() in _UNPAVED_SURFACES:
+        speed *= 0.6
+    return round(max(1.0, speed), 3)
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -296,6 +319,7 @@ def _create_data_tables(db: sqlite3.Connection) -> None:
             direction           TEXT    NOT NULL
                                 CHECK (direction IN ('forward','backward')),
             accessibility_state BOOLEAN NOT NULL DEFAULT 1,
+            base_speed          REAL    NOT NULL DEFAULT 20.0,
             geometry            BLOB,
             FOREIGN KEY (way_id) REFERENCES ways(way_id)
         );
@@ -522,12 +546,14 @@ class _Pass2(osmium.SimpleHandler):
             if len(seg_coords) < 2:
                 continue
 
+            base_speed = _compute_base_speed(tags)
+
             # Forward  (unless oneway == -1)
             if ow != "-1":
                 fwd = LineString(seg_coords)
                 self._seg_buf.append((
                     str(uuid.uuid4()), w.id, fn, tn, fp, tp,
-                    "forward", 1, _gpkg_blob(fwd),
+                    "forward", 1, base_speed, _gpkg_blob(fwd),
                 ))
 
             # Backward (unless oneway == yes)
@@ -535,7 +561,7 @@ class _Pass2(osmium.SimpleHandler):
                 bwd = LineString(seg_coords[::-1])
                 self._seg_buf.append((
                     str(uuid.uuid4()), w.id, tn, fn, tp, fp,
-                    "backward", 1, _gpkg_blob(bwd),
+                    "backward", 1, base_speed, _gpkg_blob(bwd),
                 ))
 
         self._n_ok += 1
@@ -557,7 +583,7 @@ class _Pass2(osmium.SimpleHandler):
             self._wn_buf.clear()
         if self._seg_buf:
             self.db.executemany(
-                "INSERT INTO segments VALUES (?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO segments VALUES (?,?,?,?,?,?,?,?,?,?)",
                 self._seg_buf)
             self._seg_buf.clear()
         self.db.commit()

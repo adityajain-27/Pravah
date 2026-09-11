@@ -24,17 +24,15 @@ They're keyed on OSRM way IDs extracted from the route annotations.
 from __future__ import annotations
 
 import os
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
-
 import pickle
+import sqlite3
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import httpx
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
-
-from pipeline.node_id_resolver import NodeIdResolver
 
 router = APIRouter(tags=["routing"])
 
@@ -62,16 +60,19 @@ def _load_risk_scores() -> Dict[int, float]:
 
 def _load_edge_to_way() -> Dict[Tuple[int, int], int]:
     """
-    (from_node, to_node) -> way_id, both directions, since OSRM route
-    annotations don't indicate which way a node pair was traversed in.
+    Build a (from_node_id, to_node_id) -> way_id lookup in both directions
+    so risk scores can be annotated on OSRM route responses.
 
-    Prefers the pre-built pickle (data/derived/edge_to_way.pkl) — deriving
-    this from the .osm.pbf via NodeIdResolver takes several minutes and a
-    few GB of RAM (a full two-pass parse over every way in the region), too
-    heavy to redo on every service start on a small box. Build it once
-    offline on a machine with RAM to spare, ship the pickle, and only fall
-    back to a live PBF parse if that pickle isn't present.
+    Source priority:
+      1. data/derived/edge_to_way.pkl  — pre-built pickle (fastest startup)
+      2. data/derived/segments.gpkg   — GeoPackage built by build_segments_gpkg.py;
+                                        contains from_node_id, to_node_id, way_id
+                                        for every routable segment.
+
+    No PBF parsing needed — the GeoPackage already has the exact
+    (from_node, to_node) pairs that OSRM uses internally.
     """
+    # ── 1. Try pre-built pickle ──────────────────────────────────────────
     pickle_path = REPO_ROOT / "data" / "derived" / "edge_to_way.pkl"
     if pickle_path.exists():
         try:
@@ -80,19 +81,24 @@ def _load_edge_to_way() -> Dict[Tuple[int, int], int]:
         except Exception:
             pass
 
-    pbf_path = REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf"
-    if not pbf_path.exists():
+    # ── 2. Build from segments.gpkg (SQLite/GeoPackage) ─────────────────
+    gpkg_path = REPO_ROOT / "data" / "derived" / "segments.gpkg"
+    if not gpkg_path.exists():
         return {}
     try:
-        resolver = NodeIdResolver(pbf_path)
+        edge_to_way: Dict[Tuple[int, int], int] = {}
+        con = sqlite3.connect(str(gpkg_path))
+        cur = con.execute(
+            "SELECT from_node_id, to_node_id, way_id FROM segments"
+        )
+        for from_node, to_node, way_id in cur:
+            edge_to_way[(int(from_node), int(to_node))] = int(way_id)
+            edge_to_way[(int(to_node), int(from_node))] = int(way_id)
+        con.close()
+        return edge_to_way
     except Exception:
         return {}
-    edge_to_way: Dict[Tuple[int, int], int] = {}
-    for way_id in resolver.all_way_ids():
-        for from_node, to_node in resolver.way_to_edges(way_id):
-            edge_to_way[(from_node, to_node)] = way_id
-            edge_to_way[(to_node, from_node)] = way_id
-    return edge_to_way
+
 
 
 # Loaded once on first request (lazy) — avoids startup crash if data not yet built

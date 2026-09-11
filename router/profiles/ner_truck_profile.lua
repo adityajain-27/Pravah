@@ -13,8 +13,7 @@
 --      honest (duration is always based on speed, never inflated by risk).
 --   4. Penalises sharp turns and U-turns to reflect truck turn radius.
 --
--- Must be run with:
---   osrm-extract --generate-edge-lookup  (required by node_id_resolver.py)
+-- Note: --generate-edge-lookup is a no-op in OSRM >= 5.7 (produces no output file).
 
 api_version = 4
 
