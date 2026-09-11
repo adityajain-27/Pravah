@@ -31,7 +31,9 @@ Usage
 Inputs
 ------
   data/derived/risk_scores.csv           (way_id, risk_score — from preprocess step)
-  data/processed/ner_tagged.osrm.edges   (way_id, from_node, to_node — from extract step)
+  data/raw/ner_tagged.osm.pbf            (used directly — NodeIdResolver derives
+                                           real edge boundaries from it; no
+                                           OSRM-generated lookup file exists)
   --disruptions  disruptions.json        (optional: [{lon, lat, radius_m, severity}])
 
 Output
@@ -54,6 +56,8 @@ from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
+from pipeline.node_id_resolver import NodeIdResolver  # DisruptionResolver imported lazily below — needs rtree, only for --disruptions
+
 # Windows UTF-8 fix
 if sys.stdout.encoding and sys.stdout.encoding.lower() not in ("utf-8", "utf8"):
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", line_buffering=True)
@@ -62,7 +66,10 @@ if sys.stderr.encoding and sys.stderr.encoding.lower() not in ("utf-8", "utf8"):
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_SCORES     = REPO_ROOT / "data" / "derived" / "risk_scores.csv"
-DEFAULT_EDGE_FILE  = REPO_ROOT / "data" / "processed" / "ner_tagged.osrm.edges"
+# NOTE: kept as "edge_file" for CLI/call-site compatibility — this is now the
+# PBF path. No OSRM-generated edge-lookup file exists; NodeIdResolver derives
+# real edge boundaries directly from the PBF instead.
+DEFAULT_EDGE_FILE  = REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf"
 DEFAULT_OUT        = REPO_ROOT / "data" / "derived" / "segment_weights.csv"
 DEFAULT_DISRUPTIONS = None
 
@@ -159,39 +166,12 @@ SEVERITY_SPEED = {
 
 
 # ---------------------------------------------------------------------------
-# Load edge lookup (simple CSV parser — same format as osrm-extract output)
+# Edge resolution now goes through pipeline.node_id_resolver.NodeIdResolver,
+# which derives real edge boundaries directly from the .osm.pbf. There is no
+# OSRM-generated edge-lookup file to parse (--generate-edge-lookup is a no-op
+# as of OSRM 5.7+), so the previous text-CSV loader here has been removed —
+# it silently returned an empty map on every real run.
 # ---------------------------------------------------------------------------
-
-def load_edge_lookup(edge_file: Path, log: logging.Logger
-                     ) -> Dict[int, List[Tuple[int, int]]]:
-    """
-    Return {way_id: [(from_node, to_node), ...]} from the OSRM edge-lookup file.
-    Returns empty dict (with warning) if file doesn't exist yet.
-    """
-    if not edge_file.exists():
-        log.warning("  Edge-lookup file not found: %s", edge_file)
-        log.warning("  Run osrm-extract first. Returning empty edge map.")
-        return {}
-
-    log.info("  Edge file: %s  (%.1f MB)", edge_file.name, edge_file.stat().st_size / 1e6)
-    way_edges: Dict[int, List[Tuple[int, int]]] = {}
-    n = 0
-    with open(edge_file, encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            parts = line.split(",") if "," in line else line.split()
-            if len(parts) < 3:
-                continue
-            try:
-                wid, fn, tn = int(parts[0]), int(parts[1]), int(parts[2])
-                way_edges.setdefault(wid, []).append((fn, tn))
-                n += 1
-            except ValueError:
-                continue
-    log.info("  Loaded %d edge mappings for %d ways", n, len(way_edges))
-    return way_edges
 
 
 # ---------------------------------------------------------------------------
@@ -221,27 +201,23 @@ def compute_weights(scores_path: Path, edge_file: Path, out_path: Path,
     score_map = dict(zip(df_scores["way_id"], df_scores["risk_score"]))
     log.info("  Loaded %d way scores", len(score_map))
 
-    # ── 3. Load edge lookup ───────────────────────────────────────────────
-    log.info("━━━ STEP 3: Loading edge-lookup ━━━")
-    way_edges = load_edge_lookup(edge_file, log)
+    # ── 3. Build node/edge resolver from the PBF ────────────────────────────
+    log.info("━━━ STEP 3: Resolving OSM ways to real graph edges ━━━")
+    if not edge_file.exists():
+        log.error("  ✗ %s not found — this must be your .osm.pbf", edge_file)
+        sys.exit(1)
+    resolver = NodeIdResolver(edge_file, log=log)
 
     # ── 4. Compute per-edge speeds ────────────────────────────────────────
     log.info("━━━ STEP 4: Computing per-edge speeds ━━━")
-    edge_speeds: Dict[Tuple[int, int], float] = {}
+    way_speed_map: Dict[int, float] = {
+        way_id: risk_to_speed(score, monsoon) for way_id, score in score_map.items()
+    }
+    edge_speeds: Dict[Tuple[int, int], float] = resolver.expand_way_scores(way_speed_map)
 
-    n_matched = 0
-    n_unmatched = 0
-    for way_id, score in score_map.items():
-        edges = way_edges.get(way_id, [])
-        if not edges:
-            n_unmatched += 1
-            continue
-        speed = risk_to_speed(score, monsoon)
-        for edge in edges:
-            edge_speeds[edge] = speed
-            n_matched += 1
-
-    log.info("  %d edges with computed speeds  (%d ways not in edge-lookup)",
+    n_matched = sum(1 for wid in way_speed_map if resolver.way_to_edges(wid))
+    n_unmatched = len(way_speed_map) - n_matched
+    log.info("  %d edges with computed speeds  (%d ways not found in PBF)",
              len(edge_speeds), n_unmatched)
 
     # Speed distribution
@@ -259,18 +235,13 @@ def compute_weights(scores_path: Path, edge_file: Path, out_path: Path,
 
     n_disrupted = 0
     if disruptions:
-        # Import DisruptionResolver lazily to avoid rtree import error if not installed
-        from pipeline.node_id_resolver import NodeIdResolver, DisruptionResolver
-        # We need the PBF for geometry — use the tagged PBF if it exists
-        pbf = REPO_ROOT / "data" / "raw" / "ner_tagged.osm.pbf"
-        if not pbf.exists():
-            pbf = REPO_ROOT / "data" / "raw" / "north-eastern-zone-260907.osm.pbf"
+        # Lazy import — DisruptionResolver needs rtree, only required here
+        from pipeline.node_id_resolver import DisruptionResolver
 
-        nr = NodeIdResolver(log=log)
-        nr._way_edges = way_edges  # inject already-loaded index
-
-        dr = DisruptionResolver(nr, log=log)
-        dr.build_index(pbf)
+        # Reuse `resolver` from Step 3 — it already holds real edge geometry
+        # derived from the PBF. No separate PBF path or re-parse needed.
+        dr = DisruptionResolver(resolver, log=log)
+        dr.build_index()
 
         for event in disruptions:
             lon = event["lon"]
