@@ -1,0 +1,95 @@
+services:
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-extract: tags PBF with profile, generates routing graph + edge-lookup
+  # Run once (or on topology / static-risk changes):
+  #   docker compose run --rm osrm-extract
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-extract:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/raw:/data            # ner_tagged.osm.pbf lives here
+      - ../data/processed:/processed # output .osrm.* files written here
+      - ../profiles:/profiles        # ner_truck_profile.lua
+    command: >
+      osrm-extract
+        -p /profiles/ner_truck_profile.lua
+        --generate-edge-lookup
+        -o /processed/ner_tagged.osrm
+        /data/ner_tagged.osm.pbf
+    profiles: ["tools"]   # not started by default — run with: docker compose --profile tools run osrm-extract
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-partition: builds MLD cell hierarchy (run after extract)
+  #   docker compose run --rm osrm-partition
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-partition:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/processed:/processed
+    command: osrm-partition /processed/ner_tagged.osrm
+    profiles: ["tools"]
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-customize: baseline customize without speed overrides
+  # Run after partition:
+  #   docker compose run --rm osrm-customize
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-customize:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/processed:/processed
+    command: osrm-customize /processed/ner_tagged.osrm
+    profiles: ["tools"]
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-customize-weights: applies dynamic segment speed/weights file
+  # Run on live updates:
+  #   docker compose run --rm osrm-customize-weights
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-customize-weights:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/processed:/processed
+    command: >
+      osrm-customize
+        --segment-speed-file /processed/segment_weights.csv
+        /processed/ner_tagged.osrm
+    profiles: ["tools"]
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-datastore: hot-swaps updated dataset into shared memory
+  # osrm-routed picks up the change immediately without restart
+  #   docker compose run --rm osrm-datastore
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-datastore:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/processed:/processed
+    command: osrm-datastore /processed/ner_tagged.osrm
+    ipc: host           # must share IPC namespace with osrm-routed for shared memory
+    profiles: ["tools"]
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # osrm-routed: the live query engine (always running)
+  # Start with: docker compose up -d osrm-routed
+  # ─────────────────────────────────────────────────────────────────────────
+  osrm-routed:
+    image: ghcr.io/project-osrm/osrm-backend:latest
+    volumes:
+      - ../data/processed:/processed
+    command: >
+      osrm-routed
+        --algorithm mld
+        --port 5000
+        /processed/ner_tagged.osrm
+    ports:
+      - "5000:5000"
+    ipc: host           # shared memory with osrm-datastore
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/nearest/v1/driving/92.0,24.0"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

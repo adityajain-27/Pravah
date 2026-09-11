@@ -1,0 +1,14 @@
+# Large raw map data (>100MB)
+data/raw/*.osm.pbf
+
+# Generated OSRM graph binaries (700MB+)
+data/processed/*
+!data/processed/.gitkeep
+
+# Raw GeoTIFFs
+data/other_raw/
+
+# Python cache
+__pycache__/
+*.pyc
+.venv/

@@ -1,0 +1,27 @@
+{
+  "config": {
+    "pbf": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\raw\\north-eastern-zone-260907.osm.pbf",
+    "dem": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\other_raw\\n21_e092_1arc_v3.tif",
+    "landslide": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\other_raw\\global-landslide-susceptibility-map-2-27-23.tif",
+    "out_csv": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\derived\\risk_scores.csv",
+    "debug": true,
+    "debug_csv": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\derived\\risk_scores_debug.csv",
+    "stats_json": "C:\\Projects\\PRAVAAH\\Pravah\\router\\data\\derived\\slope_stats.json",
+    "verbose": false,
+    "dry_run": false,
+    "dry_run_n": 500,
+    "sample_n": 10,
+    "slope_weight": 0.4,
+    "landslide_weight": 0.6
+  },
+  "raster_stats": {
+    "dem_slope": {
+      "valid_pixels": 12967201,
+      "total_pixels": 12967201,
+      "min_deg": 0.0,
+      "max_deg": 76.88428497314453,
+      "mean_deg": 13.97514820098877,
+      "p90_deg": 28.128047943115234
+    }
+  }
+}

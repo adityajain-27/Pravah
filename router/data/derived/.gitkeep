@@ -1,0 +1,2 @@
+# This directory holds derived pipeline outputs (gitignored large files).
+# risk_scores.csv and risk_scores_debug.csv are written here by preprocess_static_risk.py

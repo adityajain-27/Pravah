@@ -1,0 +1,19 @@
+# Core routing pipeline dependencies
+osmium>=4.3               # OSM PBF reading (extract ways/nodes) — PyPI pkg name is 'osmium'
+rasterio>=1.3          # GeoTIFF reading (DEM, landslide susceptibility)
+numpy>=1.24            # Array math (slope computation)
+shapely>=2.0           # Geometric operations (LineString sampling)
+pandas>=2.0            # Tabular data, CSV I/O
+
+# OSRM live-update pipeline
+requests>=2.31         # HTTP calls to osrm-routed / osrm-datastore
+rtree>=1.0             # Spatial index for DisruptionResolver (node_id_resolver.py)
+
+# API wrapper
+fastapi>=0.110
+uvicorn[standard]>=0.29
+httpx>=0.27            # async proxy calls to osrm-routed
+
+# Dev / debug helpers
+tqdm>=4.66             # progress bars
+rich>=13.7             # pretty console output (optional, falls back gracefully)
