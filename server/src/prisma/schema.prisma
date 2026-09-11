@@ -159,7 +159,7 @@ model Settlement {
   geom          Unsupported("geometry(Point, 4326)")?
   population    Int?
   source        SettlementSource
-  source_ref    String
+  source_ref    String?
 
   @@unique([source, source_ref]) // identity key — NEVER name
   @@map("settlements")
