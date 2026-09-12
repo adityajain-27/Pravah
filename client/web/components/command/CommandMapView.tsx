@@ -48,7 +48,7 @@ function ZoomControls() {
       <button onClick={() => map.zoomOut()} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
         <IconMinus className="h-3.5 w-3.5" />
       </button>
-      <button onClick={() => map.flyTo(NER_CENTER, 6.4)} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
+      <button onClick={() => map.flyTo(NER_CENTER, 7.5)} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900">
         <IconLocate className="h-3.5 w-3.5" />
       </button>
     </div>
@@ -75,7 +75,16 @@ export function CommandMapView() {
 
   return (
     <div className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
-      <MapContainer center={NER_CENTER} zoom={6.4} zoomControl={false} className="h-full w-full" style={{ background: "#eaf1ec" }}>
+      <MapContainer 
+        center={NER_CENTER} 
+        zoom={7.5} 
+        minZoom={6}
+        maxBounds={[[21.5, 88.0], [29.5, 97.5]]}
+        maxBoundsViscosity={1.0}
+        zoomControl={false} 
+        className="h-full w-full" 
+        style={{ background: "#eaf1ec" }}
+      >
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
