@@ -5,6 +5,7 @@ import jwt from "jsonwebtoken";
 import { env } from "../../config/env.js";
 import { logger } from "../../config/logger.js";
 import { AppError } from "../../shared/errors/app.error.js";
+import { sendEmail, buildOtpEmail } from "../../integrations/email/email.client.js";
 import * as repo from "./auth.repository.js";
 
 const ARGON2_OPTS = { type: argon2.argon2id };
@@ -76,11 +77,10 @@ export async function login({ identifier, password }) {
   return issueTokenPair(user);
 }
 
-export async function requestOtp({ identifier }) {
+export async function requestOtp({ identifier }, purpose = "login") {
   const user = await repo.findByPhoneOrEmail(identifier);
   // Return {sent:true} whether or not the user exists — same anti-enumeration
-  // reasoning as login. The SMS/email integration is a later module; for now
-  // this only prepares the hash so /otp/verify has something to check.
+  // reasoning as login.
   if (user) {
     const otp = crypto.randomInt(100000, 1000000).toString();
     const otp_code_hash = await argon2.hash(otp, ARGON2_OPTS);
@@ -88,7 +88,13 @@ export async function requestOtp({ identifier }) {
       otp_code_hash,
       otp_expires_at: new Date(Date.now() + 5 * 60_000),
     });
-    logger.info(`OTP for ${identifier}: ${otp}`); // no SMS/email integration yet
+    logger.info(`OTP for ${identifier}: ${otp}`); // always logged too — dev convenience, no SMS channel for OTPs yet
+
+    if (user.email) {
+      const { subject, html } = buildOtpEmail({ otp, purpose });
+      const delivered = await sendEmail({ to: user.email, subject, html });
+      if (!delivered) logger.warn({ userId: user.user_id }, "OTP email failed to send");
+    }
   }
   return { sent: true };
 }
@@ -121,7 +127,7 @@ export async function verifyOtp({ identifier, otp }) {
 // different SMS/email template later, and a shared name would blur the two
 // distinct intents (login vs. recovery) at the call site.
 export async function forgotPassword({ identifier }) {
-  return requestOtp({ identifier });
+  return requestOtp({ identifier }, "password_reset");
 }
 
 // Forgot-password step 2: OTP proves identity, then the password changes.

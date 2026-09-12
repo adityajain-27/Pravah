@@ -55,6 +55,13 @@ export const env = {
   SMS_API_URL: process.env.SMS_API_URL || null,
   SMS_SENDER_ID: process.env.SMS_SENDER_ID || "PRAVAH",
 
+  // Brevo (Sendinblue) transactional email — OTP login + password-reset
+  // codes. email.client.js no-ops (logs a warning once) if this isn't set;
+  // the OTP is still logged server-side so local dev works without it.
+  BREVO_API_KEY: process.env.BREVO_API_KEY || null,
+  BREVO_SENDER_EMAIL: process.env.BREVO_SENDER_EMAIL || null,
+  BREVO_SENDER_NAME: process.env.BREVO_SENDER_NAME || "PRAVAH",
+
   // How often the in-process dispatch worker drains queued notifications.
   // A simple setInterval poller is fine at hackathon/single-instance
   // scale; see dispatch.worker.js for the note on moving to a real queue
