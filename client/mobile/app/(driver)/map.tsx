@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
 import OSMMap, { MapMarker } from '../../src/components/OSMMap';
 import { listDisruptions, Disruption } from '../../src/services/disruptionService';
+import { getRoute, decodeRouteGeometry } from '../../src/services/routerService';
 
 const { width } = Dimensions.get('window');
 
@@ -11,9 +12,33 @@ export default function DriverMapScreen() {
   const insets = useSafeAreaInsets();
   const [disruptions, setDisruptions] = useState<Disruption[]>([]);
   const [rerouteAlert, setRerouteAlert] = useState<Disruption | null>(null);
+  const [routeCoords, setRouteCoords] = useState<{lat: number, lon: number}[]>([]);
   const slideAnim = useRef(new Animated.Value(300)).current;
 
-  useEffect(() => { loadDisruptions(); }, []);
+  useEffect(() => { 
+    loadDisruptions(); 
+    loadRoute();
+  }, []);
+
+  async function loadRoute() {
+    try {
+      const res = await getRoute(26.1445, 91.7362, 24.8333, 92.7789);
+      if (res && res.routes && res.routes.length > 0) {
+        const decoded = decodeRouteGeometry(res.routes[0]);
+        setRouteCoords(decoded.map(c => ({ lat: c.latitude, lon: c.longitude })));
+      } else {
+        setRouteCoords([
+          { lat: 26.1445, lon: 91.7362 },
+          { lat: 25.9, lon: 92.2 },
+          { lat: 25.748, lon: 93.172 },
+          { lat: 25.17, lon: 93.01 },
+          { lat: 24.8333, lon: 92.7789 },
+        ]);
+      }
+    } catch (e) {
+      console.warn('Failed to load OSRM route:', e);
+    }
+  }
 
   async function loadDisruptions() {
     const res = await listDisruptions();
@@ -35,15 +60,6 @@ export default function DriverMapScreen() {
       setRerouteAlert(null);
     });
   }
-
-  // Demo route: Guwahati → Silchar via NH-27
-  const routeCoords = [
-    { lat: 26.1445, lon: 91.7362 },
-    { lat: 25.9, lon: 92.2 },
-    { lat: 25.748, lon: 93.172 },
-    { lat: 25.17, lon: 93.01 },
-    { lat: 24.8333, lon: 92.7789 },
-  ];
 
   const markers: MapMarker[] = [
     { id: 'origin', lat: 26.1445, lon: 91.7362, title: 'Guwahati Depot', color: colors.green },
