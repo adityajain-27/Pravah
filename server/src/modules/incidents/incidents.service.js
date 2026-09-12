@@ -106,6 +106,7 @@ export async function ingestReport(report) {
     });
 
     const { confidence } = await recomputeConfidence(tx, disruption.disruption_id, report.type);
+    await repo.recordFieldReportSource(tx, disruption.disruption_id, report);
     const affected_segment_ids = await recomputeImpact(tx, disruption.disruption_id);
     await applyLadder(tx, { type: report.type, confidence, affected_segment_ids });
 

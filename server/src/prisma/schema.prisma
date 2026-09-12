@@ -360,6 +360,9 @@ model Disruption {
   started_at            DateTime?
   expected_clear_at     DateTime?
   resolved_at           DateTime?
+  // External-source identity (for example `sachet:<CAP identifier>` or
+  // `imd:<warning id>`). Added by the existing government-alert migration.
+  source_ref            String?
 
   zone     AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
   evidence DisruptionEvidence[]
@@ -375,6 +378,7 @@ enum EvidenceSourceType {
   fleet_telemetry
   ml_prediction
   news
+  government_alert
 }
 
 model DisruptionEvidence {

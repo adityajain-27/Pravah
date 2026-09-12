@@ -97,7 +97,31 @@ export async function updateConfidence(tx, disruption_id, { confidence, breakdow
   await tx.$executeRaw`
     UPDATE disruptions
        SET confidence = ${confidence},
-           confidence_breakdown = ${JSON.stringify(breakdown)}::jsonb
+           -- Keep source traceability written by ingestion alongside the
+           -- recomputed trust factors. The confidence engine owns its keys;
+           -- source_metadata is append-only provenance.
+           confidence_breakdown = COALESCE(confidence_breakdown, '{}'::jsonb)
+             || ${JSON.stringify(breakdown)}::jsonb
+     WHERE disruption_id = ${disruption_id}
+  `;
+}
+
+export async function recordFieldReportSource(tx, disruption_id, report) {
+  const source = JSON.stringify({
+    report_id: report.report_id,
+    client_report_id: report.client_report_id,
+    captured_at: report.captured_at,
+    source_type: "FIELD_REPORT",
+  });
+  await tx.$executeRaw`
+    UPDATE disruptions
+       SET confidence_breakdown = jsonb_set(
+         COALESCE(confidence_breakdown, '{}'::jsonb),
+         '{source_metadata,field_reports}',
+         COALESCE(confidence_breakdown #> '{source_metadata,field_reports}', '[]'::jsonb)
+           || ${source}::jsonb,
+         true
+       )
      WHERE disruption_id = ${disruption_id}
   `;
 }
