@@ -115,7 +115,7 @@ export default function OfficerReportScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <View style={styles.header}>
-        <Text style={styles.title}>New Field Report</Text>
+        <Text style={styles.title}>Add Field Disruption</Text>
       </View>
       
       <ScrollView contentContainerStyle={styles.scroll}>

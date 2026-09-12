@@ -29,7 +29,7 @@ export default function LoginScreen() {
       await login(identifier.trim(), password);
       if (isDriver) router.replace('/(driver)/dashboard');
       else router.replace('/(officer)/report');
-    } catch (e: any) {
+    } catch (e: any) {   
       const msg = e?.response?.data?.message || e?.message || 'Login failed';
       Alert.alert('Login Error', msg);
     } finally {

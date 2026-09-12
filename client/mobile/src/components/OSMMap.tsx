@@ -154,9 +154,16 @@ export const OSMMap = forwardRef<OSMMapRef, OSMMapProps>(function OSMMap(
 <body>
   <div id="map"></div>
   <script>
+    var bounds = L.latLngBounds(
+      [21.5, 88.0], // SouthWest
+      [29.5, 97.5]  // NorthEast
+    );
     var map = L.map('map', {
       zoomControl: false,
-      attributionControl: false
+      attributionControl: false,
+      maxBounds: bounds,
+      maxBoundsViscosity: 1.0,
+      minZoom: 6
     }).setView([${centerLat}, ${centerLon}], ${mapZoom});
 
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {

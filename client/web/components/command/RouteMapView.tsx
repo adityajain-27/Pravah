@@ -34,8 +34,18 @@ export function RouteMapView({
   const positions: [number, number][] =
     geometry?.length ? geometry : origin && destination ? [[origin.lat, origin.lon], [destination.lat, destination.lon]] : [];
 
+  const bounds: L.LatLngBoundsLiteral = [[21.5, 88.0], [29.5, 97.5]];
   return (
-    <MapContainer center={origin ? [origin.lat, origin.lon] : fallbackCenter} zoom={origin ? 7 : 6} zoomControl={false} className="h-full w-full" style={{ background: "#eaf1ec" }}>
+    <MapContainer 
+      center={origin ? [origin.lat, origin.lon] : fallbackCenter} 
+      zoom={origin ? 7 : 6} 
+      minZoom={6}
+      maxBounds={bounds}
+      maxBoundsViscosity={1.0}
+      zoomControl={false} 
+      className="h-full w-full" 
+      style={{ background: "#eaf1ec" }}
+    >
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"

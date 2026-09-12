@@ -1,14 +1,33 @@
 {
   "expo": {
     "name": "Pravaah",
-    "slug": "pravaah",
+    "slug": "pravah",
     "scheme": "pravaah",
     "version": "2.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "ios": { "supportsTablet": true },
-    "android": { "predictiveBackGestureEnabled": false },
-    "web": { "bundler": "metro" },
-    "plugins": ["expo-router", "expo-font", "expo-secure-store"]
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.developeradi001.pravah"
+    },
+    "android": {
+      "package": "com.developeradi001.pravah",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-secure-store"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "52f7d32e-d49f-4e7d-afc2-6dc8336e799d"
+      }
+    },
+    "owner": "developeradi001s-team"
   }
 }
