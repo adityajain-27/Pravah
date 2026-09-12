@@ -363,7 +363,7 @@ model Disruption {
   resolved_at           DateTime?
   // External-source identity (for example `sachet:<CAP identifier>` or
   // `imd:<warning id>`). Added by the existing government-alert migration.
-  source_ref            String?
+
 
   zone     AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
   evidence DisruptionEvidence[]
