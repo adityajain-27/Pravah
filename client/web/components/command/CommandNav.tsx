@@ -42,7 +42,7 @@ function ConnectionSignal({ status }: { status: ConnectionStatus }) {
       <span
         className={`h-1.5 w-1.5 rounded-full ${isConnecting ? "bg-amber-500 pulse-dot" : "bg-red-500"}`}
       />
-      {isConnecting ? "Reconnecting…" : "Offline"}
+      {isConnecting ? " " : " "}
     </span>
   );
 }
