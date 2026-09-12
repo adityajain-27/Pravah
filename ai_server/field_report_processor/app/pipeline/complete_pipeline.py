@@ -15,6 +15,7 @@ from field_report_processor.app.impact_zone_inference.engine import run as impac
 from field_report_processor.app.gis_impact_propagation.engine import run as gis
 from field_report_processor.app.map_visualization.geojson_builder import build
 from field_report_processor.app.db import save_field_report, upsert_segment_states, save_disruption
+from field_report_processor.app.multimodal_understanding.validation_confidence import evaluate
 
 
 async def process(db: AsyncSession, report) -> dict:
@@ -30,6 +31,16 @@ async def process(db: AsyncSession, report) -> dict:
     """
     # ── 1. Multimodal understanding (sync — no DB) ──────────────────────────
     multi = multimodal(report)
+    # EXIF is a location source only when the report did not already supply
+    # coordinates. A disagreement is retained as evidence rather than being
+    # silently overwritten by either source.
+    exif_coordinates = multi["geo_evidence"].get("coordinates")
+    if report.latitude is None and exif_coordinates:
+        report.latitude, report.longitude = exif_coordinates
+        multi["geo_evidence"]["coordinates_used"] = "image_exif"
+    elif report.latitude is not None:
+        multi["geo_evidence"]["coordinates_used"] = "submitted_report"
+    multi["validation"] = evaluate(report, multi)
 
     # ── 2. Spatial evidence intelligence (async — reads nearby reports) ──────
     space = await spatial(db, report, multi)
