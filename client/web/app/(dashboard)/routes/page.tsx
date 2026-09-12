@@ -4,7 +4,7 @@ import dynamic from "next/dynamic";
 import { CommandNav } from "@/components/command/CommandNav";
 import { PlaceSearchInput } from "@/components/command/PlaceSearchInput";
 import type { PlaceResult } from "@/lib/api/geocode";
-import { fetchRoute } from "@/lib/api/client";
+import { fetchRoute } from "@/lib/api/router";
 import { IconRoute, IconClock, IconTriangleAlert, IconMapPin } from "@/components/marketing/icons";
 
 const RouteMapView = dynamic(() => import("@/components/command/RouteMapView").then((m) => m.RouteMapView), {

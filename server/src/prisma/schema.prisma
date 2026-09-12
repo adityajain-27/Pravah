@@ -188,9 +188,9 @@ model Poi {
   contact_phone   String?
   is_operational  Boolean   @default(true)
   zone_id         Int?
-  nearest_node_id BigInt?   // Changed from Int? to BigInt?
+  nearest_node_id BigInt?   // OSM node_id — FK to road_nodes dropped (road_nodes empty during import)
   zone            AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
-  nearest_node    RoadNode?           @relation(fields: [nearest_node_id], references: [node_id])
+  // nearest_node FK dropped — see migration 20260912053457_drop_node_fk_for_gpkg_import
   @@index([zone_id])
   @@index([kind])
   @@map("pois")
@@ -201,12 +201,12 @@ model Poi {
 // =====================================================================
 
 model RoadNode {
-  node_id         BigInt   @id // Changed from Int to BigInt
+  node_id         BigInt   @id // OSM node ID (64-bit)
   geom            Unsupported("geometry(Point, 4326)")?
   junction_degree Int?
-  segments_from RoadSegment[] @relation("SegmentSourceNode")
-  segments_to   RoadSegment[] @relation("SegmentTargetNode")
-  pois_near     Poi[]
+  // Back-relations removed — FK constraints to road_nodes were dropped
+  // (road_nodes is empty during GPKG import; FKs were blocking inserts).
+  // See migration 20260912053457_drop_node_fk_for_gpkg_import.
   @@map("road_nodes")
 }
 
@@ -245,8 +245,8 @@ model RoadSegment {
   current_speed Decimal? @db.Decimal(5, 2)
 
   zone   AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
-  source RoadNode?           @relation("SegmentSourceNode", fields: [source_node], references: [node_id])
-  target RoadNode?           @relation("SegmentTargetNode", fields: [target_node], references: [node_id])
+  // source/target FK relations removed — see migration 20260912053457_drop_node_fk_for_gpkg_import
+  // source_node / target_node columns kept as plain BigInt (OSM node IDs for OSRM)
   segment_state    SegmentState?
   osm_nodes        SegmentOsmNode[]
   field_reports    FieldReport[]
@@ -348,6 +348,7 @@ model Disruption {
   // geom (POINT/POLYGON) — read/write via $queryRaw only.
   geom                  Unsupported("geometry(Geometry, 4326)")?
   zone_id               Int?
+  source_ref            String?
   // Fused trust score.
   confidence            Decimal? @db.Decimal(3, 2)
   // THE DEMO: the verification-queue bar chart renders from this.
@@ -369,6 +370,7 @@ model Disruption {
   alerts   Alert[]
 
   @@index([zone_id])
+  @@index([source_ref])
   @@map("disruptions")
 }
 
