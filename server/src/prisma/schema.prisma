@@ -58,6 +58,26 @@ model AdministrativeZone {
   // GIST(geom) — add via raw SQL migration, see RAW_SQL_NOTES.md
 }
 
+model District {
+  district_id           Int       @id
+  name                  String
+  state_name            String?
+  parent_id             Int?
+  area_sqkm             Decimal?  @db.Decimal(12, 3)
+  hq_lon                Float?
+  hq_lat                Float?
+  baseline_duration_s   Int?
+  t_base                Int?
+  connectivity          Decimal?  @db.Decimal(5, 4)
+  internal_connectivity Decimal?  @db.Decimal(5, 4)
+  computed_at           DateTime? @db.Timestamptz()
+
+  @@map("districts")
+  @@index([parent_id], map: "districts_parent_id_idx")
+  @@index([connectivity], map: "districts_connectivity_idx")
+  @@index([internal_connectivity], map: "districts_internal_connectivity_idx")
+}
+
 // =====================================================================
 // [A] USERS & AUTH
 // One role, one district per user — flat, matches plan doc's users
