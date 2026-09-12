@@ -83,13 +83,29 @@ jobs:
             SMS_API_URL=${{ secrets.SMS_API_URL }}
             SMS_SENDER_ID=${{ secrets.SMS_SENDER_ID }}
             INTERNAL_SERVICE_TOKEN=${{ secrets.INTERNAL_SERVICE_TOKEN }}
+            # Redis — live GPS caching (integrations/redis/redis.gps.js) and
+            # /health/deep. Without it env.js falls back to localhost:6379,
+            # which only happens to work because we run --network host.
+            REDIS_URL=${{ secrets.REDIS_URL }}
+            ML_SERVICE_URL=${{ secrets.ML_SERVICE_URL }}
+            # SACHET (NDMA CAP). This is the poller's only gate — it defaults
+            # to "" in env.js, so omitting it doesn't error, the poller just
+            # silently no-ops. Comma-separated CapFeed state slugs.
+            SACHET_STATES=${{ secrets.SACHET_STATES }}
+            # IMD. env.js requires the literal string "true" to start the poller.
+            IMD_ENABLED=${{ secrets.IMD_ENABLED }}
+            IMD_API_KEY=${{ secrets.IMD_API_KEY }}
+            IMD_STATION_COORDINATES=${{ secrets.IMD_STATION_COORDINATES }}
             EOF
 
             # Apply pending migrations (migrate deploy is additive-only —
-            # never resets/drops data, unlike migrate dev).
+            # never resets/drops data, unlike migrate dev). Uses the CLI
+            # baked into the image, not `npx` — npx would fetch the latest
+            # prisma from the network and run migrations against RDS with an
+            # unpinned (possibly rc) version.
             sudo docker run --rm --network host --env-file ~/pravah-api.env \
               $IMAGE:$IMAGE_TAG \
-              npx prisma migrate deploy --schema=src/prisma/schema.prisma
+              ./node_modules/.bin/prisma migrate deploy --schema=src/prisma/schema.prisma
 
             sudo docker stop pravah-api || true
             sudo docker rm pravah-api || true

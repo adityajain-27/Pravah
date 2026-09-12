@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 
-import { env } from "../../config/env.js";
+import { env, isProd } from "../../config/env.js";
 import { logger } from "../../config/logger.js";
 import { AppError } from "../../shared/errors/app.error.js";
 import { sendEmail, buildOtpEmail } from "../../integrations/email/email.client.js";
@@ -88,7 +88,12 @@ export async function requestOtp({ identifier }, purpose = "login") {
       otp_code_hash,
       otp_expires_at: new Date(Date.now() + 5 * 60_000),
     });
-    logger.info(`OTP for ${identifier}: ${otp}`); // always logged too — dev convenience, no SMS channel for OTPs yet
+    // Dev-only convenience so you can log in without waiting on email.
+    // MUST stay behind !isProd: logger.js runs at level "info" in
+    // production, so an unguarded logger.info here puts a working
+    // credential in the container logs — anyone who can read them can log
+    // in as any user. Brevo delivers the real OTP below.
+    if (!isProd) logger.info(`OTP for ${identifier}: ${otp}`);
 
     if (user.email) {
       const { subject, html } = buildOtpEmail({ otp, purpose });

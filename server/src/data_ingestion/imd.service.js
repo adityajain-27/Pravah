@@ -3,6 +3,7 @@ import { fetchDistrictRainfall, fetchDistrictWarnings } from "./imd.client.js";
 import { normalizeImdObservation, normalizeImdWarning, recordsFrom } from "./imd.normalizer.js";
 import { upsertImdObservation } from "./imd.repository.js";
 import { upsertExternalDisruption } from "./disruption.repository.js";
+import { rescoreDisruption } from "../modules/incidents/incidents.service.js";
 
 function stationCoordinates() {
   try {
@@ -42,6 +43,15 @@ export async function ingestImd() {
       if (!normalized) { result.warnings.skipped += 1; continue; }
       const saved = await upsertExternalDisruption(normalized);
       result.warnings[saved.created ? "created" : "updated"] += 1;
+      // upsertExternalDisruption() writes the disruption + its `weather`
+      // evidence row, but segment_state is only ever written by
+      // incidents.service.js — so without this an IMD flood warning sat in
+      // the DB while routing carried on as if the road were open.
+      try {
+        await rescoreDisruption(saved.disruption_id);
+      } catch (error) {
+        logger.error({ err: error, disruption_id: saved.disruption_id }, "confidence rescore failed after IMD warning ingest");
+      }
     }
   } else {
     result.failures.push("warnings");

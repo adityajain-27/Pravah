@@ -6,6 +6,7 @@ import {
 } from "../../shared/utils/geofence.js";
 import { emitAlertCreated } from "../../integrations/websocket/ws.emitter.js";
 import { fanOutForAlert } from "../notifications/notification.service.js";
+import { rescoreDisruption } from "../incidents/incidents.service.js";
 import { logger } from "../../config/logger.js";
 import { AppError } from "../../shared/errors/app.error.js";
 
@@ -113,7 +114,16 @@ export async function ingestMlEvent(payload) {
     return null;
   });
 
-  const duplicate = await repo.findRecentDuplicate({ disruption_id, type, severity });
+  // lat/lng, not disruption_id: ML events aren't linked to a Disruption
+  // (see the TODO above), so proximity is the only identity the dedupe
+  // guard can use on this path.
+  const duplicate = await repo.findRecentDuplicate({
+    disruption_id,
+    type,
+    severity,
+    lat: payload.lat,
+    lng: payload.lon,
+  });
   if (duplicate) {
     logger.info(`Ingest skipped — duplicate of alert ${duplicate.alert_id} within dedupe window`);
     return { deduped: true, alert_id: duplicate.alert_id };
@@ -169,6 +179,32 @@ const SACHET_EVENT_TYPE_MAP = [
   [/bridge/i, "bridge_damage"],
   [/road (damage|breach|collapse)/i, "road_damage"],
 ];
+
+// schema.prisma::DisruptionOrReportType -> ::AlertType, for the SACHET path.
+//
+// This exists because the obvious-looking shortcut is wrong: the previous
+// code did `INCIDENT_TYPE_MAP[capAlert.event]`, but that map is keyed by
+// Python's IncidentType enum values ("LANDSLIDE") while capAlert.event is
+// CAP free text ("Heavy Rainfall Warning"), so the lookup could never hit
+// and every SACHET alert silently fell through to the fallback. Going via
+// `type` — the value mapSachetEventType() already resolved — keeps the
+// keyword classification in exactly one place. Kept aligned with the
+// equivalent rows in INCIDENT_TYPE_MAP so ML and SACHET alerts for the same
+// hazard get the same AlertType.
+const DISRUPTION_TO_ALERT_TYPE = {
+  landslide: "high_risk",
+  flood: "high_risk",
+  road_damage: "high_risk",
+  bridge_damage: "blocked_road",
+  road_blockage: "blocked_road",
+  congestion: "delay",
+  traffic_disruption: "delay",
+  other: "delay",
+};
+
+export function mapDisruptionTypeToAlertType(disruptionType) {
+  return DISRUPTION_TO_ALERT_TYPE[disruptionType] || "blocked_road";
+}
 
 export function mapSachetEventType(capEvent) {
   if (!capEvent) return null;
@@ -298,10 +334,25 @@ export async function ingestGovernmentAlert(capAlert) {
     captured_at: capAlert.sent ? new Date(capAlert.sent) : new Date(),
   });
 
+  // Evidence on its own changes nothing a driver can see: routing reads
+  // segment_state, and only incidents.service.js writes it. Without this
+  // call the whole "official alert -> confidence -> avoid that road" chain
+  // stopped at the evidence table — the ingest recorded the NDMA warning
+  // and then routed trucks through it anyway. Non-fatal: the alert +
+  // notification below still go out even if re-scoring fails.
+  try {
+    const scored = await rescoreDisruption(disruption_id);
+    logger.info(
+      `SACHET ${capAlert.identifier}: disruption ${disruption_id} rescored to ${scored.confidence} (${scored.status}), ${scored.affected_segment_count} segments`,
+    );
+  } catch (err) {
+    logger.error({ err, disruption_id }, "confidence rescore failed after SACHET ingest");
+  }
+
   // Alert-fatigue guard, same as ingestMlEvent(): don't re-notify on every
   // poll tick for an unchanged alert, only on first ingest or a genuine
   // severity change.
-  const alertType = INCIDENT_TYPE_MAP[capAlert.event] || (type === "flood" || type === "landslide" ? "high_risk" : "blocked_road");
+  const alertType = mapDisruptionTypeToAlertType(type);
   const duplicate = await repo.findRecentDuplicate({ disruption_id, type: alertType, severity: alertSeverity });
   if (duplicate) {
     logger.info(`SACHET ingest: evidence recorded, notification skipped (duplicate of alert ${duplicate.alert_id})`);

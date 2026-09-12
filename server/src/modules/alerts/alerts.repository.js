@@ -17,9 +17,19 @@ const SELECT_COLUMNS = Prisma.sql`
   a.created_at
 `;
 
+// lat/lng are returned alongside geom because notification.service.js
+// #fanOutForAlert needs raw coordinates for findDriversNearPoint(), and
+// parsing them back out of the GeoJSON string at every call site is worse.
+// ST_Centroid is a no-op for the point geometry create() writes and gives
+// the representative centre for the polygon createWithPolygon() writes —
+// without these two columns, SACHET alerts reached fan-out with
+// lat/lng === undefined and nearby-driver targeting silently returned [].
 const RETURNING_COLUMNS = Prisma.sql`
   alert_id, type, severity, disruption_id, trip_id, zone_id,
-  ST_AsGeoJSON(geom) AS geom, created_at
+  ST_AsGeoJSON(geom) AS geom,
+  ST_Y(ST_Centroid(geom))::float8 AS lat,
+  ST_X(ST_Centroid(geom))::float8 AS lng,
+  created_at
 `;
 
 function pointSql(lat, lng) {
@@ -132,15 +142,50 @@ export async function findById(alert_id) {
 }
 
 // Alert-fatigue guard re-checked at the Node boundary: has an alert of
-// this exact type+severity already fired for this disruption recently?
+// this exact type+severity already fired recently?
 // AlertIntelligenceEngine already dedupes on the Python side, but a
 // retried webhook (network blip, at-least-once delivery) shouldn't create
 // a second canonical row here.
-export async function findRecentDuplicate({ disruption_id, type, severity, windowMinutes = 30 }) {
-  if (disruption_id == null) return null;
+//
+// Two ways to say "the same alert", because the two ingest paths know
+// different things:
+//   - SACHET has a Disruption row (matched by source_ref), so identity is
+//     disruption_id + type + severity.
+//   - ML ingest has no Disruption link yet (see the TODO in
+//     alerts.service.js#ingestMlEvent), only a point. Matching on
+//     type+severity alone would suppress genuinely different incidents in
+//     different districts, so it's type+severity WITHIN radiusM of the
+//     same spot.
+// Without the second branch this returned null immediately for every ML
+// event and the guard never fired at all.
+export async function findRecentDuplicate({
+  disruption_id,
+  type,
+  severity,
+  lat = null,
+  lng = null,
+  radiusM = 500,
+  windowMinutes = 30,
+}) {
+  let identity;
+  if (disruption_id != null) {
+    identity = Prisma.sql`disruption_id = ${disruption_id}`;
+  } else if (lat != null && lng != null) {
+    identity = Prisma.sql`
+      disruption_id IS NULL
+      AND geom IS NOT NULL
+      AND ST_DWithin(geom::geography, ${pointSql(lat, lng)}::geography, ${radiusM})
+    `;
+  } else {
+    // Nothing to key on — an unlinked, un-located alert can't be
+    // recognised as a repeat of anything, so let it through rather than
+    // silently deduping unrelated events together.
+    return null;
+  }
+
   const rows = await prisma.$queryRaw`
     SELECT alert_id FROM alerts
-    WHERE disruption_id = ${disruption_id}
+    WHERE ${identity}
       AND type = ${type}::"AlertType"
       AND severity = ${severity}::"AlertSeverity"
       AND created_at > NOW() - (${windowMinutes} || ' minutes')::interval
