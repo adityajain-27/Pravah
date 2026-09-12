@@ -64,8 +64,12 @@ jobs:
             IMAGE_TAG="${{ needs.build-and-push.outputs.image_tag }}"
             sudo docker pull $IMAGE:$IMAGE_TAG
 
+            # asyncpg doesn't accept Prisma's ?schema=public query param —
+            # strip it before writing the URL for this service.
+            DATABASE_URL="${{ secrets.DATABASE_URL }}"
+            DATABASE_URL="${DATABASE_URL%%\?*}"
             cat > ~/pravah-ai-server.env <<EOF
-            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            DATABASE_URL=$DATABASE_URL
             EOF
 
             sudo docker stop pravah-ai-server || true
