@@ -1,4 +1,4 @@
-from app.config import SEGMENT_SCORE_WEIGHTS
+from field_report_processor.app.config import SEGMENT_SCORE_WEIGHTS
 def score(row,severity,confidence,agreement,freshness,conflict=0):
  sev={'UNKNOWN':.1,'LOW':.25,'MODERATE':.5,'HIGH':.75,'CRITICAL':1}[severity]
  proximity=max(0,1-row['distance_m']/500); spatial=max(row['overlap_ratio'],proximity*.45)

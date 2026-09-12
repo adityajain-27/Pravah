@@ -42,6 +42,18 @@ async def get_db():
         yield session
 
 
+def _as_naive_utc(dt: datetime | None) -> datetime:
+    """
+    captured_at is `timestamp without time zone` (naive, stored as UTC).
+    asyncpg refuses to compare/bind an aware datetime against it, so
+    every write/comparison against that column must go through this.
+    """
+    dt = dt or datetime.now(timezone.utc)
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
 # ---------------------------------------------------------------------------
 # Enum translation tables
 # ---------------------------------------------------------------------------
@@ -111,6 +123,13 @@ async def nearby_reports(
         WHERE geom IS NOT NULL
           AND captured_at >= :since
           AND client_report_id::text != :exclude_id
+          -- Cheap bounding-box pre-filter in geometry space — uses the
+          -- GiST index on geom to eliminate most rows before the
+          -- expensive, index-blind geography distance check below.
+          AND geom && ST_Expand(
+                ST_MakePoint(:lon, :lat)::geometry,
+                :radius_deg
+              )
           AND ST_DWithin(
                 geom::geography,
                 ST_MakePoint(:lon, :lat)::geography,
@@ -119,11 +138,16 @@ async def nearby_reports(
         ORDER BY captured_at DESC
         LIMIT 200
     """)
+    # ST_Expand's bbox is in plain degrees, not metres — radius_m / ~111_320
+    # (metres per degree of latitude) gives a slightly generous box; the
+    # exact ST_DWithin check above still enforces the real metre radius.
+    radius_deg = radius_m / 111_320
     result = await db.execute(sql, {
         "lat": lat,
         "lon": lon,
         "since": since,
         "radius_m": radius_m,
+        "radius_deg": radius_deg,
         "exclude_id": exclude_report_id,
     })
     rows = result.mappings().all()
@@ -170,6 +194,10 @@ async def segments_intersecting_zone(
                 rs.geom
             FROM road_segments rs, zone
             WHERE rs.geom IS NOT NULL
+              -- Cheap bounding-box pre-filter in geometry space — uses the
+              -- GiST index on rs.geom to eliminate most rows before the
+              -- expensive, index-blind geography distance check below.
+              AND rs.geom && ST_Expand(zone.geom, :radius_deg)
               AND ST_DWithin(
                     rs.geom::geography,
                     zone.geom::geography,
@@ -201,9 +229,15 @@ async def segments_intersecting_zone(
         FROM nearby n, zone z
     """)
 
+    # ST_Expand's bbox is in plain degrees, not metres — search_radius_m /
+    # ~111_320 (metres per degree of latitude) gives a slightly generous
+    # box; the exact ST_DWithin check above still enforces the real
+    # metre radius.
+    radius_deg = search_radius_m / 111_320
     result = await db.execute(sql, {
         "zone_json": zone_json_str,
         "radius_m": search_radius_m,
+        "radius_deg": radius_deg,
     })
     rows = result.mappings().all()
 
@@ -269,8 +303,8 @@ async def save_field_report(
              geom, gps_accuracy_m, captured_at, status, photo_keys)
         VALUES
             (:client_report_id,
-             :type::"DisruptionOrReportType",
-             :severity::"Severity",
+             :type ::"DisruptionOrReportType",
+             :severity ::"Severity",
              :incident_type,
              {geom_expr},
              :gps_accuracy_m,
@@ -289,7 +323,7 @@ async def save_field_report(
         "severity":         db_severity,
         "incident_type":    incident_label,
         "gps_accuracy_m":   report.gps_accuracy_meters,
-        "captured_at":      report.timestamp or datetime.now(timezone.utc),
+        "captured_at":      _as_naive_utc(report.timestamp),
         "photo_keys":       photo_keys,
     }
     if report.latitude is not None:
@@ -308,30 +342,50 @@ async def upsert_segment_states(db: AsyncSession, segments: list[dict]) -> None:
     """
     Upsert segment_state for every segment the pipeline classified
     (NONE segments are skipped — existing state is preserved).
+
+    A single set-based statement via unnest() — a real impact zone can
+    intersect thousands of segments (5km search radius over a dense road
+    network), and one round-trip per row was taking minutes over a
+    tunneled DB connection instead of well under a second.
     """
+    segment_ids: list[int] = []
+    statuses: list[str] = []
+    confidences: list[float] = []
+
     for seg in segments:
         db_status = IMPACT_TO_SEGMENT_STATUS.get(seg.get("impact_type", "NONE"))
         if db_status is None:
             continue  # NONE → leave existing state untouched
 
-        sql = text("""
-            INSERT INTO segment_state (segment_id, status, confidence, updated_at)
-            VALUES (
-                :segment_id,
-                :status::"SegmentStatus",
-                :confidence,
-                now()
-            )
-            ON CONFLICT (segment_id) DO UPDATE SET
-                status     = EXCLUDED.status,
-                confidence = EXCLUDED.confidence,
-                updated_at = now()
-        """)
-        await db.execute(sql, {
-            "segment_id": int(seg["segment_id"]),
-            "status":     db_status,
-            "confidence": float(seg.get("confidence", 0)),
-        })
+        segment_ids.append(int(seg["segment_id"]))
+        statuses.append(db_status)
+        confidences.append(float(seg.get("confidence", 0)))
+
+    if not segment_ids:
+        return
+
+    sql = text("""
+        INSERT INTO segment_state (segment_id, status, confidence, updated_at)
+        SELECT
+            s.segment_id,
+            s.status ::"SegmentStatus",
+            s.confidence,
+            now()
+        FROM unnest(
+            (:segment_ids) ::bigint[],
+            (:statuses)    ::text[],
+            (:confidences) ::float8[]
+        ) AS s(segment_id, status, confidence)
+        ON CONFLICT (segment_id) DO UPDATE SET
+            status     = EXCLUDED.status,
+            confidence = EXCLUDED.confidence,
+            updated_at = now()
+    """)
+    await db.execute(sql, {
+        "segment_ids": segment_ids,
+        "statuses":    statuses,
+        "confidences": confidences,
+    })
 
     await db.commit()
 
@@ -380,12 +434,12 @@ async def save_disruption(
             (type, severity, status, geom, confidence,
              confidence_breakdown, affected_segment_ids, started_at)
         VALUES
-            (:type::"DisruptionOrReportType",
-             :severity::"Severity",
+            (:type ::"DisruptionOrReportType",
+             :severity ::"Severity",
              'active'::"DisruptionStatus",
              {geom_expr},
              :confidence,
-             :confidence_breakdown::jsonb,
+             :confidence_breakdown ::jsonb,
              :affected_segment_ids,
              :started_at)
         RETURNING disruption_id
@@ -397,7 +451,7 @@ async def save_disruption(
         "confidence":           confidence,
         "confidence_breakdown": json.dumps(confidence_breakdown),
         "affected_segment_ids": affected_ids,
-        "started_at":           report.timestamp,
+        "started_at":           _as_naive_utc(report.timestamp),
     }
     if zone_geom:
         params["zone_geom_json"] = json.dumps(zone_geom)
@@ -421,7 +475,7 @@ async def save_disruption(
         await db.execute(ev_sql, {
             "disruption_id": disruption_id,
             "weight":        float(multi["incident"].get("final_confidence", 0)),
-            "captured_at":   report.timestamp,
+            "captured_at":   _as_naive_utc(report.timestamp),
         })
 
     await db.commit()

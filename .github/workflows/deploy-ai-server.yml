@@ -1,0 +1,80 @@
+name: Deploy ai_server
+
+on:
+  push:
+    branches: [Staging]
+    paths:
+      - "ai_server/**"
+      - ".github/workflows/deploy-ai-server.yml"
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image_tag: ${{ steps.tag.outputs.tag }}
+      image: ${{ steps.tag.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: tag
+        run: |
+          echo "tag=${{ github.sha }}" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')/pravah-ai-server" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ai_server
+          file: ai_server/DockerFile
+          push: true
+          tags: |
+            ${{ steps.tag.outputs.image }}:${{ steps.tag.outputs.tag }}
+            ${{ steps.tag.outputs.image }}:latest
+
+  deploy:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: 22
+          script: |
+            set -e
+            echo "${{ secrets.GITHUB_TOKEN }}" | sudo docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            IMAGE="${{ needs.build-and-push.outputs.image }}"
+            IMAGE_TAG="${{ needs.build-and-push.outputs.image_tag }}"
+            sudo docker pull $IMAGE:$IMAGE_TAG
+
+            cat > ~/pravah-ai-server.env <<EOF
+            DATABASE_URL=${{ secrets.DATABASE_URL }}
+            EOF
+
+            sudo docker stop pravah-ai-server || true
+            sudo docker rm pravah-ai-server || true
+
+            sudo docker run -d --name pravah-ai-server \
+              --network host \
+              --env-file ~/pravah-ai-server.env \
+              --restart unless-stopped \
+              $IMAGE:$IMAGE_TAG
+
+            sudo docker image prune -f

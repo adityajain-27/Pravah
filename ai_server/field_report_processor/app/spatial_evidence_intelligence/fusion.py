@@ -18,8 +18,8 @@ from .time_aware_evidence_matching import freshness
 from .spatial_clustering import cluster
 from .cross_report_agreement import agreement
 from .conflict_detection import conflict
-from app.multimodal_understanding.exif_geotag_intelligence import distance_m
-from app.db import DB_TO_INCIDENT
+from field_report_processor.app.multimodal_understanding.exif_geotag_intelligence import distance_m
+from field_report_processor.app.db import DB_TO_INCIDENT
 
 
 async def run(db: AsyncSession, report, multi: dict) -> dict:

@@ -9,12 +9,12 @@ Replaces the in-memory MemoryStore with three DB writes:
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.multimodal_understanding.fusion import run as multimodal
-from app.spatial_evidence_intelligence.fusion import run as spatial
-from app.impact_zone_inference.engine import run as impact_zone
-from app.gis_impact_propagation.engine import run as gis
-from app.map_visualization.geojson_builder import build
-from app.db import save_field_report, upsert_segment_states, save_disruption
+from field_report_processor.app.multimodal_understanding.fusion import run as multimodal
+from field_report_processor.app.spatial_evidence_intelligence.fusion import run as spatial
+from field_report_processor.app.impact_zone_inference.engine import run as impact_zone
+from field_report_processor.app.gis_impact_propagation.engine import run as gis
+from field_report_processor.app.map_visualization.geojson_builder import build
+from field_report_processor.app.db import save_field_report, upsert_segment_states, save_disruption
 
 
 async def process(db: AsyncSession, report) -> dict:

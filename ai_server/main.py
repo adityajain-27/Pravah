@@ -7,7 +7,7 @@ Mounts routers from both sub-applications:
 """
 
 from fastapi import FastAPI
-from fastapi_server.route import router
+from route import router
 
 app = FastAPI(
     title="PRAVAAH FastAPI Gateway",

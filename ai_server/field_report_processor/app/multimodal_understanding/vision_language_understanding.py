@@ -1,6 +1,6 @@
 """Offline provider chain. The default clearly identifies heuristic CV limitations."""
 from PIL import Image
-from app.multimodal_understanding.qwen_vl_provider import Qwen25VLProvider
+from field_report_processor.app.multimodal_understanding.qwen_vl_provider import Qwen25VLProvider
 def result(available,provider,candidates,observations,limitations): return {"available":available,"provider":provider,"incident_candidates":candidates,"observations":observations,"limitations":limitations}
 class OptionalLocalVLMProvider(Qwen25VLProvider):
  """Backward-compatible name for the real optional local Qwen2.5-VL provider."""

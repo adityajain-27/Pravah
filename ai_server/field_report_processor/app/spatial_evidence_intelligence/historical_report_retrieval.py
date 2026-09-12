@@ -8,8 +8,8 @@ from datetime import timedelta
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import TEMPORAL_WINDOW_HOURS, HISTORICAL_RADIUS_M
-from app.db import nearby_reports
+from field_report_processor.app.config import TEMPORAL_WINDOW_HOURS, HISTORICAL_RADIUS_M
+from field_report_processor.app.db import nearby_reports, _as_naive_utc
 
 
 async def retrieve(db: AsyncSession, report) -> list[dict]:
@@ -24,9 +24,7 @@ async def retrieve(db: AsyncSession, report) -> list[dict]:
     if report.latitude is None:
         return []
 
-    since = (report.timestamp or __import__("datetime").datetime.now()) - timedelta(
-        hours=TEMPORAL_WINDOW_HOURS
-    )
+    since = _as_naive_utc(report.timestamp) - timedelta(hours=TEMPORAL_WINDOW_HOURS)
 
     return await nearby_reports(
         db=db,

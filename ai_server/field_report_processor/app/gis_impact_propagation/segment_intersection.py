@@ -6,7 +6,7 @@ implementation so engine.py is unchanged apart from awaiting the call.
 """
 
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.db import segments_intersecting_zone
+from field_report_processor.app.db import segments_intersecting_zone
 
 
 async def load_and_intersect(db: AsyncSession, zone: dict | None) -> list[dict]:

@@ -1,7 +1,7 @@
 from sklearn.cluster import DBSCAN
 import numpy as np
-from app.config import DBSCAN_EPS_METERS, DBSCAN_MIN_SAMPLES
-from app.multimodal_understanding.exif_geotag_intelligence import distance_m
+from field_report_processor.app.config import DBSCAN_EPS_METERS, DBSCAN_MIN_SAMPLES
+from field_report_processor.app.multimodal_understanding.exif_geotag_intelligence import distance_m
 def cluster(reports, eps_m=DBSCAN_EPS_METERS):
  reports=[r for r in reports if r.get('latitude') is not None and r.get('longitude') is not None]
  if not reports:return []

@@ -4,7 +4,7 @@ from .adaptive_buffering import radius
 from .confidence_aware_expansion import adjust
 from .spatial_evidence_fusion import point, buffer_m
 from .multi_location_region_merge import merge
-from app.config import DEFAULT_COLD_START_RADIUS_M, DEFAULT_FLOOD_COLD_START_RADIUS_M, TRUSTED_OFFICER_GEO_RELIABILITY, DEFAULT_GEO_RELIABILITY
+from field_report_processor.app.config import DEFAULT_COLD_START_RADIUS_M, DEFAULT_FLOOD_COLD_START_RADIUS_M, TRUSTED_OFFICER_GEO_RELIABILITY, DEFAULT_GEO_RELIABILITY
 def run(report,multi,spatial):
  coords=[]
  if report.latitude is not None:coords.append((report.latitude,report.longitude))
