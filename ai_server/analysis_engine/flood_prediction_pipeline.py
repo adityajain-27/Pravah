@@ -24,9 +24,15 @@ from typing import Optional, Tuple
 
 import pandas as pd
 import numpy as np
-import xgboost as xgb
-from sklearn.metrics import precision_score, recall_score, f1_score, roc_auc_score
-from sklearn.model_selection import train_test_split
+try:
+    import xgboost as xgb
+except ImportError:
+    xgb = None
+try:
+    from sklearn.metrics import precision_score, recall_score, f1_score, roc_auc_score
+    from sklearn.model_selection import train_test_split
+except ImportError:
+    precision_score = recall_score = f1_score = roc_auc_score = train_test_split = None
 # try:
 #     from imd_weather import fetch_normalized_observations, insert_observations
 # except ImportError:
@@ -71,6 +77,15 @@ REAL_MODEL_PATH = os.path.join(
     'real_data_validation',
     'real_flood_model.json',
 )
+
+try:
+    from dotenv import load_dotenv
+    _CUR_DIR = os.path.dirname(os.path.abspath(__file__))
+    load_dotenv(os.path.join(_CUR_DIR, ".env"))
+    load_dotenv(os.path.join(os.path.dirname(_CUR_DIR), ".env"))
+    load_dotenv()
+except ImportError:
+    pass
 
 def get_db_connection():
     db_url = os.environ.get("DATABASE_URL")
@@ -610,6 +625,58 @@ def update_segment_state(conn, segment_ids, probabilities, dry_run=False):
     conn.commit()
     logger.info("Updated segment_state.")
 
+def write_disruption_predictions(conn, route_predictions, dry_run=False):
+    """Write route disruption output to segment_disruption_predictions table."""
+    if conn is None:
+        logger.info("[SYNTHETIC MODE] Skipping DB INSERT to segment_disruption_predictions.")
+        return
+    if dry_run:
+        logger.info("[DRY-RUN] Skipping DB INSERT to segment_disruption_predictions.")
+        return
+    if route_predictions is None or route_predictions.empty:
+        return
+
+    logger.info(f"Writing {len(route_predictions)} predictions to segment_disruption_predictions...")
+    now = datetime.now(timezone.utc)
+    records = []
+    for _, row in route_predictions.iterrows():
+        records.append((
+            int(row['segment_id']),
+            str(row.get('route', '')),
+            now,
+            '24h',
+            float(row.get('flood', 0.0)),
+            float(row.get('landslide', 0.0)),
+            float(row.get('heavy_rain', 0.0)),
+            float(row.get('overall_disruption_probability', 0.0)),
+            str(row.get('risk', 'LOW')),
+            str(row.get('expected_impact', 'LOW')),
+            str(row.get('recommendation', 'PROCEED')),
+            json.dumps(row.get('reason', [])),
+            'v1-xgboost-prod',
+            now,
+        ))
+    query = """
+        INSERT INTO segment_disruption_predictions (
+            segment_id, route_name, ts, horizon_h,
+            flood_probability, landslide_probability, heavy_rain_probability,
+            overall_disruption_probability, risk_level, expected_impact,
+            recommendation, reasons, model_version, created_at
+        ) VALUES %s
+    """
+    try:
+        with conn.cursor() as cur:
+            psycopg2.extras.execute_values(
+                cur, query, records,
+                template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)"
+            )
+        conn.commit()
+        logger.info("Inserted %d records into segment_disruption_predictions.", len(records))
+    except Exception as exc:
+        conn.rollback()
+        logger.warning("Optional write to segment_disruption_predictions skipped: %s", exc)
+
+
 def risk_level_from_probability(probability):
     """Map a predicted probability to an MVP presentation category."""
     if probability < 0.25:
@@ -815,6 +882,14 @@ def run_synthetic(args):
         features_df, probabilities, route=args.route
     )
     save_route_predictions(route_predictions, os.path.dirname(__file__))
+    return {
+        "status": "success",
+        "mode": "synthetic",
+        "segments_scored": len(segment_results),
+        "summary": summary,
+        "top_segments": segment_results.head(20).to_dict(orient="records"),
+        "route_disruptions": route_predictions.head(20).to_dict(orient="records") if not route_predictions.empty else [],
+    }
 
 
 def run_real(args):
@@ -822,10 +897,10 @@ def run_real(args):
     try:
         if args.ingest_imd:
             ingest_imd(conn)
-            return
+            return {"status": "success", "action": "ingest_imd"}
         if args.audit:
             audit_database(conn)
-            return
+            return {"status": "success", "action": "audit"}
         segments_df = load_road_segments(conn)
         if segments_df.empty:
             raise RuntimeError("No North-East India road segments are available.")
@@ -845,7 +920,7 @@ def run_real(args):
             unknown = int((dataset['label_status'] == 'UNKNOWN').sum())
             print(f"REAL LABEL STATUS: {positive} POSITIVE, 0 NEGATIVE, {unknown} UNKNOWN")
             train_real_model(dataset)
-            return
+            return {"status": "success", "action": "train", "positive_labels": positive, "unknown_labels": unknown}
 
         model = xgb.XGBClassifier()
         model.load_model(args.model_path)
@@ -854,20 +929,63 @@ def run_real(args):
         probabilities = predict_current_risk(model, latest)
         active_disruptions = load_active_disruption_adjustments(conn, latest['segment_id'].tolist())
         probabilities = apply_disruption_aware_adjustment(latest['segment_id'].tolist(), probabilities, active_disruptions)
-        segment_results, _ = calculate_impact(latest, probabilities)
+        segment_results, summary = calculate_impact(latest, probabilities)
         route_predictions = build_route_disruption_output(
             latest, probabilities, route=args.route
         )
         save_route_predictions(route_predictions, os.path.dirname(__file__))
         write_risk_scores(conn, latest['segment_id'].tolist(), probabilities, args.dry_run)
         update_segment_state(conn, latest['segment_id'].tolist(), probabilities, args.dry_run)
+        write_disruption_predictions(conn, route_predictions, args.dry_run)
         print(f"Production predictions written for {len(segment_results)} segments.")
+        return {
+            "status": "success",
+            "mode": "real",
+            "segments_scored": len(segment_results),
+            "summary": summary,
+            "top_segments": segment_results.head(20).to_dict(orient="records"),
+            "route_disruptions": route_predictions.head(20).to_dict(orient="records") if not route_predictions.empty else [],
+        }
     finally:
         conn.close()
         logger.info("Database connection closed.")
 
 
-def main():
+def main(
+    args: Optional[argparse.Namespace] = None,
+    dry_run: bool = False,
+    synthetic_data_dir: Optional[str] = None,
+    predict_live: bool = False,
+    audit: bool = False,
+    train: bool = False,
+    ingest_imd: bool = False,
+    model_path: str = REAL_MODEL_PATH,
+    route: Optional[str] = None,
+) -> dict:
+    if args is None:
+        args = argparse.Namespace(
+            dry_run=dry_run,
+            synthetic_data_dir=synthetic_data_dir,
+            predict_live=predict_live,
+            audit=audit,
+            train=train,
+            ingest_imd=ingest_imd,
+            model_path=model_path,
+            route=route,
+        )
+    if args.synthetic_data_dir:
+        return run_synthetic(args) or {"status": "synthetic_halted"}
+    if not (args.audit or args.ingest_imd or args.train or args.predict_live):
+        args.predict_live = True
+    try:
+        res = run_real(args)
+        return res or {"status": "success"}
+    except RuntimeError as error:
+        logger.error(str(error))
+        return {"status": "error", "message": str(error)}
+
+
+if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Flood Risk Prediction Pipeline")
     parser.add_argument('--dry-run', action='store_true', help="Execute without writing to DB")
     parser.add_argument('--synthetic-data-dir', type=str, help="Run isolated synthetic mode")
@@ -878,16 +996,7 @@ def main():
     modes.add_argument('--predict-live', action='store_true', help="Predict and write production risk")
     parser.add_argument('--model-path', default=REAL_MODEL_PATH)
     parser.add_argument('--route', help="Actual route label for generated disruption output")
-    args = parser.parse_args()
-    if args.synthetic_data_dir:
-        run_synthetic(args)
-        return
-    if not (args.audit or args.ingest_imd or args.train or args.predict_live):
-        args.audit = True
-    try:
-        run_real(args)
-    except RuntimeError as error:
-        logger.error(str(error))
-
-if __name__ == '__main__':
-    main()
+    cli_args = parser.parse_args()
+    if not (cli_args.audit or cli_args.ingest_imd or cli_args.train or cli_args.predict_live or cli_args.synthetic_data_dir):
+        cli_args.audit = True
+    main(args=cli_args)

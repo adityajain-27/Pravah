@@ -1,0 +1,43 @@
+"""
+Standalone entry point for the analysis_engine sub-application.
+
+Use this to run ONLY the Analysis Engine service (e.g. during development):
+    uvicorn analysis_engine.main:app --reload
+
+In production the top-level ai_server/main.py mounts this via route.py.
+"""
+
+import os
+import sys
+
+_ANALYSIS_DIR = os.path.dirname(os.path.abspath(__file__))
+_AI_SERVER_DIR = os.path.dirname(_ANALYSIS_DIR)
+for _path in (_AI_SERVER_DIR, _ANALYSIS_DIR):
+    if _path not in sys.path:
+        sys.path.insert(0, _path)
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(_ANALYSIS_DIR, ".env"))
+    load_dotenv(os.path.join(_AI_SERVER_DIR, ".env"))
+    load_dotenv()
+except ImportError:
+    pass
+
+from fastapi import FastAPI
+
+try:
+    from analysis_engine.route import router
+except ImportError:
+    try:
+        from .route import router
+    except (ImportError, ValueError):
+        from route import router
+
+app = FastAPI(
+    title="PRAVAAH Analysis Engine",
+    version="1.0.0",
+    description="Flood risk prediction & district connectivity analysis service",
+)
+
+app.include_router(router)
