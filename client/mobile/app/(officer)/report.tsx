@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Alert, ActivityIndicator, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
 import * as ImagePicker from 'expo-image-picker';
@@ -32,6 +32,10 @@ export default function OfficerReportScreen() {
   
   const [isGettingLocation, setIsGettingLocation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  React.useEffect(() => {
+    getLocation();
+  }, []);
 
   const takePhoto = async () => {
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
@@ -119,8 +123,10 @@ export default function OfficerReportScreen() {
         <TouchableOpacity style={styles.photoContainer} onPress={takePhoto} activeOpacity={0.8}>
           {photo ? (
             <View style={styles.photoPreview}>
-              <Text style={styles.photoSuccess}>📸 Photo Captured ✓</Text>
-              <Text style={styles.retakeText}>Tap to retake</Text>
+              <Image source={{ uri: photo }} style={styles.capturedImage} />
+              <View style={styles.photoOverlay}>
+                <Text style={styles.retakeText}>Tap to retake</Text>
+              </View>
             </View>
           ) : (
             <View style={styles.photoEmpty}>
@@ -224,9 +230,10 @@ const styles = StyleSheet.create({
   photoEmpty: { alignItems: 'center' },
   photoIcon: { fontSize: 32, marginBottom: 8 },
   photoText: { ...typography.caption, color: colors.textSecondary },
-  photoPreview: { alignItems: 'center', backgroundColor: colors.greenMuted, width: '100%', height: '100%', justifyContent: 'center', borderRadius: radius.lg },
-  photoSuccess: { ...typography.h3, color: colors.green },
-  retakeText: { ...typography.caption, color: colors.textSecondary, marginTop: 8 },
+  photoPreview: { alignItems: 'center', width: '100%', height: '100%', justifyContent: 'center', borderRadius: radius.lg, overflow: 'hidden' },
+  capturedImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  photoOverlay: { position: 'absolute', bottom: 12, backgroundColor: 'rgba(0,0,0,0.6)', paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.pill },
+  retakeText: { ...typography.caption, color: '#FFF' },
   card: { backgroundColor: colors.card, padding: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border },
   sectionTitle: { ...typography.label, color: colors.textSecondary, marginBottom: 12 },
   locBtn: { backgroundColor: colors.bg, padding: 14, borderRadius: radius.md, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
