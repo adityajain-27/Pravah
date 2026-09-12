@@ -348,6 +348,7 @@ model Disruption {
   // geom (POINT/POLYGON) — read/write via $queryRaw only.
   geom                  Unsupported("geometry(Geometry, 4326)")?
   zone_id               Int?
+  source_ref            String?
   // Fused trust score.
   confidence            Decimal? @db.Decimal(3, 2)
   // THE DEMO: the verification-queue bar chart renders from this.
@@ -366,6 +367,7 @@ model Disruption {
   alerts   Alert[]
 
   @@index([zone_id])
+  @@index([source_ref])
   @@map("disruptions")
 }
 
