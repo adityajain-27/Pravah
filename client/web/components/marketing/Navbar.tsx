@@ -105,7 +105,7 @@ export function Navbar({
             प्रवाह
           </span>
           <Link
-            href="/command-center"
+            href="/login"
             className={`hidden rounded-full border px-5 py-2 text-[14px] font-medium transition-colors sm:inline-block ${
               isDark
                 ? "border-white/40 text-white hover:bg-white/10"
@@ -115,7 +115,7 @@ export function Navbar({
             Sign in
           </Link>
           <Link
-            href="/command-center"
+            href="/login"
             className="inline-flex items-center gap-1.5 rounded-full bg-teal-600 px-5 py-2 text-[14px] font-semibold text-white shadow-sm shadow-teal-900/10 transition-colors hover:bg-teal-500"
           >
             Get started

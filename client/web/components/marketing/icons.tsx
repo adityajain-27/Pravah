@@ -270,3 +270,91 @@ export function IconShieldCheck(props: IconProps) {
     </svg>
   );
 }
+
+export function IconLock(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <rect x="5" y="11" width="14" height="9" rx="2.4" />
+      <path d="M8 11V7.5a4 4 0 0 1 8 0V11" />
+    </svg>
+  );
+}
+
+export function IconPhone(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4.5 4.2c.4-.7 1.1-1.1 1.9-1.1h2.1c.7 0 1.3.5 1.5 1.2l1 3.2c.2.6 0 1.3-.5 1.7L9 10.6c1.1 2.4 3 4.3 5.4 5.4l1.4-1.5c.4-.5 1.1-.7 1.7-.5l3.2 1c.7.2 1.2.8 1.2 1.5v2.1c0 .8-.4 1.5-1.1 1.9-.7.4-1.6.6-2.5.5-6.6-.8-11.9-6.1-12.7-12.7-.1-.9.1-1.8.5-2.5Z" />
+    </svg>
+  );
+}
+
+export function IconLoader2(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 3a9 9 0 1 0 9 9" />
+    </svg>
+  );
+}
+
+export function IconLogOut(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3" />
+      <path d="M16 17l5-5-5-5" />
+      <path d="M21 12H9" />
+    </svg>
+  );
+}
+
+export function IconEye(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+      <circle cx="12" cy="12" r="2.6" />
+    </svg>
+  );
+}
+
+export function IconEyeOff(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3 3l18 18" />
+      <path d="M10.6 5.6A10.8 10.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a15 15 0 0 1-3.2 3.9M6.6 6.7C4 8.4 2.5 12 2.5 12s3.5 6.5 9.5 6.5c1.3 0 2.5-.3 3.6-.8" />
+      <path d="M9.9 10.1a2.6 2.6 0 0 0 3.6 3.6" />
+    </svg>
+  );
+}
+
+export function IconBell(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M6 9a6 6 0 1 1 12 0c0 4 1.5 5.5 1.5 5.5H4.5S6 13 6 9Z" />
+      <path d="M10 19a2 2 0 0 0 4 0" />
+    </svg>
+  );
+}
+
+export function IconFilter(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M3.5 5h17M6.5 12h11M10 19h4" />
+    </svg>
+  );
+}
+
+export function IconNavigation(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M12 2 4.5 20l7.5-4 7.5 4L12 2Z" />
+    </svg>
+  );
+}
+
+export function IconCamera(props: IconProps) {
+  return (
+    <svg {...base} {...props}>
+      <path d="M4 8.5c0-1 .8-1.8 1.8-1.8h1.6l.9-1.5c.2-.3.5-.5.9-.5h5.6c.4 0 .7.2.9.5l.9 1.5h1.6c1 0 1.8.8 1.8 1.8v9c0 1-.8 1.8-1.8 1.8H5.8c-1 0-1.8-.8-1.8-1.8v-9Z" />
+      <circle cx="12" cy="13" r="3.4" />
+    </svg>
+  );
+}

@@ -30,70 +30,34 @@ export function HeroSection() {
   return (
     <div className="relative bg-neutral-950">
       {/* ---- hero backdrop + copy ---- */}
-      <section className="relative flex min-h-[720px] flex-col justify-center overflow-hidden pt-28 pb-40 sm:min-h-[780px] lg:min-h-[860px]">
-        {/* background photography — single clean plate, no double-blend seam */}
+      <section className="relative flex min-h-[760px] flex-col justify-center overflow-hidden pt-28 pb-40 lg:min-h-[860px]">
+        {/* background photography */}
         <div className="absolute inset-0">
           <Image
-            src="/images/hero-truck.jpg"
+            src="/images/hero-valley.jpg"
             alt=""
             fill
             priority
-            quality={95}
-            sizes="100vw"
-            className="object-cover object-[32%_38%]"
+            className="object-cover object-[68%_center]"
           />
           <div
-            className="absolute inset-y-0 right-0 w-[62%]"
+            className="absolute inset-y-0 left-0 w-[56%]"
             style={{
-              maskImage:
-                "linear-gradient(to left, black 45%, transparent 100%)",
+              maskImage: "linear-gradient(to right, black 55%, transparent 100%)",
               WebkitMaskImage:
-                "linear-gradient(to left, black 45%, transparent 100%)",
+                "linear-gradient(to right, black 55%, transparent 100%)",
             }}
           >
             <Image
-              src="/images/hero-valley.jpg"
+              src="/images/hero-truck.jpg"
               alt=""
               fill
               priority
-              quality={95}
-              sizes="100vw"
-              className="object-cover object-[72%_center]"
+              className="object-cover object-[30%_center]"
             />
           </div>
-          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/35 to-black/85" />
-          <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-black/25" />
-          <div className="absolute inset-0 bg-neutral-950/10" />
-        </div>
-
-        {/* drifting cloud / mist layer — the "entry" motion, most visible on mobile */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] overflow-hidden sm:h-[38%]"
-        >
-          <svg
-            className="cloud-drift absolute -bottom-6 left-[-10%] w-[130%] opacity-80"
-            viewBox="0 0 1200 260"
-            fill="none"
-          >
-            <path
-              d="M0 180C120 130 220 210 340 160C460 110 560 190 700 150C840 110 940 200 1080 160C1160 136 1200 150 1200 150V260H0V180Z"
-              fill="white"
-              fillOpacity="0.08"
-            />
-          </svg>
-          <svg
-            className="cloud-drift-slow absolute -bottom-10 left-[-15%] w-[135%] opacity-70"
-            viewBox="0 0 1200 260"
-            fill="none"
-          >
-            <path
-              d="M0 210C140 170 260 230 400 190C540 150 640 220 780 190C920 160 1020 220 1160 190C1180 186 1200 190 1200 190V260H0V210Z"
-              fill="white"
-              fillOpacity="0.10"
-            />
-          </svg>
-          <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/75 via-black/45 to-black/80" />
+          <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-black/30" />
         </div>
 
         {/* copy */}
@@ -104,33 +68,11 @@ export function HeroSection() {
             <span className="h-px w-6 bg-white/40" />
           </div>
 
-          <div className="relative">
-            <h1 className="font-devanagari bg-gradient-to-b from-white via-white to-teal-300 bg-clip-text text-[64px] font-bold leading-none text-transparent drop-shadow-[0_2px_24px_rgba(0,0,0,0.35)] sm:text-[88px]">
-              प्रवाह
-            </h1>
-            <svg
-              className="absolute -bottom-2 left-1/2 h-4 w-[70%] -translate-x-1/2 sm:h-5"
-              viewBox="0 0 220 20"
-              fill="none"
-              preserveAspectRatio="none"
-            >
-              <path
-                d="M2 12c18-10 36-10 54 0s36 10 54 0 36-10 54 0 36 10 54 0"
-                stroke="url(#waveGrad)"
-                strokeWidth="3"
-                strokeLinecap="round"
-                fill="none"
-              />
-              <defs>
-                <linearGradient id="waveGrad" x1="0" y1="0" x2="220" y2="0">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-                  <stop offset="100%" stopColor="#14B899" />
-                </linearGradient>
-              </defs>
-            </svg>
-          </div>
+          <h1 className="font-devanagari bg-gradient-to-b from-white to-teal-300 bg-clip-text text-[64px] leading-none text-transparent sm:text-[84px]">
+            प्रवाह
+          </h1>
 
-          <p className="mt-8 text-[26px] font-semibold leading-tight text-white sm:text-[34px]">
+          <p className="mt-6 text-[28px] font-semibold leading-tight text-white sm:text-[34px]">
             Keep essential supplies moving
             <br />
             when the <span className="text-teal-400">road ahead changes.</span>
@@ -144,8 +86,8 @@ export function HeroSection() {
 
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
-              href="/live-map"
-              className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-3 text-[14.5px] font-semibold text-white shadow-lg shadow-teal-950/30 transition-all hover:bg-teal-500 hover:shadow-teal-900/40"
+              href="/login"
+              className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-3 text-[14.5px] font-semibold text-white transition-colors hover:bg-teal-500"
             >
               Enter Command Center
               <IconArrowRight className="h-4 w-4" />
