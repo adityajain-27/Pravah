@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCommandCenterStore } from "@/store/commandCenterStore";
+import { useDashboardStore } from "@/store/dashboardStore";
+import { useAuthStore } from "@/store/authStore";
+import { ROLE_LABEL } from "@/lib/roles";
 
 const SECTIONS = [
   { href: "/command-center", label: "Command Center" },
@@ -11,7 +13,9 @@ const SECTIONS = [
 ];
 
 export function CommandNav() {
-  const status = useCommandCenterStore((s) => s.connectionStatus);
+  const status = useDashboardStore((s) => s.connectionStatus);
+  const user = useAuthStore((s) => s.user);
+  const logout = useAuthStore((s) => s.logout);
   const pathname = usePathname();
 
   const statusLabel =
@@ -55,12 +59,18 @@ export function CommandNav() {
           </span>
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-600 text-[12px] font-semibold text-white">
-              CA
+              {(user?.name ?? "?").slice(0, 2).toUpperCase()}
             </span>
             <div className="hidden leading-tight sm:block">
-              <div className="text-[12.5px] font-medium text-neutral-900">Central Authority</div>
-              <div className="text-[11px] text-neutral-400">Region: North East</div>
+              <div className="text-[12.5px] font-medium text-neutral-900">{user?.name ?? "—"}</div>
+              <div className="text-[11px] text-neutral-400">{user ? ROLE_LABEL[user.role] : ""}</div>
             </div>
+            <button
+              onClick={() => logout()}
+              className="ml-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900"
+            >
+              Sign out
+            </button>
           </div>
         </div>
       </div>

@@ -33,10 +33,13 @@ export function isFieldRole(role: Role | string | undefined | null): boolean {
   return !!role && (FIELD_ROLES as string[]).includes(role);
 }
 
-/** Where a freshly-logged-in user of this role should land. */
+/** Where a freshly-logged-in user of this role should land.
+ * Points at the routes that actually exist in app/(dashboard) — command-center,
+ * not the aspirational "/console" this function used to return before there
+ * was a real dashboard to send anyone to. There is no Field Officer Portal
+ * page yet (Phase 4+), so field roles land on the public site for now. */
 export function homePathForRole(role: Role | string | undefined | null): string {
-  if (isCentralAuthority(role)) return "/console";
-  if (isFieldRole(role)) return "/field";
+  if (isCentralAuthority(role)) return "/command-center";
   return "/";
 }
 
