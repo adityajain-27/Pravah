@@ -11,7 +11,7 @@ import { useAuthStore } from "@/store/authStore";
 import { getSocket, disconnectSocket } from "@/lib/socket";
 import type { Alert, Disruption, FieldReport, Vehicle } from "@/lib/types/api";
 
-type ConnectionStatus = "connecting" | "live" | "offline" | "error";
+export type ConnectionStatus = "connecting" | "live" | "offline" | "error";
 
 type DashboardState = {
   disruptions: Disruption[];
