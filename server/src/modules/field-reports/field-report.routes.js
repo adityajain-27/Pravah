@@ -14,6 +14,15 @@ const REPORT_VERIFIERS = ["admin", "state_officer", "district_officer"];
 
 r.use(requireAuth);
 
+// Step 1 of the photo flow: get a presigned R2 PUT URL + the key to
+// reference in submitReportSchema's photo_keys. Anyone who can submit a
+// report can request one — same authorization as the submit itself.
+r.post(
+  "/photo-upload-url",
+  validate({ body: v.photoUploadUrlSchema }),
+  c.getPhotoUploadUrl,
+);
+
 // Anyone authenticated can submit — a citizen report is the whole point of
 // this module, not a privileged action.
 r.post("/", validate({ body: v.submitReportSchema }), c.submit);

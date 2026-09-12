@@ -348,6 +348,8 @@ model Disruption {
   // geom (POINT/POLYGON) — read/write via $queryRaw only.
   geom                  Unsupported("geometry(Geometry, 4326)")?
   zone_id               Int?
+  // External-source identity (for example `sachet:<CAP identifier>` or
+  // `imd:<warning id>`). Added by the existing government-alert migration.
   source_ref            String?
   // Fused trust score.
   confidence            Decimal? @db.Decimal(3, 2)

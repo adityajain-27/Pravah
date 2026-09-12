@@ -25,6 +25,13 @@ const capturedAt = z.coerce
     message: "captured_at cannot be more than 1 hour in the future",
   });
 
+// Matches ALLOWED_CONTENT_TYPES in storage.client.js — kept as a literal
+// enum here (not imported) since validation files hold no logic per
+// CLAUDE.md's module pattern; storage.client.js re-checks this itself too.
+export const photoUploadUrlSchema = z.object({
+  content_type: z.enum(["image/jpeg", "image/png", "image/webp"]),
+});
+
 export const submitReportSchema = z.object({
   client_report_id: z.uuid(), // device-generated idempotency key
   lon: z.coerce.number().min(-180).max(180), // lon FIRST — matches ST_MakePoint(lon, lat)
