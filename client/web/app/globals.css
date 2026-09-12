@@ -10,6 +10,7 @@
   --font-sans: var(--font-sans);
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
+  --font-devanagari: var(--font-devanagari);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -127,4 +128,105 @@
   html {
     @apply font-sans;
   }
+}
+
+/* ---- shared "milky glass" section backdrop ----
+   Soft off-white wash + faint mountain/cloud line-art, used on every
+   section below the hero instead of a flat white background. */
+.bg-terrain {
+  background-color: #fbfbf8;
+  background-image:
+    radial-gradient(ellipse 60% 40% at 15% 0%, rgba(20, 184, 153, 0.06), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 100% 10%, rgba(20, 184, 153, 0.05), transparent 60%),
+    url("/images/terrain-texture.svg");
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-size: cover, cover, cover;
+  background-position: top, top, top;
+}
+
+.glass-panel {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+/* ---- Command Center: light operations glass system ----
+   Same family as .bg-terrain / .glass-panel, tuned for a denser
+   instrument-panel layout: a soft mist backdrop and crisp white
+   floating cards, the way Google Maps / SACHET dashboards read. */
+.bg-command {
+  background-color: #f4f6f4;
+  background-image:
+    radial-gradient(ellipse 65% 45% at 12% -8%, rgba(20, 184, 153, 0.10), transparent 60%),
+    radial-gradient(ellipse 55% 40% at 100% 0%, rgba(45, 156, 219, 0.08), transparent 60%),
+    radial-gradient(ellipse 70% 55% at 50% 115%, rgba(20, 184, 153, 0.06), transparent 60%);
+  background-repeat: no-repeat;
+}
+.glass-panel-light {
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(15, 23, 20, 0.06);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.6) inset, 0 12px 32px -16px rgba(15, 35, 30, 0.16);
+}
+.scrollbar-thin::-webkit-scrollbar {
+  width: 6px;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(15, 23, 20, 0.14);
+  border-radius: 999px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.55; transform: scale(0.85); }
+}
+.pulse-dot {
+  animation: pulse-dot 2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot { animation: none; }
+}
+
+/* ---- infinite marquee for the hero feature strip ---- */
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee-track {
+  animation: marquee-scroll 38s linear infinite;
+}
+.marquee-track:hover {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+}
+
+/* ---- soft drifting cloud layer, used on mobile hero ---- */
+@keyframes cloud-drift {
+  0% {
+    transform: translateX(-6%);
+  }
+  50% {
+    transform: translateX(4%);
+  }
+  100% {
+    transform: translateX(-6%);
+  }
+}
+.cloud-drift {
+  animation: cloud-drift 26s ease-in-out infinite;
+}
+.cloud-drift-slow {
+  animation: cloud-drift 38s ease-in-out infinite reverse;
 }
