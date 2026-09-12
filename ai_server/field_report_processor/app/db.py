@@ -26,6 +26,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 # Engine setup
 # ---------------------------------------------------------------------------
 
+try:
+    from dotenv import load_dotenv
+    _APP_DIR = os.path.dirname(os.path.abspath(__file__))
+    _FRP_DIR = os.path.dirname(_APP_DIR)
+    _AI_DIR = os.path.dirname(_FRP_DIR)
+    for _d in (_APP_DIR, _FRP_DIR, _AI_DIR):
+        load_dotenv(os.path.join(_d, ".env"))
+    load_dotenv()
+except ImportError:
+    pass
+
 _raw_url: str = os.environ.get("DATABASE_URL", "")
 if _raw_url.startswith("postgres://"):
     _raw_url = _raw_url.replace("postgres://", "postgresql+asyncpg://", 1)

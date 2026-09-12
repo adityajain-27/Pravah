@@ -106,9 +106,20 @@ import time
 from datetime import datetime, timezone
 from typing import Optional
 
-import httpx
-from apscheduler.schedulers.background import BackgroundScheduler
-from sqlalchemy import create_engine, text
+try:
+    import httpx
+except ImportError:
+    httpx = None
+
+try:
+    from apscheduler.schedulers.background import BackgroundScheduler
+except ImportError:
+    BackgroundScheduler = None
+
+try:
+    from sqlalchemy import create_engine, text
+except ImportError:
+    create_engine = text = None
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -124,6 +135,15 @@ log = logging.getLogger("dist_connectivity")
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
+
+try:
+    from dotenv import load_dotenv
+    _CUR_DIR = os.path.dirname(os.path.abspath(__file__))
+    load_dotenv(os.path.join(_CUR_DIR, ".env"))
+    load_dotenv(os.path.join(os.path.dirname(_CUR_DIR), ".env"))
+    load_dotenv()
+except ImportError:
+    pass
 
 DATABASE_URL: str = os.environ.get(
     "DATABASE_URL",
@@ -153,6 +173,8 @@ _engine = None
 
 def get_engine():
     global _engine
+    if create_engine is None:
+        raise RuntimeError("sqlalchemy is not installed; database execution cannot start.")
     if _engine is None:
         _engine = create_engine(DATABASE_URL, pool_pre_ping=True)
     return _engine
@@ -516,11 +538,11 @@ def compute_internal_connectivity(district_id: int) -> float:
 # Main job
 # ---------------------------------------------------------------------------
 
-def run_connectivity_job() -> None:
+def run_connectivity_job(target_district_ids: Optional[list[int]] = None) -> dict:
     """
-    Entry point invoked by APScheduler every 30 minutes.
+    Entry point invoked by APScheduler every 30 minutes or via API route.
 
-    Computes connectivity + internal_connectivity for ALL 125 NER districts
+    Computes connectivity + internal_connectivity for NER districts
     (Guwahati as the single origin for Task 1) and upserts results into the
     districts table.
 
@@ -534,16 +556,20 @@ def run_connectivity_job() -> None:
       - 2 queries per district (segments + disruptions) = 250 queries
     """
     log.info("=" * 64)
-    log.info("District Connectivity Job  --  START  (125 NER districts)")
+    log.info("District Connectivity Job  --  START  (NER districts)")
     log.info("=" * 64)
     t0 = time.monotonic()
 
     ok = 0
     failed = 0
+    total = 0
 
     try:
         ensure_districts_table()
         districts = fetch_all_ner_districts()
+        if target_district_ids:
+            districts = [d for d in districts if d["zone_id"] in target_district_ids]
+        total = len(districts)
 
         for d in districts:
             label = f"{d['name']} ({d.get('state_name', '?')})"
@@ -572,6 +598,13 @@ def run_connectivity_job() -> None:
         ok, failed, elapsed,
     )
     log.info("=" * 64)
+    return {
+        "status": "success" if failed == 0 and ok > 0 else "partial_success" if ok > 0 else "failed" if failed > 0 else "no_districts",
+        "ok": ok,
+        "failed": failed,
+        "elapsed_seconds": round(elapsed, 2),
+        "total": total,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -599,6 +632,8 @@ def start_scheduler() -> BackgroundScheduler:
 
         app = FastAPI(lifespan=lifespan)
     """
+    if BackgroundScheduler is None:
+        raise RuntimeError("apscheduler is not installed; background scheduler cannot be started.")
     scheduler = BackgroundScheduler(timezone="Asia/Kolkata")
     scheduler.add_job(
         run_connectivity_job,
@@ -615,8 +650,16 @@ def start_scheduler() -> BackgroundScheduler:
 
 
 # ---------------------------------------------------------------------------
-# Standalone
+# Main entrypoint
 # ---------------------------------------------------------------------------
 
+def main(district_ids: Optional[list[int]] = None) -> dict:
+    """
+    Main entrypoint for district connectivity computation.
+    Can be invoked directly via CLI or called by FastAPI routes.
+    """
+    return run_connectivity_job(target_district_ids=district_ids)
+
+
 if __name__ == "__main__":
-    run_connectivity_job()
+    main()

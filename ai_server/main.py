@@ -6,8 +6,26 @@ Mounts routers from both sub-applications:
   - analysis_engine         →  /analysis/...  (stub — routes to be added)
 """
 
+import os
+import sys
+
+_AI_SERVER_DIR = os.path.dirname(os.path.abspath(__file__))
+if _AI_SERVER_DIR not in sys.path:
+    sys.path.insert(0, _AI_SERVER_DIR)
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(_AI_SERVER_DIR, ".env"))
+    load_dotenv()
+except ImportError:
+    pass
+
 from fastapi import FastAPI
-from route import router
+
+try:
+    from route import router
+except ImportError:
+    from ai_server.route import router
 
 app = FastAPI(
     title="PRAVAAH FastAPI Gateway",
