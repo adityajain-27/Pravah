@@ -411,6 +411,7 @@ async def save_disruption(
     db_type     = INCIDENT_TO_DB.get(incident_label, "other")
     db_severity = SEVERITY_TO_DB.get(severity_label, "unknown")
     confidence  = float(zone.get("confidence", 0))
+    validation_confidence = float(multi.get("validation", {}).get("score", 0))
     zone_geom   = zone.get("geometry")
 
     # Build confidence_breakdown for the existing JSONB column on disruptions
@@ -419,6 +420,7 @@ async def save_disruption(
         "zone_confidence":       confidence,
         "severity":              severity_label,
         "incident":              incident_label,
+        "validation":            multi.get("validation", {}),
     }
 
     affected_ids = [int(s) for s in segment_ids if str(s).lstrip("-").isdigit()]
@@ -429,10 +431,16 @@ async def save_disruption(
         else "NULL::geometry"
     )
 
+    source_ref = f"field_report:{report.report_id}"
+    existing = await db.execute(text("""
+        SELECT disruption_id FROM disruptions WHERE source_ref = :source_ref LIMIT 1
+    """), {"source_ref": source_ref})
+    existing_row = existing.fetchone()
+
     sql = text(f"""
         INSERT INTO disruptions
             (type, severity, status, geom, confidence,
-             confidence_breakdown, affected_segment_ids, started_at)
+             confidence_breakdown, affected_segment_ids, source_ref, started_at)
         VALUES
             (:type ::"DisruptionOrReportType",
              :severity ::"Severity",
@@ -441,6 +449,7 @@ async def save_disruption(
              :confidence,
              :confidence_breakdown ::jsonb,
              :affected_segment_ids,
+             :source_ref,
              :started_at)
         RETURNING disruption_id
     """)
@@ -451,17 +460,39 @@ async def save_disruption(
         "confidence":           confidence,
         "confidence_breakdown": json.dumps(confidence_breakdown),
         "affected_segment_ids": affected_ids,
+        "source_ref":           source_ref,
         "started_at":           _as_naive_utc(report.timestamp),
     }
     if zone_geom:
         params["zone_geom_json"] = json.dumps(zone_geom)
 
-    result = await db.execute(sql, params)
-    row = result.fetchone()
-    disruption_id: int | None = row[0] if row else None
+    if existing_row:
+        disruption_id = existing_row[0]
+        await db.execute(text("""
+            UPDATE disruptions
+               SET type = :type ::"DisruptionOrReportType",
+                   severity = :severity ::"Severity",
+                   confidence = :confidence,
+                   confidence_breakdown = :confidence_breakdown ::jsonb,
+                   affected_segment_ids = :affected_segment_ids,
+                   started_at = :started_at
+             WHERE disruption_id = :disruption_id
+        """), {**params, "disruption_id": disruption_id})
+    else:
+        result = await db.execute(sql, params)
+        row = result.fetchone()
+        disruption_id: int | None = row[0] if row else None
 
-    # Link to the field_report via disruption_evidence
+    # Link to the field_report via disruption_evidence. A retried report
+    # updates the canonical disruption but does not duplicate its evidence.
     if disruption_id:
+        evidence_exists = await db.execute(text("""
+            SELECT evidence_id FROM disruption_evidence
+             WHERE disruption_id = :disruption_id
+               AND source_type = 'field_report'::"EvidenceSourceType"
+               AND captured_at = :captured_at
+             LIMIT 1
+        """), {"disruption_id": disruption_id, "captured_at": _as_naive_utc(report.timestamp)})
         ev_sql = text("""
             INSERT INTO disruption_evidence
                 (disruption_id, source_type, supports, weight, captured_at)
@@ -472,11 +503,12 @@ async def save_disruption(
                  :weight,
                  :captured_at)
         """)
-        await db.execute(ev_sql, {
-            "disruption_id": disruption_id,
-            "weight":        float(multi["incident"].get("final_confidence", 0)),
-            "captured_at":   _as_naive_utc(report.timestamp),
-        })
+        if not evidence_exists.fetchone():
+            await db.execute(ev_sql, {
+                "disruption_id": disruption_id,
+                "weight":        validation_confidence,
+                "captured_at":   _as_naive_utc(report.timestamp),
+            })
 
     await db.commit()
     return disruption_id

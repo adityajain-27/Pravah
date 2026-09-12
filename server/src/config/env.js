@@ -94,6 +94,19 @@ export const env = {
   // conservative; tighten only after confirming with NDMA / the backend
   // engineer that faster polling is acceptable.
   SACHET_POLL_INTERVAL_MS: Number(process.env.SACHET_POLL_INTERVAL_MS) || 5 * 60_000,
+
+  // --- IMD (India Meteorological Department) ---
+  // IMD documents the district rainfall and warning APIs at
+  // https://mausam.imd.gov.in/responsive/apis.php. Deployments that have an
+  // IMD-issued key or whitelisted URL can supply it here; public endpoints
+  // work with the defaults when they are available.
+  IMD_ENABLED: process.env.IMD_ENABLED === "true",
+  IMD_BASE_URL: process.env.IMD_BASE_URL || "https://mausam.imd.gov.in/api",
+  IMD_RAINFALL_PATH: process.env.IMD_RAINFALL_PATH || "districtwise_rainfall_api.php",
+  IMD_WARNINGS_PATH: process.env.IMD_WARNINGS_PATH || "warnings_district_api.php",
+  IMD_API_KEY: process.env.IMD_API_KEY || null,
+  IMD_API_KEY_HEADER: process.env.IMD_API_KEY_HEADER || "x-api-key",
+  IMD_POLL_INTERVAL_MS: Number(process.env.IMD_POLL_INTERVAL_MS) || 10 * 60_000,
 };
 
 export const isProd = env.NODE_ENV === "production";

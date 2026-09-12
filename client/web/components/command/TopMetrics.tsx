@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { useCommandCenterStore } from "@/store/commandCenterStore";
+import { useDashboardStore } from "@/store/dashboardStore";
 import { IconRoute, IconTriangleAlert, IconTruck, IconGauge } from "@/components/marketing/icons";
 
 function Metric({ icon, label, value, sub }: { icon: React.ReactNode; label: string; value: string; sub?: string }) {
@@ -21,25 +21,29 @@ function Metric({ icon, label, value, sub }: { icon: React.ReactNode; label: str
   );
 }
 
+// Every number here comes straight off /disruptions, /alerts, /field-reports
+// and /vehicles. Network-resilience and isolated-node scores were fake
+// FastAPI digital-twin fields — there is no real equivalent yet (Phase 2),
+// so they're gone rather than shown against nothing.
 export function TopMetrics() {
-  const incidents = useCommandCenterStore((s) => s.incidents);
-  const vehicles = useCommandCenterStore((s) => s.vehicles);
-  const resilience = useCommandCenterStore((s) => s.resilience);
-  const isolatedNodes = useCommandCenterStore((s) => s.isolatedNodes);
+  const disruptions = useDashboardStore((s) => s.disruptions);
+  const alerts = useDashboardStore((s) => s.alerts);
+  const fieldReports = useDashboardStore((s) => s.fieldReports);
+  const vehicles = useDashboardStore((s) => s.vehicles);
 
   const stats = useMemo(() => {
-    const active = incidents.filter((i) => i.status !== "RESOLVED").length;
-    const critical = incidents.filter((i) => i.severity === "CRITICAL").length;
-    const enRoute = vehicles.filter((v) => v.status !== "ARRIVED").length;
-    return { active, critical, enRoute };
-  }, [incidents, vehicles]);
+    const active = disruptions.filter((d) => d.status === "active").length;
+    const critical = disruptions.filter((d) => d.severity === "critical").length;
+    const pendingReports = fieldReports.filter((f) => f.status === "pending").length;
+    return { active, critical, pendingReports };
+  }, [disruptions, fieldReports]);
 
   return (
     <div className="glass-panel-light flex items-stretch divide-x divide-neutral-100 rounded-2xl overflow-x-auto">
       <Metric icon={<IconTriangleAlert className="h-4 w-4" />} label="Active disruptions" value={String(stats.active)} sub={stats.critical ? `${stats.critical} critical` : undefined} />
-      <Metric icon={<IconGauge className="h-4 w-4" />} label="Network resilience" value={resilience ? `${Math.round(resilience.resilience_after)}` : "—"} />
-      <Metric icon={<IconRoute className="h-4 w-4" />} label="Isolated nodes" value={String(isolatedNodes?.isolated_nodes_count ?? 0)} />
-      <Metric icon={<IconTruck className="h-4 w-4" />} label="Convoys in motion" value={String(stats.enRoute)} />
+      <Metric icon={<IconGauge className="h-4 w-4" />} label="Live alerts" value={String(alerts.length)} />
+      <Metric icon={<IconRoute className="h-4 w-4" />} label="Reports pending review" value={String(stats.pendingReports)} />
+      <Metric icon={<IconTruck className="h-4 w-4" />} label="Fleet size" value={String(vehicles.length)} />
     </div>
   );
 }

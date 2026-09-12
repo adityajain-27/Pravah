@@ -1,108 +1,128 @@
-// Types mirroring the real FastAPI backend's Pydantic schemas
-// (feature2_perfected_real_ai). No mock/fabricated data lives here —
-// every field maps 1:1 to what the API actually returns.
+// Types mirroring the REAL Express + Prisma backend (server/src/prisma/schema.prisma).
+// Every field here is one that actually exists on a real response. No
+// fields have been invented — where the backend doesn't return something
+// yet (e.g. a district name on a disruption), it's simply not in this file.
 
-export type SeverityLevel = "LOW" | "MODERATE" | "HIGH" | "CRITICAL";
-export type IncidentLifecycleState =
-  | "REPORTED" | "UNDER_REVIEW" | "PROBABLE" | "HIGH_CONFIDENCE"
-  | "VERIFIED" | "ACTIVE" | "MITIGATION_IN_PROGRESS" | "PARTIALLY_RESOLVED" | "RESOLVED";
-export type VerificationStatus = "UNVERIFIED" | "AI_ASSESSED" | "PENDING_VERIFICATION" | "VERIFIED" | "REJECTED";
-export type IncidentType =
-  | "LANDSLIDE" | "FLOOD" | "ROAD_BLOCKAGE" | "ROAD_DAMAGE" | "BRIDGE_DAMAGE"
-  | "FALLEN_TREE" | "TRAFFIC_DISRUPTION" | "VEHICLE_INCIDENT" | "INFRASTRUCTURE_DAMAGE" | "OTHER";
+export type Severity = "unknown" | "low" | "medium" | "high" | "critical";
 
-export type DisruptionIncident = {
-  incident_id: string;
-  primary_incident_type: IncidentType;
-  secondary_incident_types: IncidentType[];
-  latitude: number | null;
-  longitude: number | null;
-  road_id: string | null;
-  road_name: string | null;
-  district: string | null;
-  state: string | null;
-  severity: SeverityLevel;
-  accessibility_status: string;
-  confidence: number; // 0.0 - 1.0
-  data_quality_score: number;
-  verification_status: VerificationStatus;
-  first_reported_at: string;
-  last_updated_at: string;
-  status: IncidentLifecycleState;
-  linked_report_ids: string[];
-  evidence_summary: Record<string, unknown>;
+export type DisruptionOrReportType =
+  | "landslide" | "flood" | "road_damage" | "bridge_damage"
+  | "congestion" | "road_blockage" | "traffic_disruption" | "other";
+
+export type DisruptionStatus = "active" | "monitoring" | "resolved";
+export type FieldReportStatus = "pending" | "confirmed" | "rejected";
+
+export type AlertType = "blocked_road" | "high_risk" | "delay" | "district_cutoff";
+export type AlertSeverity = "info" | "warning" | "critical" | "emergency";
+
+import type { Role } from "@/lib/roles";
+
+/** GeoJSON as returned by ST_AsGeoJSON — a Point for most disruptions/alerts. */
+export type GeoJsonGeometry = {
+  type: "Point" | "Polygon" | "LineString" | "MultiPolygon" | "MultiLineString";
+  coordinates: number[] | number[][] | number[][][];
 };
 
+export function pointCoords(geom: GeoJsonGeometry | null | undefined): { lat: number; lon: number } | null {
+  if (!geom || geom.type !== "Point") return null;
+  const [lon, lat] = geom.coordinates as number[];
+  return { lat, lon };
+}
+
+// GET/PATCH /disruptions — server/src/modules/incidents
+export type Disruption = {
+  disruption_id: number;
+  type: DisruptionOrReportType;
+  severity: Severity;
+  status: DisruptionStatus;
+  geom: GeoJsonGeometry | null;
+  zone_id: number | null;
+  confidence: number | null; // 0.00 - 1.00
+  confidence_breakdown?: Record<string, unknown>;
+  affected_segment_ids: string[];
+  started_at: string;
+  expected_clear_at: string | null;
+  resolved_at: string | null;
+};
+
+// GET /disruptions/:id -> getDisruptionWithEvidence
+export type DisruptionEvidence = {
+  evidence_id: number;
+  source_type: string;
+  supports: boolean;
+  captured_at: string;
+  reporter_id: string | null;
+  reporter_role?: string | null;
+};
+
+export type DisruptionDetail = Disruption & { evidence?: DisruptionEvidence[] };
+
+// GET /disruptions/:id/impact
+export type DisruptionImpact = {
+  affected_segment_ids: string[];
+  [key: string]: unknown;
+};
+
+// GET /alerts — server/src/modules/alerts
 export type Alert = {
-  alert_id: string;
-  incident_id: string;
-  alert_type: "NEW_INCIDENT" | "SEVERITY_INCREASE" | "STATUS_CHANGE" | "RESOLUTION";
-  alert_level: "INFO" | "WATCH" | "WARNING" | "HIGH_ALERT" | "CRITICAL_ALERT";
-  title: string;
-  message: string;
-  road_name: string;
-  location_summary: string;
-  latitude: number;
-  longitude: number;
-  severity: string;
-  confidence: number;
+  alert_id: number;
+  type: AlertType;
+  severity: AlertSeverity;
+  disruption_id: number | null;
+  trip_id: number | null;
+  zone_id: number | null;
+  geom: GeoJsonGeometry | null;
   created_at: string;
 };
 
-export type VehicleTelemetry = {
+// GET/PATCH /field-reports — server/src/modules/field-reports
+// (citizen/officer submitted; this is the real two-stage verification model)
+export type FieldReport = {
+  report_id: string;
+  client_report_id: string;
+  reporter_id: string | null;
+  geom: GeoJsonGeometry | null;
+  snapped_segment_id: string | null;
+  gps_accuracy_m: number | null;
+  snap_distance_m: number | null;
+  type: DisruptionOrReportType;
+  severity: Severity;
+  photo_keys: string[];
+  captured_at: string;
+  status: FieldReportStatus;
+  created_at: string;
+};
+
+// GET /vehicles — server/src/modules/vehicles
+export type Driver = { user_id: string; name: string; phone: string; role: Role };
+export type Vehicle = {
   vehicle_id: string;
-  license_plate: string;
-  vehicle_type: string;
-  cargo_type: string;
-  cargo_description: string;
-  is_emergency: boolean;
-  operator: string;
-  origin: string;
-  destination: string;
-  status: string;
-  current_lat: number;
-  current_lon: number;
-  progress_pct: number;
-  eta_minutes: number | null;
-  rerouted_at: string | null;
-  alerts: string[];
+  license_plate?: string;
+  vehicle_type?: string;
+  status?: string;
+  current_driver?: Driver | null;
+  [key: string]: unknown;
 };
 
-export type NetworkResilienceScore = {
-  resilience_before: number;
-  resilience_after: number;
-  resilience_change: number;
-  connectivity_subscore: number;
-  redundancy_subscore: number;
-  facility_access_subscore: number;
-  supply_access_subscore: number;
-  explanation: string;
+// Socket.IO "gps:update" payload — server/src/modules/gps
+export type GpsPing = {
+  ping_id?: string;
+  trip_id: number;
+  vehicle_id?: string;
+  lat: number;
+  lon: number;
+  speed_kmh?: number | null;
+  recorded_at: string;
 };
 
-export type IsolatedNodesResponse = {
-  isolated_nodes_count: number;
-  details: { node_id: string; name: string; district: string; population_served: number }[];
-  data_mode: string;
-};
-
-export type DigitalTwinState = {
-  network_health: number;
-  blocked_edges: string[];
-  degraded_edges: string[];
-  isolated_nodes: string[];
-  total_nodes: number;
-  total_edges: number;
-  data_mode: string;
-};
-
-export type InterventionRecommendation = {
-  option_id: string;
+// Socket.IO "notification:new" payload
+export type Notification = {
+  notification_id: string;
+  user_id: string;
   title: string;
-  action_type: string;
-  utility_score: number;
-  impact_reduction_score: number;
-  estimated_cost: number;
-  implementation_time_hours: number;
-  affected_population_protected: number;
-  justification: string[];
+  body: string;
+  created_at: string;
+  [key: string]: unknown;
 };
+
+export type PaginatedMeta = { page: number; limit: number; total: number; pages: number; hasNext: boolean };

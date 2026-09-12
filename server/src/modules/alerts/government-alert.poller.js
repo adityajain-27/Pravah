@@ -1,5 +1,4 @@
-import { pollState } from "../../integrations/government/government.client.js";
-import { ingestGovernmentAlert } from "./alerts.service.js";
+import { ingestSachetState } from "../../data_ingestion/sachet.service.js";
 import { logger } from "../../config/logger.js";
 import { env } from "../../config/env.js";
 
@@ -22,15 +21,8 @@ export async function pollAllStates() {
   let ingested = 0;
   for (const state of env.SACHET_STATES) {
     try {
-      const alerts = await pollState(state);
-      for (const capAlert of alerts) {
-        try {
-          const result = await ingestGovernmentAlert(capAlert);
-          if (!result.skipped && !result.deduped) ingested += 1;
-        } catch (err) {
-          logger.error({ err, identifier: capAlert.identifier }, `SACHET ingest failed for alert in ${state}`);
-        }
-      }
+      const result = await ingestSachetState(state);
+      ingested += result.created;
     } catch (err) {
       logger.error({ err, state }, "SACHET poll failed for state");
     }

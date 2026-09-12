@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useCommandCenterStore } from "@/store/commandCenterStore";
+import { useDashboardStore } from "@/store/dashboardStore";
 import { CommandNav } from "@/components/command/CommandNav";
 import { TopMetrics } from "@/components/command/TopMetrics";
 import { EventStream } from "@/components/command/EventStream";
@@ -11,7 +11,7 @@ import { CommandMap } from "@/components/command/CommandMap";
 import { IntelligenceDrawer } from "@/components/command/IntelligenceDrawer";
 
 export default function CommandCenterPage() {
-  const connect = useCommandCenterStore((s) => s.connect);
+  const connect = useDashboardStore((s) => s.connect);
 
   // Opens the single app-wide realtime connection for as long as this
   // screen is mounted. In production this is the Socket.io client from

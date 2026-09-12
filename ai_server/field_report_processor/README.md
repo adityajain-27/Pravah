@@ -15,6 +15,16 @@ Open `http://127.0.0.1:8000/docs`, submit `POST /reports`, then retrieve the res
 
 Scoring is explainable: road impact is `0.50 spatial + 0.20 severity + 0.15 evidence confidence + 0.10 agreement + 0.05 freshness`. Freshness follows a configurable 12-hour exponential half-life. Impact radii are centralized in `app/config.py` and use incident type, GPS uncertainty, corroboration and conflicts.
 
+Validation confidence is a separate `0–1` score returned in
+`multimodal_understanding.validation`. It adds the weighted evidence actually
+available for a report: valid payload (0.20), text quality (up to 0.20),
+image evidence quality (up to 0.20), validated submitted/EXIF location (0.15),
+text-image consistency (up to 0.15), and incident-classification confidence
+(up to 0.10). A supplied image that yields no incident-specific evidence does
+not count as confirmation; contradictory text and image evidence receives a
+0.20 consistency signal. The complete contribution breakdown is saved in the
+existing disruption `confidence_breakdown` JSON.
+
 The bundled road GeoJSON follows the production hand-off contract: `segment_id`, `road_name`, `road_type`, and `district` properties plus a LineString geometry. Runtime report state is kept in memory; restarting the service clears submitted reports and segment state.
 
 ## Mobile-client and schema integration

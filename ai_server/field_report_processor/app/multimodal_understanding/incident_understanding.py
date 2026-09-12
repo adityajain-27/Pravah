@@ -1,10 +1,20 @@
 import re
 CLASSES=['LANDSLIDE','FLOOD','ROAD_DAMAGE','ROAD_BLOCKAGE','BRIDGE_DAMAGE','TRAFFIC_DISRUPTION']
-KEYWORDS={'LANDSLIDE':['landslide','debris','rockfall'],'FLOOD':['flood','waterlogged','inundat'],'ROAD_DAMAGE':['pothole','road damage','collapse'],'ROAD_BLOCKAGE':['blocked','blockage','obstruction'],'BRIDGE_DAMAGE':['bridge'],'TRAFFIC_DISRUPTION':['traffic','stranded','congestion']}
+KEYWORDS={'LANDSLIDE':['landslide','debris','rockfall','slope failure','boulder'],'FLOOD':['flood','waterlogged','inundat','overflow','submerged'],'ROAD_DAMAGE':['pothole','road damage','collapse','washed out','crack'],'ROAD_BLOCKAGE':['blocked','blockage','obstruction','impassable','fallen tree'],'BRIDGE_DAMAGE':['bridge','culvert','span damage'],'TRAFFIC_DISRUPTION':['traffic','stranded','congestion','gridlock','jam']}
+
+def text_signal(text,label,phrases):
+ tokens=re.findall(r"[a-z]+",text.lower()); joined=' '.join(tokens)
+ hits=0
+ for phrase in phrases:
+  words=phrase.split()
+  # Phrase matching catches multi-word evidence; prefix matching handles
+  # normal inflection (inundated/inundation) without relying on exact text.
+  if phrase in joined or any(any(token.startswith(word[:5]) for token in tokens) for word in words):hits+=1
+ return min(1,hits*.42)
 def understand(text, vision, metadata):
  evidence={x:[] for x in CLASSES}; lower=(text or '').lower(); items=[]
  for label,words in KEYWORDS.items():
-  conf=min(1,sum(word in lower for word in words)*.5)
+  conf=text_signal(lower,label,words)
   if conf:evidence[label].append(('TEXT',conf,.80));items.append(('TEXT',label,conf))
  for candidate in vision.get('incident_candidates',[]):
   if candidate['incident'] in evidence:evidence[candidate['incident']].append(('VISION',candidate['confidence'],.55));items.append(('VISION',candidate['incident'],candidate['confidence']))

@@ -1,45 +1,36 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useCommandCenterStore } from "@/store/commandCenterStore";
-import { NETWORK_NODES, NER_CENTER } from "@/lib/network-nodes";
-import type { SeverityLevel } from "@/lib/types/api";
+import { useDashboardStore } from "@/store/dashboardStore";
+import { pointCoords, type Severity } from "@/lib/types/api";
 import { IconLayers, IconMinus, IconPlus, IconLocate } from "@/components/marketing/icons";
 
-type Layer = "hazards" | "vehicles" | "nodes";
-const LAYERS: { id: Layer; label: string }[] = [
-  { id: "hazards", label: "Hazards" },
-  { id: "vehicles", label: "Convoys" },
-  { id: "nodes", label: "Nodes" },
-];
+// NER_CENTER replaces the old lib/network-nodes.ts hardcoded node list —
+// that file plotted 14 hand-coded coordinates as if they were real network
+// nodes, which the spec explicitly forbids. This is just a map-view default
+// center (Guwahati), not a data layer. A real node/settlement layer needs
+// the /zones and /settlements read routes that don't exist yet (Phase 2).
+const NER_CENTER: [number, number] = [26.1445, 91.7362];
 
-const SEVERITY_COLOR: Record<SeverityLevel, string> = {
-  LOW: "#0284c7",
-  MODERATE: "#d97706",
-  HIGH: "#ea580c",
-  CRITICAL: "#dc2626",
+type Layer = "hazards";
+const LAYERS: { id: Layer; label: string }[] = [{ id: "hazards", label: "Disruptions" }];
+
+const SEVERITY_COLOR: Record<Severity, string> = {
+  unknown: "#9ca3af",
+  low: "#0284c7",
+  medium: "#d97706",
+  high: "#ea580c",
+  critical: "#dc2626",
 };
 
 function divIcon(html: string, size: number) {
   return L.divIcon({ html, className: "", iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
 }
 
-function nodeIcon() {
-  return divIcon(
-    `<div style="width:10px;height:10px;border-radius:999px;background:#a3a3a3;box-shadow:0 0 0 3px rgba(255,255,255,0.9)"></div>`,
-    10
-  );
-}
-function vehicleIcon() {
-  return divIcon(
-    `<div style="width:24px;height:24px;border-radius:999px;background:#ffffff;box-shadow:0 2px 6px rgba(0,0,0,0.18);display:flex;align-items:center;justify-content:center;border:1px solid #e5e7eb;color:#0d9488;font-size:13px">🚚</div>`,
-    24
-  );
-}
-function incidentIcon(severity: SeverityLevel, selected: boolean) {
+function incidentIcon(severity: Severity, selected: boolean) {
   const c = SEVERITY_COLOR[severity];
   return divIcon(
     `<div style="width:26px;height:26px;border-radius:999px;background:${c};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.25);border:2px solid ${selected ? "#111827" : "#ffffff"};color:white;font-size:13px;font-weight:700">!</div>`,
@@ -65,12 +56,11 @@ function ZoomControls() {
 }
 
 export function CommandMapView() {
-  const incidents = useCommandCenterStore((s) => s.incidents);
-  const vehicles = useCommandCenterStore((s) => s.vehicles);
-  const selectedId = useCommandCenterStore((s) => s.selectedIncidentId);
-  const selectIncident = useCommandCenterStore((s) => s.selectIncident);
+  const disruptions = useDashboardStore((s) => s.disruptions);
+  const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
+  const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
-  const [active, setActive] = useState<Set<Layer>>(new Set(["hazards", "vehicles", "nodes"]));
+  const [active, setActive] = useState<Set<Layer>>(new Set(["hazards"]));
   const toggle = (l: Layer) =>
     setActive((prev) => {
       const next = new Set(prev);
@@ -78,9 +68,9 @@ export function CommandMapView() {
       return next;
     });
 
-  const activeIncidents = useMemo(
-    () => incidents.filter((i) => i.status !== "RESOLVED" && i.latitude != null && i.longitude != null),
-    [incidents]
+  const plottable = useMemo(
+    () => disruptions.map((d) => ({ d, coords: pointCoords(d.geom) })).filter((x) => x.coords),
+    [disruptions]
   );
 
   return (
@@ -93,33 +83,13 @@ export function CommandMapView() {
         />
         <ZoomControls />
 
-        {active.has("nodes") &&
-          NETWORK_NODES.map((n) => (
-            <Marker key={n.id} position={[n.lat, n.lon]} icon={nodeIcon()}>
-              <Popup>
-                <div className="text-[12px] font-medium">{n.name}</div>
-                <div className="text-[11px] text-neutral-500">{n.district}, {n.state}</div>
-              </Popup>
-            </Marker>
-          ))}
-
-        {active.has("vehicles") &&
-          vehicles.map((v) => (
-            <Marker key={v.vehicle_id} position={[v.current_lat, v.current_lon]} icon={vehicleIcon()}>
-              <Popup>
-                <div className="text-[12px] font-medium">{v.vehicle_id} — {v.status}</div>
-                <div className="text-[11px] text-neutral-500">{v.cargo_description}</div>
-              </Popup>
-            </Marker>
-          ))}
-
         {active.has("hazards") &&
-          activeIncidents.map((inc) => (
+          plottable.map(({ d, coords }) => (
             <Marker
-              key={inc.incident_id}
-              position={[inc.latitude as number, inc.longitude as number]}
-              icon={incidentIcon(inc.severity, inc.incident_id === selectedId)}
-              eventHandlers={{ click: () => selectIncident(inc.incident_id === selectedId ? null : inc.incident_id) }}
+              key={d.disruption_id}
+              position={[coords!.lat, coords!.lon]}
+              icon={incidentIcon(d.severity, d.disruption_id === selectedId)}
+              eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
             />
           ))}
       </MapContainer>

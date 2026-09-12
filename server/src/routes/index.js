@@ -13,6 +13,7 @@ import incidentRoutes from "../modules/incidents/incidents.routes.js";
 import predictionRoutes from "../modules/predictions/prediction.routes.js";
 import situationalAwarenessRoutes from "../modules/situational-awareness/situational-awareness.routes.js";
 import routingRoutes from "../modules/routing/routing.routes.js";
+import { internalDataIngestionRouter } from "../data_ingestion/routes.js";
 
 const router = Router();
 router.use("/auth", authRoutes);
@@ -35,5 +36,6 @@ router.use("/routes", routingRoutes);
 // obvious at a glance in logs/monitoring which calls are inter-service.
 router.use("/internal/alerts", internalAlertsRouter);
 router.use("/internal/field-reports", internalFieldReportRouter);
+router.use("/internal/data-ingestion", internalDataIngestionRouter);
 
 export default router;

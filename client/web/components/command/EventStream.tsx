@@ -1,19 +1,20 @@
 "use client";
 
-import { useCommandCenterStore } from "@/store/commandCenterStore";
-import type { DisruptionIncident, SeverityLevel } from "@/lib/types/api";
+import { useDashboardStore } from "@/store/dashboardStore";
+import type { Disruption, Severity } from "@/lib/types/api";
 import { IconTriangleAlert, IconDroplets, IconRoute } from "@/components/marketing/icons";
 
-const KIND_ICON: Partial<Record<DisruptionIncident["primary_incident_type"], React.ReactNode>> = {
-  LANDSLIDE: <IconTriangleAlert className="h-3.5 w-3.5" />,
-  FLOOD: <IconDroplets className="h-3.5 w-3.5" />,
+const KIND_ICON: Partial<Record<Disruption["type"], React.ReactNode>> = {
+  landslide: <IconTriangleAlert className="h-3.5 w-3.5" />,
+  flood: <IconDroplets className="h-3.5 w-3.5" />,
 };
 
-const SEVERITY_STYLE: Record<SeverityLevel, string> = {
-  LOW: "bg-sky-50 text-sky-600 ring-sky-100",
-  MODERATE: "bg-amber-50 text-amber-600 ring-amber-100",
-  HIGH: "bg-orange-50 text-orange-600 ring-orange-100",
-  CRITICAL: "bg-red-50 text-red-600 ring-red-100",
+const SEVERITY_STYLE: Record<Severity, string> = {
+  unknown: "bg-neutral-100 text-neutral-500 ring-neutral-200",
+  low: "bg-sky-50 text-sky-600 ring-sky-100",
+  medium: "bg-amber-50 text-amber-600 ring-amber-100",
+  high: "bg-orange-50 text-orange-600 ring-orange-100",
+  critical: "bg-red-50 text-red-600 ring-red-100",
 };
 
 function timeAgo(iso: string) {
@@ -24,9 +25,9 @@ function timeAgo(iso: string) {
 }
 
 export function EventStream() {
-  const incidents = useCommandCenterStore((s) => s.incidents);
-  const selectedId = useCommandCenterStore((s) => s.selectedIncidentId);
-  const selectIncident = useCommandCenterStore((s) => s.selectIncident);
+  const disruptions = useDashboardStore((s) => s.disruptions);
+  const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
+  const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
   return (
     <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
@@ -34,20 +35,20 @@ export function EventStream() {
         <h2 className="text-[13px] font-semibold text-neutral-900">Live event stream</h2>
         <span className="flex items-center gap-1.5 text-[11px] font-medium text-teal-600">
           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-teal-500" />
-          {incidents.length} incidents
+          {disruptions.length} active
         </span>
       </div>
       <div className="scrollbar-thin flex-1 overflow-y-auto px-2.5 py-2.5">
         <ul className="flex flex-col gap-1.5">
-          {incidents.length === 0 && (
-            <li className="px-3 py-6 text-center text-[12px] text-neutral-400">No active incidents.</li>
+          {disruptions.length === 0 && (
+            <li className="px-3 py-6 text-center text-[12px] text-neutral-400">No active disruptions.</li>
           )}
-          {incidents.map((inc) => {
-            const isSelected = inc.incident_id === selectedId;
+          {disruptions.map((d) => {
+            const isSelected = d.disruption_id === selectedId;
             return (
-              <li key={inc.incident_id}>
+              <li key={d.disruption_id}>
                 <button
-                  onClick={() => selectIncident(isSelected ? null : inc.incident_id)}
+                  onClick={() => selectDisruption(isSelected ? null : d.disruption_id)}
                   className={`w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
                     isSelected ? "border-teal-200 bg-teal-50/70" : "border-neutral-100 bg-white hover:border-neutral-200 hover:bg-neutral-50"
                   }`}
@@ -55,19 +56,19 @@ export function EventStream() {
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2 text-neutral-800">
                       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-500">
-                        {KIND_ICON[inc.primary_incident_type] ?? <IconRoute className="h-3.5 w-3.5" />}
+                        {KIND_ICON[d.type] ?? <IconRoute className="h-3.5 w-3.5" />}
                       </span>
-                      <span className="text-[13px] font-medium leading-tight">
-                        {inc.road_name ?? inc.primary_incident_type.replace(/_/g, " ")}
+                      <span className="text-[13px] font-medium capitalize leading-tight">
+                        {d.type.replace(/_/g, " ")}
                       </span>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${SEVERITY_STYLE[inc.severity]}`}>
-                      {inc.severity}
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${SEVERITY_STYLE[d.severity]}`}>
+                      {d.severity}
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between pl-8 text-[11px] text-neutral-400">
-                    <span>{inc.district ?? "Unknown district"} · {inc.verification_status}</span>
-                    <span>{timeAgo(inc.first_reported_at)}</span>
+                    <span>{d.zone_id != null ? `Zone ${d.zone_id}` : "Unzoned"} · {d.status}</span>
+                    <span>{timeAgo(d.started_at)}</span>
                   </div>
                 </button>
               </li>

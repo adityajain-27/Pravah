@@ -7,6 +7,7 @@ import { initWebsocket } from "./integrations/websocket/ws.server.js";
 import { connectRedis, disconnectRedis } from "./integrations/redis/redis.client.js";
 import { startDispatchLoop, stopDispatchLoop } from "./modules/notifications/dispatch.worker.js";
 import { startGovernmentAlertPoller, stopGovernmentAlertPoller } from "./modules/alerts/government-alert.poller.js";
+import { startImdPoller, stopImdPoller } from "./data_ingestion/poller.js";
 
 const server = http.createServer(app);
 
@@ -16,6 +17,7 @@ async function start() {
   initWebsocket(server);
   startDispatchLoop();
   startGovernmentAlertPoller();
+  startImdPoller();
   server.listen(env.PORT, () => logger.info(`API listening on :${env.PORT} [${env.NODE_ENV}]`));
 }
 
@@ -26,6 +28,7 @@ async function shutdown(signal) {
   logger.info(`${signal} received — draining`);
   stopDispatchLoop();
   stopGovernmentAlertPoller();
+  stopImdPoller();
   server.close(async () => {
     await disconnectDatabase();
     await disconnectRedis();
