@@ -6,10 +6,14 @@ import { requireAuth, requireRole, districtScope } from "../../middleware/auth.m
 
 const r = Router();
 
-// Create/assign a trip is a dispatch decision — logistician only, per
-// module spec (mirrors the narrow write-role split in
-// shipment.routes.js#SHIPMENT_MANAGERS).
-const TRIP_CREATORS = ["logistician"];
+// Create/assign a trip is a dispatch decision. logistician is the role the
+// module spec names, but the assign flow lives in the web Command Center,
+// which middleware.ts admits only admin/state_officer/district_officer —
+// so logistician-only meant literally nobody could create a trip through
+// the UI. district_officer matches shipment.routes.js#SHIPMENT_MANAGERS
+// (whoever can create the shipment can dispatch it), and admin is the
+// blanket override it is everywhere else in this codebase.
+const TRIP_CREATORS = ["logistician", "district_officer", "admin"];
 
 // Read is the wider set of staff roles who need visibility into fleet
 // movement, scoped to their district via districtScope below (admin /

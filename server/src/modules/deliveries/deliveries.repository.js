@@ -84,14 +84,32 @@ export function findDriverUser(user_id) {
   });
 }
 
+// fcm_token for the assignment push. Kept out of DRIVER_SELECT above on
+// purpose — that shape is what gets returned to API callers, and a device
+// token has no business leaving the server in a trip payload.
+export async function findDriverFcmToken(user_id) {
+  if (!user_id) return null;
+  const row = await prisma.user.findUnique({
+    where: { user_id },
+    select: { fcm_token: true },
+  });
+  return row?.fcm_token ?? null;
+}
+
 // Create + the two status cascades (shipment -> assigned, vehicle ->
 // on_trip) as one transaction so a crash mid-way never leaves the fleet
 // in an inconsistent state (e.g. a trip with no vehicle actually marked
 // on_trip).
-export async function create({ shipment_id, vehicle_id, driver_id }) {
+export async function create({ shipment_id, vehicle_id, driver_id, scheduled_departure_at }) {
   return prisma.$transaction(async (tx) => {
     const trip = await tx.trip.create({
-      data: { shipment_id, vehicle_id, driver_id, status: "assigned" },
+      data: {
+        shipment_id,
+        vehicle_id,
+        driver_id,
+        status: "assigned",
+        scheduled_departure_at: scheduled_departure_at ?? null,
+      },
       include: TRIP_INCLUDE,
     });
     await tx.shipment.update({ where: { shipment_id }, data: { status: "assigned" } });
@@ -311,10 +329,15 @@ async function findNearestNode(lon, lat) {
 // routing.service.js#findRoute), in which case only segment_ids/eta are
 // updated and planned_route_geom is left as it was (null, on a freshly
 // created trip).
-export async function setPlannedRoute(trip_id, { geometry, segmentIds, duration_s }) {
+// departAt is the trip's scheduled_departure_at when the dispatcher set
+// one, otherwise now — an ETA for a trip leaving tomorrow morning has to
+// count forward from that departure, not from the moment it was created,
+// or the driver sees an arrival time already in the past.
+export async function setPlannedRoute(trip_id, { geometry, segmentIds, duration_s, departAt }) {
   const segmentIdArray = (segmentIds ?? []).map((id) => id.toString());
-  const eta = duration_s != null ? new Date(Date.now() + duration_s * 1000 * ETA_MULTIPLIER) : null;
-  const eta_p90 = duration_s != null ? new Date(Date.now() + duration_s * 1000 * ETA_P90_MULTIPLIER) : null;
+  const base = departAt ? new Date(departAt).getTime() : Date.now();
+  const eta = duration_s != null ? new Date(base + duration_s * 1000 * ETA_MULTIPLIER) : null;
+  const eta_p90 = duration_s != null ? new Date(base + duration_s * 1000 * ETA_P90_MULTIPLIER) : null;
 
   if (geometry) {
     await prisma.$executeRaw`
@@ -347,9 +370,38 @@ export async function findPlannedRoutes(tripIds) {
   const rows = await prisma.$queryRaw`
     SELECT trip_id,
            ST_AsGeoJSON(planned_route_geom) AS planned_route_geom,
-           ST_AsGeoJSON(current_route_geom) AS current_route_geom
+           ST_AsGeoJSON(current_route_geom) AS current_route_geom,
+           ST_Length(planned_route_geom::geography) / 1000 AS distance_km
       FROM trips
      WHERE trip_id = ANY(${tripIds}::int[])
+  `;
+  return new Map(rows.map((r) => [r.trip_id, r]));
+}
+
+// Origin/destination as the driver app needs them: coordinates to draw,
+// plus a human place name to print on the trip card ("Guwahati → Silchar"
+// rather than two lat/lon pairs). The name is the nearest settlement to
+// each endpoint — shipments store bare Points with no name column, and
+// the <-> KNN operator against settlements.geom is the same nearest-
+// neighbour lookup findNearestNode() already uses for road_nodes.
+//
+// Bulk (one query for every trip in the list) so listTrips doesn't become
+// an N+1 the way a per-trip lookup would.
+export async function findTripEndpoints(tripIds) {
+  if (!tripIds.length) return new Map();
+  const rows = await prisma.$queryRaw`
+    SELECT t.trip_id,
+           ST_X(s.origin_geom) AS origin_lng, ST_Y(s.origin_geom) AS origin_lat,
+           ST_X(s.dest_geom)   AS dest_lng,   ST_Y(s.dest_geom)   AS dest_lat,
+           (SELECT name FROM settlements
+             WHERE geom IS NOT NULL
+             ORDER BY geom <-> s.origin_geom LIMIT 1) AS origin_name,
+           (SELECT name FROM settlements
+             WHERE geom IS NOT NULL
+             ORDER BY geom <-> s.dest_geom LIMIT 1) AS dest_name
+      FROM trips t
+      JOIN shipments s ON s.shipment_id = t.shipment_id
+     WHERE t.trip_id = ANY(${tripIds}::int[])
   `;
   return new Map(rows.map((r) => [r.trip_id, r]));
 }

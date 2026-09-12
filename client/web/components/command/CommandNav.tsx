@@ -9,6 +9,7 @@ import { ROLE_LABEL } from "@/lib/roles";
 const SECTIONS = [
   { href: "/command-center", label: "Command Center" },
   { href: "/reports", label: "Verification queue" },
+  { href: "/dispatch", label: "Dispatch" },
   { href: "/routes", label: "Route planner" },
 ];
 

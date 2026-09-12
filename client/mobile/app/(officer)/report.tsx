@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { submitFieldReport } from '../../src/services/fieldReportService';
+import { submitFieldReport, uploadReportPhoto } from '../../src/services/fieldReportService';
 
 const DISRUPTION_TYPES = [
   { id: 'landslide', label: 'Landslide', icon: '⛰️' },
@@ -25,6 +25,7 @@ export default function OfficerReportScreen() {
   const insets = useSafeAreaInsets();
   
   const [photo, setPhoto] = useState<string | null>(null);
+  const [photoMime, setPhotoMime] = useState<string | undefined>(undefined);
   const [location, setLocation] = useState<Location.LocationObject | null>(null);
   const [type, setType] = useState<any>('landslide');
   const [severity, setSeverity] = useState<any>('medium');
@@ -32,6 +33,9 @@ export default function OfficerReportScreen() {
   
   const [isGettingLocation, setIsGettingLocation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Submit is now two network calls (photo PUT, then the report), so the
+  // button says which one is in flight instead of spinning silently.
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
 
   React.useEffect(() => {
     getLocation();
@@ -44,12 +48,15 @@ export default function OfficerReportScreen() {
       return;
     }
     const result = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      // MediaTypeOptions.Images is deprecated in expo-image-picker on
+      // SDK 57 — the replacement is an array of MediaType strings.
+      mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.5,
     });
     if (!result.canceled) {
       setPhoto(result.assets[0].uri);
+      setPhotoMime(result.assets[0].mimeType);
     }
   };
 
@@ -83,6 +90,13 @@ export default function OfficerReportScreen() {
 
     setIsSubmitting(true);
     try {
+      // Upload the photo to R2 first and submit the storage key it returns.
+      // Sending the local file:// URI (what this did before) stored a path
+      // that only resolved on this phone, so the dashboard had no image.
+      setUploadStage('Uploading photo…');
+      const photoKey = await uploadReportPhoto(photo, photoMime);
+
+      setUploadStage('Submitting report…');
       const result = await submitFieldReport({
         lat: location.coords.latitude,
         lon: location.coords.longitude,
@@ -90,7 +104,7 @@ export default function OfficerReportScreen() {
         type,
         severity,
         note: note.trim(),
-        photo_keys: [photo], // Mocking photo upload for now
+        photo_keys: [photoKey],
       });
 
       if (result.status === 'confirmed') {
@@ -101,14 +115,19 @@ export default function OfficerReportScreen() {
 
       // Reset form
       setPhoto(null);
+      setPhotoMime(undefined);
       setLocation(null);
       setNote('');
       setType('landslide');
       setSeverity('medium');
     } catch (e: any) {
-      Alert.alert('Error', e.message || 'Failed to submit report');
+      Alert.alert(
+        'Error',
+        e?.response?.data?.error?.message || e?.message || 'Failed to submit report',
+      );
     } finally {
       setIsSubmitting(false);
+      setUploadStage(null);
     }
   };
 
@@ -205,7 +224,14 @@ export default function OfficerReportScreen() {
           onPress={handleSubmit}
           disabled={isSubmitting}
         >
-          {isSubmitting ? <ActivityIndicator color="#FFF" /> : <Text style={styles.submitText}>Validate & Submit →</Text>}
+          {isSubmitting ? (
+            <View style={styles.submitBusy}>
+              <ActivityIndicator color="#FFF" />
+              {uploadStage && <Text style={styles.submitText}>{uploadStage}</Text>}
+            </View>
+          ) : (
+            <Text style={styles.submitText}>Validate & Submit →</Text>
+          )}
         </TouchableOpacity>
       </ScrollView>
     </View>
@@ -250,5 +276,6 @@ const styles = StyleSheet.create({
   sevLabel: { ...typography.caption, color: colors.textSecondary },
   input: { backgroundColor: colors.bg, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, padding: 12, minHeight: 80, textAlignVertical: 'top', color: colors.textPrimary },
   submitBtn: { backgroundColor: colors.charcoal, paddingVertical: 18, borderRadius: radius.lg, alignItems: 'center', marginTop: 8, ...shadows.button },
+  submitBusy: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   submitText: { ...typography.pill, color: colors.textOnDark, fontSize: 16 },
 });

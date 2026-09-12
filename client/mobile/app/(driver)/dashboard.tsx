@@ -1,31 +1,64 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator, Platform } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography, spacing } from '../../src/theme';
-import { getMyTrips, Trip } from '../../src/services/tripService';
+import {
+  getMyTrips,
+  updateTripStatus,
+  formatDeparture,
+  formatEta,
+  Trip,
+} from '../../src/services/tripService';
+import { onTripAssigned } from '../../src/services/socket';
 
 export default function DriverDashboard() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyTripId, setBusyTripId] = useState<number | null>(null);
 
-  useEffect(() => { loadTrips(); }, []);
-
-  async function loadTrips() {
+  const loadTrips = useCallback(async () => {
     setLoading(true);
-    const data = await getMyTrips();
-    setTrips(data);
-    setLoading(false);
+    try {
+      setTrips(await getMyTrips());
+      setError(null);
+    } catch (e: any) {
+      // Surfaced, not swallowed — an empty list and a broken connection
+      // are different things and the driver needs to be able to tell.
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not load trips');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Refetch whenever the tab regains focus, so a trip the dispatcher just
+  // assigned shows up without a manual pull-to-refresh.
+  useFocusEffect(useCallback(() => { loadTrips(); }, [loadTrips]));
+
+  // Live path: the server emits "trip:assigned" to this driver's user room
+  // the moment dispatch creates the trip (deliveries.service.js#
+  // notifyDriverOfAssignment), so the card appears with no polling delay.
+  useEffect(() => onTripAssigned(() => loadTrips()), [loadTrips]);
+
+  async function changeStatus(trip: Trip, status: Trip['status']) {
+    setBusyTripId(trip.trip_id);
+    try {
+      await updateTripStatus(trip.trip_id, status);
+      await loadTrips();
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not update trip');
+    } finally {
+      setBusyTripId(null);
+    }
   }
 
   const activeTrip = trips.find((t) => t.status === 'in_transit' || t.status === 'delayed');
   const upcomingTrips = trips.filter((t) => t.status === 'assigned');
 
-  const etaString = activeTrip?.eta_p90
-    ? new Date(activeTrip.eta_p90).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : '--:--';
+  const etaString = activeTrip ? formatEta(activeTrip) : '--:--';
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -34,6 +67,8 @@ export default function DriverDashboard() {
         keyExtractor={(item) => String(item.trip_id)}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scroll}
+        refreshing={loading}
+        onRefresh={loadTrips}
         ListHeaderComponent={
           <>
             {/* Header */}
@@ -49,6 +84,15 @@ export default function DriverDashboard() {
                 <Text style={styles.logoutText}>Switch</Text>
               </TouchableOpacity>
             </View>
+
+            {error && (
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>{error}</Text>
+                <TouchableOpacity onPress={loadTrips}>
+                  <Text style={styles.errorRetry}>Retry</Text>
+                </TouchableOpacity>
+              </View>
+            )}
 
             {/* Active Trip Card */}
             {activeTrip ? (
@@ -106,6 +150,16 @@ export default function DriverDashboard() {
                 <View style={styles.mapHint}>
                   <Text style={styles.mapHintText}>Tap to open live navigation map →</Text>
                 </View>
+
+                <TouchableOpacity
+                  style={styles.deliveredBtn}
+                  disabled={busyTripId === activeTrip.trip_id}
+                  onPress={() => changeStatus(activeTrip, 'delivered')}
+                >
+                  <Text style={styles.deliveredText}>
+                    {busyTripId === activeTrip.trip_id ? 'Saving…' : '✓ Mark delivered'}
+                  </Text>
+                </TouchableOpacity>
               </TouchableOpacity>
             ) : (
               <View style={styles.noActiveCard}>
@@ -130,16 +184,38 @@ export default function DriverDashboard() {
               </View>
             </View>
             <Text style={styles.ucRoute}>
-              {item.origin_name} → {item.destination_name}
+              {item.origin_name ?? 'Origin'} → {item.destination_name ?? 'Destination'}
             </Text>
-            <View style={styles.ucMeta}>
-              <Text style={styles.ucMetaText}>📦 {item.shipment?.commodity_type || 'cargo'}</Text>
-              <Text style={styles.ucMetaText}>📏 {item.distance_km || '--'} km</Text>
+
+            {/* The dispatcher's schedule — the whole point of the assign
+                flow. "Depart now" when they didn't set a time. */}
+            <View style={styles.departRow}>
+              <Text style={styles.departText}>🕑 {formatDeparture(item)}</Text>
             </View>
+
+            <View style={styles.ucMeta}>
+              <Text style={styles.ucMetaText}>📦 {item.shipment?.commodity_type ?? 'cargo'}</Text>
+              <Text style={styles.ucMetaText}>📏 {item.distance_km ?? '--'} km</Text>
+              <Text style={styles.ucMetaText}>🏁 ETA {formatEta(item)}</Text>
+            </View>
+
+            <TouchableOpacity
+              style={styles.startBtn}
+              disabled={busyTripId === item.trip_id}
+              onPress={() => changeStatus(item, 'in_transit')}
+            >
+              <Text style={styles.startText}>
+                {busyTripId === item.trip_id ? 'Starting…' : 'Start trip →'}
+              </Text>
+            </TouchableOpacity>
           </View>
         )}
         ListEmptyComponent={
-          loading ? <ActivityIndicator color={colors.charcoal} style={{ marginTop: 20 }} /> : null
+          loading ? (
+            <ActivityIndicator color={colors.charcoal} style={{ marginTop: 20 }} />
+          ) : !error && !activeTrip ? (
+            <Text style={styles.emptyText}>No trips assigned to you yet.</Text>
+          ) : null
         }
       />
     </View>
@@ -204,6 +280,39 @@ const styles = StyleSheet.create({
   assignedPill: { backgroundColor: colors.skyMuted, paddingHorizontal: 10, paddingVertical: 3, borderRadius: radius.pill },
   assignedText: { fontSize: 10, fontWeight: '700', color: '#2A6B8A', letterSpacing: 0.5 },
   ucRoute: { ...typography.h3, color: colors.textPrimary, fontSize: 15, marginBottom: 8 },
-  ucMeta: { flexDirection: 'row', gap: 14 },
+  ucMeta: { flexDirection: 'row', gap: 14, flexWrap: 'wrap' },
   ucMetaText: { ...typography.caption, color: colors.textSecondary },
+  // Scheduled departure — the dispatcher's instruction, so it reads
+  // stronger than the metadata row below it.
+  departRow: { marginBottom: 8 },
+  departText: { fontSize: 12.5, fontWeight: '700', color: colors.textPrimary },
+  startBtn: {
+    marginTop: 12,
+    backgroundColor: colors.charcoal,
+    borderRadius: radius.sm,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  startText: { fontSize: 12.5, fontWeight: '700', color: '#FFF', letterSpacing: 0.3 },
+  deliveredBtn: {
+    marginTop: 12,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderRadius: radius.sm,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  deliveredText: { fontSize: 12.5, fontWeight: '700', color: '#FFF', letterSpacing: 0.3 },
+  errorCard: {
+    backgroundColor: colors.redMuted,
+    borderRadius: radius.md,
+    padding: 14,
+    marginBottom: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  errorText: { ...typography.caption, color: colors.red, flex: 1 },
+  errorRetry: { ...typography.caption, color: colors.red, fontWeight: '800' },
+  emptyText: { ...typography.body, color: colors.textSecondary, textAlign: 'center', marginTop: 8 },
 });

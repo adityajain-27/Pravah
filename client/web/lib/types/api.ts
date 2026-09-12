@@ -94,14 +94,89 @@ export type FieldReport = {
 };
 
 // GET /vehicles — server/src/modules/vehicles
-export type Driver = { user_id: string; name: string; phone: string; role: Role };
+// Column names are the schema's own (reg_no / type), not license_plate /
+// vehicle_type: those were invented for the old FastAPI mock, so every
+// consumer was silently falling back to the raw vehicle_id.
+export type Driver = { user_id: string; name: string; phone: string | null; role: Role };
+export type VehicleType = "truck" | "mini_truck" | "pickup" | "motorcycle" | "boat" | "other";
+export type VehicleStatus = "available" | "on_trip" | "maintenance" | "offline";
+
 export type Vehicle = {
-  vehicle_id: string;
-  license_plate?: string;
-  vehicle_type?: string;
-  status?: string;
+  vehicle_id: number;
+  reg_no: string;
+  type: VehicleType;
+  gvw_tonnes?: string | number | null;
+  height_m?: string | number | null;
+  width_m?: string | number | null;
+  device_id?: string | null;
+  status: VehicleStatus;
+  current_driver_id?: string | null;
   current_driver?: Driver | null;
-  [key: string]: unknown;
+};
+
+// GET /users — server/src/modules/users (user.repository.js#PUBLIC_SELECT).
+// admin/state_officer/district_officer only; district-scoped.
+export type UserSummary = {
+  user_id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  role: Role;
+  district_id: number | null;
+  is_verified: boolean;
+};
+
+// GET /shipments — server/src/modules/shipments
+// shipment.service.js#present turns the PostGIS Points into { lat, lng }.
+export type CommodityType =
+  | "medicine" | "essential_food" | "fuel" | "agri_perishable" | "construction" | "general";
+export type RoutePriority = "emergency" | "essential" | "general";
+export type ShipmentStatus = "pending" | "assigned" | "in_transit" | "delivered" | "cancelled";
+
+export type LatLng = { lat: number; lng: number };
+
+export type Shipment = {
+  shipment_id: number;
+  commodity_type: CommodityType;
+  priority: RoutePriority | null;
+  quantity: number | null;
+  status: ShipmentStatus;
+  origin: LatLng | null;
+  dest: LatLng | null;
+};
+
+// GET/POST /deliveries (also mounted at /trips) — server/src/modules/deliveries
+// Field-for-field what deliveries.service.js#present returns.
+export type TripStatus = "assigned" | "in_transit" | "delayed" | "delivered";
+
+export type Trip = {
+  trip_id: number;
+  shipment_id: number | null;
+  vehicle_id: number;
+  driver_id: string;
+  status: TripStatus;
+  scheduled_departure_at: string | null;
+  eta: string | null;
+  eta_p90: string | null;
+  actual_arrived_at?: string | null;
+  planned_segment_ids: string[] | null;
+  planned_route_geom: GeoJsonGeometry | null;
+  current_route_geom: GeoJsonGeometry | null;
+  origin_name: string | null;
+  destination_name: string | null;
+  origin: LatLng | null;
+  destination: LatLng | null;
+  distance_km: number | null;
+  // deliveries.repository.js#TRIP_INCLUDE — `shipment: true` plus vehicle
+  // (with its current_driver) and the assigned driver.
+  vehicle?: { vehicle_id: number; reg_no: string; type: string; status?: string } | null;
+  shipment?: {
+    shipment_id: number;
+    commodity_type: CommodityType;
+    priority: RoutePriority | null;
+    status: ShipmentStatus;
+  } | null;
+  driver?: Driver | null;
 };
 
 // Socket.IO "gps:update" payload — server/src/modules/gps

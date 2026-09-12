@@ -26,6 +26,14 @@ router.use("/users", userRoutes);
 router.use("/vehicles", vehicleRoutes);
 router.use("/shipments", shipmentRoutes);
 router.use("/deliveries", deliveryRoutes);
+// Same router, second mount point. The mobile driver app calls GET /trips
+// (client/mobile/src/services/tripService.ts) — which 404'd silently,
+// because tripService catches the error and falls back to hardcoded demo
+// trips, so the app looked connected while showing fake data. "trips" is
+// also the honest name for the resource (the table and the Prisma model
+// are both `trips`); /deliveries stays mounted so nothing already pointed
+// at it breaks.
+router.use("/trips", deliveryRoutes);
 router.use("/field-reports", fieldReportRoutes);
 router.use("/alerts", alertRoutes);
 router.use("/notifications", notificationRoutes);

@@ -34,12 +34,37 @@ export function markRead(notification_id) {
   return prisma.notification.update({ where: { notification_id }, data: { read_at: new Date() } });
 }
 
+// The nested alert is what makes this feed readable: Notification itself
+// has no type/severity, so without it the driver app can only render
+// "notification #12, queued". Explicit select rather than `include: {alert:
+// true}` because Alert.geom is Unsupported("geometry") — listing the
+// columns keeps the payload to what the app uses and avoids sending a
+// geometry blob to a phone that never draws it.
+const ALERT_SELECT = {
+  alert_id: true,
+  type: true,
+  severity: true,
+  disruption_id: true,
+  trip_id: true,
+  zone_id: true,
+  created_at: true,
+};
+
 export function listForUser(user_id, { skip, take }) {
   return prisma.notification.findMany({
     where: { user_id },
     orderBy: { created_at: "desc" },
     skip,
     take,
+    select: {
+      notification_id: true,
+      alert_id: true,
+      channel: true,
+      status: true,
+      read_at: true,
+      created_at: true,
+      alert: { select: ALERT_SELECT },
+    },
   });
 }
 

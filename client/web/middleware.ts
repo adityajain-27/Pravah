@@ -11,7 +11,7 @@ import { isCentralAuthority } from "@/lib/roles";
 // read here — this is a fast, coarse gate; every real write still goes
 // through requireAuth/requireRole on the actual API.
 
-const PROTECTED_PREFIXES = ["/command-center", "/reports", "/routes"];
+const PROTECTED_PREFIXES = ["/command-center", "/reports", "/dispatch", "/routes"];
 
 export function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
@@ -41,5 +41,5 @@ export function middleware(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/command-center/:path*", "/reports/:path*", "/routes/:path*"],
+  matcher: ["/command-center/:path*", "/reports/:path*", "/dispatch/:path*", "/routes/:path*"],
 };

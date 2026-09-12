@@ -37,8 +37,23 @@ export function IntelligenceDrawer() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-40 flex justify-end">
-      <div className="pointer-events-auto glass-panel-light m-4 flex w-[360px] flex-col overflow-hidden rounded-2xl" role="dialog" aria-label="Disruption detail">
+    // absolute, not fixed: the parent in command-center/page.tsx is the
+    // content area below CommandNav, so the drawer can't ride up over the
+    // nav without hardcoding its height. z-[1100] clears the Leaflet
+    // controls (CommandMapView.tsx uses z-[1000]), which would otherwise
+    // paint on top of this — the map's grid cell makes no stacking context.
+    <div className="absolute inset-0 z-[1100] flex justify-end">
+      {/* Scrim: dims the page so panel text can't be read through, and
+          gives click-outside-to-close. */}
+      <div
+        className="absolute inset-0 bg-neutral-900/15"
+        onClick={() => selectDisruption(null)}
+        aria-hidden
+      />
+      {/* Solid white, not glass-panel-light — at 0.86 alpha the
+          IntelligencePanel rows behind bled through and made the stat
+          values unreadable. */}
+      <div className="relative m-4 flex w-[360px] flex-col overflow-hidden rounded-2xl bg-white shadow-[0_16px_48px_-20px_rgba(15,35,30,0.35)] ring-1 ring-neutral-200" role="dialog" aria-label="Disruption detail">
         <div className="flex items-start justify-between border-b border-neutral-100 px-4 py-3.5">
           <div>
             <div className="text-[11px] font-medium uppercase tracking-wide text-neutral-400">

@@ -25,7 +25,9 @@ export default function CommandCenterPage() {
     <div className="bg-command flex h-dvh flex-col overflow-hidden">
       <CommandNav />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 lg:px-6 lg:pb-6">
+      {/* relative: the containing block for IntelligenceDrawer's absolute
+          overlay, so the drawer covers the dashboard but never the nav. */}
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 px-4 pb-4 lg:px-6 lg:pb-6">
         <TopMetrics />
 
         <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[280px_1fr_300px]">
@@ -41,9 +43,9 @@ export default function CommandCenterPage() {
         </div>
 
         <ConvoyStrip />
-      </div>
 
-      <IntelligenceDrawer />
+        <IntelligenceDrawer />
+      </div>
     </div>
   );
 }

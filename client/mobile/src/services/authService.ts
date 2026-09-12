@@ -59,7 +59,16 @@ export async function getMe(): Promise<User | null> {
 }
 
 // ── Get reliability: GET /users/:id/reliability ────────────────
-export async function getReliability(userId: string) {
+// Shape is user.service.js#getReliability: `reliability` is the Beta-mean
+// alpha/(alpha+beta) already computed server-side, 0..1 — not a percentage.
+export interface Reliability {
+  user_id: string;
+  reliability: number;
+  reports_confirmed: number;
+  reports_rejected: number;
+}
+
+export async function getReliability(userId: string): Promise<Reliability | null> {
   try {
     const { data } = await apiClient.get(`/users/${userId}/reliability`);
     return data?.data ?? null;

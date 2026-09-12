@@ -11,6 +11,10 @@ export const createTripSchema = z.object({
   shipment_id: z.coerce.number().int().positive(),
   vehicle_id: z.coerce.number().int().positive(),
   driver_id: z.uuid(),
+  // Dispatcher-set departure time. Omitted means "depart now" — the trip
+  // is assigned and the driver is expected to roll immediately, which is
+  // how every trip behaved before this column existed.
+  scheduled_departure_at: z.coerce.date().optional(),
 });
 
 export const updateStatusSchema = z.object({

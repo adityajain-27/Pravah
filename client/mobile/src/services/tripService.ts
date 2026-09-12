@@ -1,77 +1,82 @@
 import { apiClient } from './api';
 
-// ── Types matching schema: trips, vehicles ─────────────────────
+// ── Types matching the real GET /trips response ─────────────────
+// (server/src/modules/deliveries/deliveries.service.js#present — every
+// field below is one that endpoint actually returns.)
 export interface Trip {
   trip_id: number;
   vehicle_id: number;
   driver_id: string;
   shipment_id?: number;
   status: 'assigned' | 'in_transit' | 'delayed' | 'delivered';
-  eta?: string;
-  eta_p90?: string;
-  planned_segment_ids?: number[];
-  origin_name?: string;
-  destination_name?: string;
-  origin_geom?: { coordinates: [number, number] };
-  dest_geom?: { coordinates: [number, number] };
-  vehicle?: { reg_no: string; type: string; gvw_tonnes?: number };
-  shipment?: { commodity_type: string };
-  distance_km?: number;
-  created_at?: string;
+  scheduled_departure_at?: string | null;
+  eta?: string | null;
+  eta_p90?: string | null;
+  planned_segment_ids?: string[] | null;
+  planned_route_geom?: { type: 'LineString'; coordinates: [number, number][] } | null;
+  origin_name?: string | null;
+  destination_name?: string | null;
+  origin?: { lat: number; lng: number } | null;
+  destination?: { lat: number; lng: number } | null;
+  distance_km?: number | null;
+  vehicle?: { reg_no: string; type: string; gvw_tonnes?: number } | null;
+  shipment?: { commodity_type: string; priority?: string; quantity?: number } | null;
 }
 
-// ── GET trips for current driver ───────────────────────────────
+// ── GET trips for the current driver ───────────────────────────
+// The server already scopes this to the caller: a driver only ever gets
+// their own trips regardless of what's passed (deliveries.service.js#
+// listTrips), so no driver_id filter is needed here.
+//
+// `status` is a single enum value server-side (deliveries.validation.js),
+// not a comma list — passing "assigned,in_transit" 400s. So this fetches
+// unfiltered and the screen splits active vs upcoming itself.
+//
+// Errors deliberately propagate. This used to catch everything and return
+// hardcoded demo trips, which meant a 404/401/500 looked identical to a
+// real empty fleet — the screen showed convincing fake data while nothing
+// was actually connected to the database.
 export async function getMyTrips(): Promise<Trip[]> {
-  try {
-    const { data } = await apiClient.get('/trips', { params: { status: 'in_transit,assigned,delayed' } });
-    const items = data?.data?.rows || data?.data || [];
-    return Array.isArray(items) ? items : [];
-  } catch {
-    // Fallback demo data when endpoint is not built yet
-    return [
-      {
-        trip_id: 8812,
-        vehicle_id: 1,
-        driver_id: '',
-        status: 'in_transit',
-        origin_name: 'Guwahati Depot',
-        destination_name: 'Silchar Hub',
-        distance_km: 342,
-        eta_p90: new Date(Date.now() + 6 * 3600000).toISOString(),
-        vehicle: { reg_no: 'AS-01-TC-4492', type: 'truck', gvw_tonnes: 16.2 },
-        shipment: { commodity_type: 'medicine' },
-      },
-      {
-        trip_id: 8813,
-        vehicle_id: 1,
-        driver_id: '',
-        status: 'assigned',
-        origin_name: 'Silchar Hub',
-        destination_name: 'Imphal Depot',
-        distance_km: 215,
-        eta_p90: new Date(Date.now() + 18 * 3600000).toISOString(),
-        vehicle: { reg_no: 'AS-01-TC-4492', type: 'truck' },
-        shipment: { commodity_type: 'food' },
-      },
-      {
-        trip_id: 8814,
-        vehicle_id: 1,
-        driver_id: '',
-        status: 'assigned',
-        origin_name: 'Imphal Depot',
-        destination_name: 'Kohima Warehouse',
-        distance_km: 135,
-        vehicle: { reg_no: 'AS-01-TC-4492', type: 'truck' },
-        shipment: { commodity_type: 'fuel' },
-      },
-    ];
-  }
+  const { data } = await apiClient.get('/trips', { params: { limit: 50 } });
+  const items = data?.data ?? [];
+  return Array.isArray(items) ? items : [];
 }
 
-// ── GET single trip ────────────────────────────────────────────
+// ── GET a single trip (also includes latest_gps_ping) ───────────
 export async function getTripById(id: number): Promise<Trip | null> {
-  try {
-    const { data } = await apiClient.get(`/trips/${id}`);
-    return data?.data ?? null;
-  } catch { return null; }
+  const { data } = await apiClient.get(`/trips/${id}`);
+  return data?.data ?? null;
+}
+
+// ── PATCH /trips/:id/status ─────────────────────────────────────
+// Driver-facing: "I'm rolling" / "I've arrived". Marking delivered
+// cascades server-side (shipment -> delivered, vehicle -> available).
+export async function updateTripStatus(
+  id: number,
+  status: Trip['status'],
+): Promise<Trip> {
+  const { data } = await apiClient.patch(`/trips/${id}/status`, { status });
+  return data?.data;
+}
+
+// ── Display helpers ────────────────────────────────────────────
+
+/** "Depart 06:00 today" / "Depart 06:00, 14 Sep" / "Depart now" if unscheduled. */
+export function formatDeparture(trip: Trip): string {
+  if (!trip.scheduled_departure_at) return 'Depart now';
+  const d = new Date(trip.scheduled_departure_at);
+  const time = d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  if (d.toDateString() === new Date().toDateString()) return `Depart ${time} today`;
+  const date = d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return `Depart ${time}, ${date}`;
+}
+
+export function formatEta(trip: Trip): string {
+  const raw = trip.eta_p90 ?? trip.eta;
+  if (!raw) return '--:--';
+  return new Date(raw).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+}
+
+export function routeLabel(trip: Trip): string {
+  return `${trip.origin_name ?? 'Origin'} → ${trip.destination_name ?? 'Destination'}`;
 }
