@@ -10,6 +10,8 @@ import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
 import { IconLayers, IconMinus, IconPlus, IconLocate, IconMaximize, IconMinimize } from "@/components/marketing/icons";
+import { useActiveTrips } from "@/components/command/useActiveTrips";
+import type { Trip } from "@/lib/types/api";
 
 // NER_CENTER replaces the old lib/network-nodes.ts hardcoded node list —
 // that file plotted 14 hand-coded coordinates as if they were real network
@@ -24,12 +26,118 @@ const NER_CENTER: [number, number] = [26.1445, 91.7362];
 // limit, so the toggles stay on and just report "zoom in".
 const NETWORK_MIN_ZOOM = 9;
 
-type Layer = "hazards" | "roads" | "risk";
+type Layer = "hazards" | "roads" | "risk" | "dispatch";
 const LAYERS: { id: Layer; label: string }[] = [
   { id: "hazards", label: "Disruptions" },
   { id: "roads", label: "Road status" },
   { id: "risk", label: "Risk 24h" },
+  { id: "dispatch", label: "Dispatch" },
 ];
+
+import { fetchRoute } from "@/lib/api/router";
+
+// One distinct colour per active trip (loops if there are more than 8).
+const DISPATCH_COLORS = [
+  "#7c3aed", // violet
+  "#db2777", // pink
+  "#f97316", // orange
+  "#0891b2", // cyan
+  "#65a30d", // lime
+  "#be185d", // rose
+  "#b45309", // amber-dark
+  "#0369a1", // sky-dark
+];
+
+function endDot(color: string, label: string) {
+  return L.divIcon({
+    html: `<div title="${label}" style="width:10px;height:10px;border-radius:999px;background:${color};box-shadow:0 0 0 2px rgba(255,255,255,0.9)"></div>`,
+    className: "",
+    iconSize: [10, 10],
+    iconAnchor: [5, 5],
+  });
+}
+
+function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
+  const [positions, setPositions] = useState<[number, number][] | null>(null);
+  const [isDashed, setIsDashed] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    async function load() {
+      const stored = lineCoords(trip.planned_route_geom);
+      if (stored && stored.length >= 25) { // MIN_STORED_PTS
+        if (alive) { setPositions(stored); setIsDashed(false); }
+        return;
+      }
+
+      if (!trip.origin || !trip.destination) return;
+
+      try {
+        const originObj = { lat: trip.origin.lat, lon: trip.origin.lng };
+        const destObj = { lat: trip.destination.lat, lon: trip.destination.lng };
+        const data = await fetchRoute(originObj, destObj, false);
+        const r = data?.routes?.[0];
+        const coords: [number, number][] | undefined = r?.geometry?.coordinates?.map(
+          ([lon, lat]: [number, number]) => [lat, lon] as [number, number]
+        );
+        if (coords && coords.length >= 2) {
+          if (alive) { setPositions(coords); setIsDashed(false); }
+          return;
+        }
+      } catch (e) {
+        // Fallback to straight line
+      }
+
+      if (alive) {
+        setPositions([[trip.origin.lat, trip.origin.lng], [trip.destination.lat, trip.destination.lng]]);
+        setIsDashed(true);
+      }
+    }
+    load();
+    return () => { alive = false; };
+  }, [trip]);
+
+  const label = `TR-${trip.trip_id}`;
+
+  return (
+    <>
+      {positions && positions.length >= 2 && (
+        <Polyline
+          positions={positions}
+          pathOptions={{
+            color,
+            weight: 3.5,
+            opacity: 0.85,
+            dashArray: isDashed ? "6 5" : undefined,
+          }}
+        />
+      )}
+      {trip.origin && (
+        <Marker
+          position={[trip.origin.lat, trip.origin.lng]}
+          icon={endDot(color, `${label} origin`)}
+        />
+      )}
+      {trip.destination && (
+        <Marker
+          position={[trip.destination.lat, trip.destination.lng]}
+          icon={endDot(color, `${label} destination`)}
+        />
+      )}
+    </>
+  );
+}
+
+/** Draws every active trip's planned route as a coloured polyline. */
+function DispatchRouteLayer({ trips }: { trips: Trip[] }) {
+  return (
+    <>
+      {trips.map((t, i) => (
+        <DispatchTripLine key={`dispatch-${t.trip_id}`} trip={t} color={DISPATCH_COLORS[i % DISPATCH_COLORS.length]} />
+      ))}
+    </>
+  );
+}
 
 const SEVERITY_COLOR: Record<Severity, string> = {
   unknown: "#9ca3af",
@@ -181,8 +289,10 @@ export function CommandMapView() {
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
+  const activeTrips = useActiveTrips();
+
   const containerRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<Set<Layer>>(new Set<Layer>(["hazards", "roads"]));
+  const [active, setActive] = useState<Set<Layer>>(new Set<Layer>(["hazards", "roads", "dispatch"]));
   const [zoom, setZoom] = useState(7.5);
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
   const [netStatus, setNetStatus] = useState({ loading: false, truncated: false, roads: 0, risk: 0 });
@@ -249,6 +359,8 @@ export function CommandMapView() {
               eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
             />
           ))}
+
+        {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} />}
       </MapContainer>
 
       <div className="pointer-events-none absolute inset-0">
@@ -299,6 +411,27 @@ export function CommandMapView() {
                   <li key={s} className="flex items-center gap-1.5 text-[10.5px] text-neutral-600">
                     <span className="h-0.5 w-4 rounded-full" style={{ background: SEGMENT_STATUS_COLOR[s] }} />
                     {SEGMENT_STATUS_LABEL[s]}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Dispatch legend — one colour chip per active trip. */}
+          {active.has("dispatch") && activeTrips.length > 0 && (
+            <div className="rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
+              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Active dispatches</p>
+              <ul className="flex flex-col gap-1">
+                {activeTrips.map((t, i) => (
+                  <li key={t.trip_id} className="flex items-center gap-1.5 text-[10.5px] text-neutral-700">
+                    <span
+                      className="h-1.5 w-4 shrink-0 rounded-full"
+                      style={{ background: DISPATCH_COLORS[i % DISPATCH_COLORS.length] }}
+                    />
+                    <span className="font-medium">TR-{t.trip_id}</span>
+                    {t.origin_name && (
+                      <span className="truncate text-neutral-400">{t.origin_name} → {t.destination_name ?? "?"}</span>
+                    )}
                   </li>
                 ))}
               </ul>
