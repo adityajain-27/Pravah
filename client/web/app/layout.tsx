@@ -27,7 +27,7 @@ export const metadata: Metadata = {
     "PRAVAH combines weather, terrain, field intelligence and AI to anticipate disruptions and reroute critical logistics across the North East.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html
       lang="en"

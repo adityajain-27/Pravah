@@ -1,9 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Polyline, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { MapContextMenu } from "@/components/command/MapContextMenu";
+import { LogDisruptionDialog } from "@/components/command/LogDisruptionDialog";
 import { useDashboardStore } from "@/store/dashboardStore";
 import { lineCoords, pointCoords, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
@@ -288,6 +290,7 @@ export function CommandMapView() {
   const disruptions = useDashboardStore((s) => s.disruptions);
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
+  const refreshDisruptions = useDashboardStore((s) => s.refreshDisruptions);
 
   const activeTrips = useActiveTrips();
 
@@ -296,6 +299,10 @@ export function CommandMapView() {
   const [zoom, setZoom] = useState(7.5);
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
   const [netStatus, setNetStatus] = useState({ loading: false, truncated: false, roads: 0, risk: 0 });
+
+  const [contextCoords, setContextCoords] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [zoomToast, setZoomToast] = useState<string | null>(null);
 
   const toggle = (l: Layer) =>
     setActive((prev) => {
@@ -341,6 +348,31 @@ export function CommandMapView() {
         />
         <ZoomControls containerRef={containerRef} />
         <ZoomWatcher onZoom={handleZoom} />
+        <MapContextMenu
+          onRightClick={(coords) => {
+            setContextCoords(coords);
+            setDialogOpen(true);
+          }}
+          onZoomToast={(msg) => {
+            setZoomToast(msg);
+            setTimeout(() => setZoomToast(null), 3500);
+          }}
+        />
+
+        {/* 1km Buffer preview circle when logging dialog is open */}
+        {dialogOpen && contextCoords && (
+          <Circle
+            center={[contextCoords.lat, contextCoords.lng]}
+            radius={1000}
+            pathOptions={{
+              color: "#dc2626",
+              fillColor: "#ef4444",
+              fillOpacity: 0.25,
+              weight: 2,
+              dashArray: "5 5",
+            }}
+          />
+        )}
 
         <NetworkLayers
           roadsEnabled={active.has("roads")}
@@ -363,6 +395,26 @@ export function CommandMapView() {
         {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} />}
       </MapContainer>
 
+      {/* Floating Zoom Guidance Toast */}
+      {zoomToast && (
+        <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 z-[1500] rounded-full bg-neutral-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xs">
+          {zoomToast}
+        </div>
+      )}
+
+      {/* Log Disruption Modal Dialog */}
+      <LogDisruptionDialog
+        isOpen={dialogOpen}
+        coords={contextCoords}
+        onClose={() => {
+          setDialogOpen(false);
+          setContextCoords(null);
+        }}
+        onDisruptionCreated={() => {
+          refreshDisruptions();
+        }}
+      />
+
       <div className="pointer-events-none absolute inset-0">
         <div className="pointer-events-auto absolute left-4 top-4 z-[1000] flex flex-col gap-1.5">
           <div className="flex items-center gap-1 rounded-full bg-white/95 p-1 shadow-md ring-1 ring-neutral-200">
@@ -378,6 +430,9 @@ export function CommandMapView() {
                 {l.label}
               </button>
             ))}
+            <span className="hidden md:inline-block ml-1 mr-2 rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] text-neutral-500 font-normal">
+              Right-click to report disruption
+            </span>
           </div>
 
           {/* Honest status line: says when the layer is off because of zoom,

@@ -35,3 +35,39 @@ export function addDisruptionEvidence(
 ): Promise<unknown> {
   return http.post(`/disruptions/${id}/evidence`, body);
 }
+
+export interface CreateDisruptionPayload {
+  coordinates?: [number, number]; // [lon, lat]
+  lat?: number;
+  lon?: number;
+  type: string;
+  severity?: string;
+  title?: string;
+  description?: string;
+  buffer_km?: number;
+  buffer_m?: number;
+  speed_factor?: number;
+}
+
+export interface CreateDisruptionResponse {
+  disruption: any;
+  snapped_road?: {
+    snapped: boolean;
+    snapped_segment_id?: string;
+    segment_name?: string;
+    snap_distance_m?: number;
+    snapped_point?: { lon: number; lat: number };
+    original_point?: { lon: number; lat: number };
+  };
+  buffer_km: number;
+  impacted_segments_count: number;
+  impacted_nodes_count: number;
+  impacted_segment_ids: string[];
+  osrm_webhook: any;
+  rerouted_trucks_count: number;
+  rerouted_trucks: any[];
+}
+
+export function createDisruption(payload: CreateDisruptionPayload): Promise<CreateDisruptionResponse> {
+  return http.post<CreateDisruptionResponse>("/disruptions", payload);
+}
