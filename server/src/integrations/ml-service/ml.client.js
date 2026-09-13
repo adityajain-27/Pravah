@@ -34,6 +34,13 @@ export function getIncident(incident_id) {
   return request(`/api/v1/incidents/${incident_id}`);
 }
 
+export function processFieldReport(payload) {
+  return request("/frp/reports", {
+    method: "POST",
+    body: payload,
+  });
+}
+
 // docs/SERVER_PLAN.md §8.9's batch scoring contract. Unlike request()
 // above, this NEVER throws into the caller's request path — predictions
 // is a batch/background job (prediction.service.js#refreshScores), and a

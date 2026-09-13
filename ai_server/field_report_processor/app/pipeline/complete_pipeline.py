@@ -64,6 +64,7 @@ async def process(db: AsyncSession, report) -> dict:
 
     # ── 7. Return full intelligence payload ──────────────────────────────────
     return {
+        "score": float(multi.get("validation", {}).get("score", 0)),
         "report_id":                    report.report_id,
         "multimodal_understanding":     multi,
         "spatial_evidence_intelligence": space,

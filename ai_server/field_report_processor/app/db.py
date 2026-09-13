@@ -303,10 +303,12 @@ async def save_field_report(
         photo_keys.append(report.image_url)
 
     geom_expr = (
-        "ST_MakePoint(:lon, :lat)"
+        "ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)"
         if report.latitude is not None
         else "NULL::geometry"
     )
+
+    client_report_id = report.metadata.get("client_report_id", report.report_id)
 
     sql = text(f"""
         INSERT INTO field_reports
@@ -329,7 +331,7 @@ async def save_field_report(
     """)
 
     params: dict = {
-        "client_report_id": report.report_id,
+        "client_report_id": client_report_id,
         "type":             db_type,
         "severity":         db_severity,
         "incident_type":    incident_label,
