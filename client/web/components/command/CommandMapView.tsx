@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
@@ -9,7 +9,7 @@ import { lineCoords, pointCoords, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
-import { IconLayers, IconMinus, IconPlus, IconLocate } from "@/components/marketing/icons";
+import { IconLayers, IconMinus, IconPlus, IconLocate, IconMaximize, IconMinimize } from "@/components/marketing/icons";
 
 // NER_CENTER replaces the old lib/network-nodes.ts hardcoded node list —
 // that file plotted 14 hand-coded coordinates as if they were real network
@@ -51,8 +51,24 @@ function incidentIcon(severity: Severity, selected: boolean) {
   );
 }
 
-function ZoomControls() {
+function ZoomControls({ containerRef }: { containerRef: React.RefObject<HTMLDivElement | null> }) {
   const map = useMap();
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handler = () => setIsFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", handler);
+    return () => document.removeEventListener("fullscreenchange", handler);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      containerRef.current?.requestFullscreen();
+    } else {
+      document.exitFullscreen();
+    }
+  };
+
   return (
     <div className="absolute right-4 top-4 z-[1000] flex flex-col gap-1 rounded-full bg-white/95 p-1 shadow-md ring-1 ring-neutral-200">
       <button onClick={() => map.zoomIn()} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900" aria-label="Zoom in">
@@ -63,6 +79,9 @@ function ZoomControls() {
       </button>
       <button onClick={() => map.flyTo(NER_CENTER, 7.5)} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900" aria-label="Reset view">
         <IconLocate className="h-3.5 w-3.5" />
+      </button>
+      <button onClick={toggleFullscreen} className="flex h-7 w-7 items-center justify-center rounded-full text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900" aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}>
+        {isFullscreen ? <IconMinimize className="h-3.5 w-3.5" /> : <IconMaximize className="h-3.5 w-3.5" />}
       </button>
     </div>
   );
@@ -162,6 +181,7 @@ export function CommandMapView() {
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState<Set<Layer>>(new Set<Layer>(["hazards", "roads"]));
   const [zoom, setZoom] = useState(7.5);
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
@@ -193,7 +213,7 @@ export function CommandMapView() {
   const tooFarOut = networkOn && zoom < NETWORK_MIN_ZOOM;
 
   return (
-    <div className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
+    <div ref={containerRef} className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
       <MapContainer
         center={NER_CENTER}
         zoom={7.5}
@@ -209,7 +229,7 @@ export function CommandMapView() {
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
           maxZoom={19}
         />
-        <ZoomControls />
+        <ZoomControls containerRef={containerRef} />
         <ZoomWatcher onZoom={handleZoom} />
 
         <NetworkLayers
