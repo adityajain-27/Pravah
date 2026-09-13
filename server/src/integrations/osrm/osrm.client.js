@@ -40,6 +40,12 @@ function recordSuccess() {
   breakerOpenUntil = 0;
 }
 
+export function getRouterBaseUrl() {
+  return (env.OSRM_URL || "http://localhost:5000")
+    .replace(/\/route\/?$/, "")
+    .replace(/\/+$/, "");
+}
+
 // GET /route on router/ (router/api/routes/route.py) — proxies OSRM
 // /route/v1/driving and returns the same shape plus a risk_summary per
 // route. `coordinates` is "lon1,lat1;lon2,lat2" — lon first, matching
@@ -51,7 +57,7 @@ export async function route({ origin, destination, alternatives = false }) {
   }
 
   const coordinates = `${origin.lng},${origin.lat};${destination.lng},${destination.lat}`;
-  const url = `${env.OSRM_URL}/route?coordinates=${encodeURIComponent(coordinates)}&overview=full&geometries=geojson&annotations=true&alternatives=${alternatives}`;
+  const url = `${getRouterBaseUrl()}/route?coordinates=${encodeURIComponent(coordinates)}&overview=full&geometries=geojson&annotations=true&alternatives=${alternatives}`;
 
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
@@ -62,5 +68,37 @@ export async function route({ origin, destination, alternatives = false }) {
   } catch (err) {
     recordFailure();
     throw err;
+  }
+}
+
+/**
+ * Send webhook to OSRM / router service containing all segments where speed coefficient != 1.
+ * OSRM receives it, writes segment_weights.csv, runs customize, and sends an OK response.
+ */
+export async function sendDisruptionWebhook({ disruption_id, segments }) {
+  const baseUrl = getRouterBaseUrl();
+  const webhookUrl = env.OSRM_WEBHOOK_URL || `${baseUrl}/webhook/segments`;
+  logger.info({ webhookUrl, disruption_id, segmentCount: segments?.length }, "Sending speed updates webhook to OSRM router");
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ disruption_id, segments }),
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 2),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      logger.warn({ status: res.status, errText }, "OSRM webhook returned non-200");
+      return { ok: false, status: res.status, error: errText || `HTTP ${res.status}` };
+    }
+
+    const data = await res.json();
+    logger.info({ data }, "OSRM webhook acknowledged successfully");
+    return { ok: true, data };
+  } catch (err) {
+    logger.warn({ err: err.message, webhookUrl }, "OSRM webhook request failed");
+    return { ok: false, error: err.message };
   }
 }

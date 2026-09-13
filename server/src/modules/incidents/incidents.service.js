@@ -1,8 +1,12 @@
 import prisma from "../../config/database.js";
+import { logger } from "../../config/logger.js";
 import { AppError } from "../../shared/errors/app.error.js";
 import { LADDER, IMPACT_BUFFER_M, DEDUPE_RADIUS_M, DEDUPE_WINDOW_HOURS } from "../../shared/constants/index.js";
 import { computeConfidence } from "./incidents.confidence.js";
 import * as repo from "./incidents.repository.js";
+import * as osrmClient from "../../integrations/osrm/osrm.client.js";
+import { getLatestLocation } from "../../integrations/redis/redis.gps.js";
+import { emitToUser } from "../../integrations/websocket/ws.emitter.js";
 
 // repo rows carry geom as a GeoJSON string and affected_segment_ids as
 // BigInt[] — reshape both for the API boundary, same convention as
@@ -236,5 +240,309 @@ export async function getImpact(disruption_id) {
     disruption_id,
     affected_segment_ids: segmentIds.map((n) => n.toString()),
     affected_trips: trips,
+  };
+}
+
+/**
+ * Handles disruption creation from frontend:
+ * 1. Takes coordinates (lon, lat)
+ * 2. Draws a 1km geodesic buffer around it and assigns as geom in table disruptions
+ * 3. Calculates which segment nodes are impacted and reduces current speed to 0.7% of base speed
+ * 4. Sends a webhook to OSRM containing all segments where speed coefficient != 1
+ * 5. Current location and destination of all trucks using those segments are sent 1 by 1 to OSRM for re-routing
+ */
+export async function createDisruptionAndRerouteTrucks(dto, requester) {
+  // 1. Resolve coordinates
+  let lon = dto.lon ?? dto.lng ?? dto.longitude;
+  let lat = dto.lat ?? dto.latitude;
+
+  if (dto.coordinates) {
+    if (Array.isArray(dto.coordinates) && dto.coordinates.length >= 2) {
+      lon = dto.coordinates[0];
+      lat = dto.coordinates[1];
+    } else if (typeof dto.coordinates === "object") {
+      lat = dto.coordinates.lat ?? lat;
+      lon = dto.coordinates.lng ?? dto.coordinates.lon ?? lon;
+    }
+  }
+
+  if (lon == null || lat == null) {
+    throw AppError.badRequest("Disruption coordinates (lon, lat) are required");
+  }
+
+  lon = Number(lon);
+  lat = Number(lat);
+
+  // Buffer: default 1km (1000m)
+  const bufferM = Number(dto.buffer_m ?? (dto.buffer_km != null ? dto.buffer_km * 1000 : 1000));
+
+  // Speed factor: 0.7% of base_speed = 0.007
+  const speedFactor = Number(
+    dto.speed_factor ?? (dto.speed_reduction_percent != null ? dto.speed_reduction_percent / 100 : 0.007)
+  );
+
+  logger.info({ lon, lat, bufferM, speedFactor }, "Processing new disruption with buffer and re-routing");
+
+  // 2 & 3. Create disruption in DB with 1km buffer geom and reduce speeds of impacted segments
+  const { disruption, impactedSegments, impactedSegmentIds, impactedNodes } = await prisma.$transaction(
+    async (tx) => {
+      // Create disruption with 1km buffer
+      const disRow = await repo.createWith1KmBuffer(tx, {
+        type: dto.type || "landslide",
+        severity: dto.severity || "critical",
+        lon,
+        lat,
+        bufferM,
+        zone_id: dto.zone_id ?? null,
+        source_ref: dto.source_ref ?? null,
+        confidence: 0.95,
+        started_at: dto.started_at ?? new Date(),
+        expected_clear_at: dto.expected_clear_at ?? null,
+        breakdown: {
+          source: "disruption_controller",
+          title: dto.title ?? null,
+          description: dto.description ?? null,
+          buffer_m: bufferM,
+          speed_factor: speedFactor,
+          reported_by: requester?.id ?? null,
+        },
+      });
+
+      // Find intersecting segments and nodes within the 1km buffer
+      const segments = await repo.findImpactedSegmentsAndNodes(tx, { lon, lat, bufferM });
+      const segmentIds = segments.map((s) => s.segment_id);
+
+      // Collect impacted node IDs
+      const nodeSet = new Set();
+      for (const s of segments) {
+        if (s.source_node) nodeSet.add(s.source_node);
+        if (s.target_node) nodeSet.add(s.target_node);
+      }
+      const nodes = Array.from(nodeSet);
+
+      // Reduce speed to 0.7% of base_speed (minimum 0.10 km/h)
+      if (segmentIds.length > 0) {
+        await repo.reduceSegmentSpeeds(tx, segmentIds, speedFactor);
+        await repo.setAffectedSegments(tx, disRow.disruption_id, segmentIds.map((id) => BigInt(id)));
+
+        // Update segment_state to impassable
+        await repo.bulkUpsertSegmentState(tx, segmentIds, { status: "impassable", confidence: 0.95 });
+      }
+
+      return {
+        disruption: disRow,
+        impactedSegments: segments,
+        impactedSegmentIds: segmentIds,
+        impactedNodes: nodes,
+      };
+    },
+    { timeout: 30000, maxWait: 10000 }
+  );
+
+  logger.info(
+    {
+      disruption_id: disruption.disruption_id,
+      impactedSegmentsCount: impactedSegmentIds.length,
+      impactedNodesCount: impactedNodes.length,
+    },
+    "Disruption saved with 1km buffer and segment speeds reduced"
+  );
+
+  // 4. Query all segments where speed coefficient is not 1 (current_speed < base_speed)
+  const nonUnitSegments = await repo.findAllNonUnitSpeedSegments(prisma);
+  logger.info({ nonUnitSegmentsCount: nonUnitSegments.length }, "Queried segments with speed coefficient != 1");
+
+  // Send webhook to OSRM / router service
+  const webhookPayload = {
+    disruption_id: disruption.disruption_id,
+    segments: nonUnitSegments.map((s) => ({
+      segment_id: s.segment_id,
+      from_node: s.from_node,
+      to_node: s.to_node,
+      base_speed: s.base_speed,
+      current_speed: s.current_speed,
+      speed_coefficient: s.speed_coefficient,
+      speed: s.speed, // clamped to >= 1.0 for OSRM graph
+    })),
+  };
+
+  const webhookRes = await osrmClient.sendDisruptionWebhook(webhookPayload);
+
+  // 5. Find all trucks which were using those segments
+  const affectedTrips = await repo.findTrucksOnSegments(prisma, impactedSegmentIds, { lon, lat, bufferM });
+  logger.info({ affectedTrucksCount: affectedTrips.length }, "Found trucks using impacted segments");
+
+  // 6. Send each truck 1 by 1 (1 truck at a time) to OSRM for re-routing
+  const reroutedTrucks = [];
+
+  for (const trip of affectedTrips) {
+    let currentLoc = null;
+
+    // A) Try Redis live GPS location
+    if (trip.vehicle_id) {
+      try {
+        const redisLoc = await getLatestLocation(trip.vehicle_id);
+        if (redisLoc?.lat != null && (redisLoc.lng != null || redisLoc.lon != null)) {
+          currentLoc = { lat: Number(redisLoc.lat), lng: Number(redisLoc.lng ?? redisLoc.lon) };
+        }
+      } catch {
+        // Fall through to DB
+      }
+    }
+
+    // B) Try latest gps_ping in DB
+    if (!currentLoc && trip.vehicle_id) {
+      try {
+        const ping = await prisma.$queryRaw`
+          SELECT ST_X(geom) AS lng, ST_Y(geom) AS lat
+            FROM gps_pings
+           WHERE vehicle_id = ${trip.vehicle_id} OR trip_id = ${trip.trip_id}
+           ORDER BY ts DESC
+           LIMIT 1;
+        `;
+        if (ping[0]?.lat != null && ping[0]?.lng != null) {
+          currentLoc = { lat: Number(ping[0].lat), lng: Number(ping[0].lng) };
+        }
+      } catch {
+        // Fall through to shipment origin
+      }
+    }
+
+    // C) Fallback to shipment origin or start of planned route
+    if (!currentLoc) {
+      if (trip.origin_lat != null && trip.origin_lng != null) {
+        currentLoc = { lat: Number(trip.origin_lat), lng: Number(trip.origin_lng) };
+      } else if (trip.planned_route_geom) {
+        try {
+          const plannedGeom =
+            typeof trip.planned_route_geom === "string"
+              ? JSON.parse(trip.planned_route_geom)
+              : trip.planned_route_geom;
+          if (plannedGeom?.coordinates?.[0]) {
+            currentLoc = { lng: Number(plannedGeom.coordinates[0][0]), lat: Number(plannedGeom.coordinates[0][1]) };
+          }
+        } catch {
+          // Ignore parse error
+        }
+      }
+    }
+
+    // Destination
+    let destLoc = null;
+    if (trip.dest_lat != null && trip.dest_lng != null) {
+      destLoc = { lat: Number(trip.dest_lat), lng: Number(trip.dest_lng) };
+    } else if (trip.planned_route_geom) {
+      try {
+        const plannedGeom =
+          typeof trip.planned_route_geom === "string"
+            ? JSON.parse(trip.planned_route_geom)
+            : trip.planned_route_geom;
+        const coords = plannedGeom?.coordinates;
+        if (coords && coords.length > 0) {
+          const lastPt = coords[coords.length - 1];
+          destLoc = { lng: Number(lastPt[0]), lat: Number(lastPt[1]) };
+        }
+      } catch {
+        // Ignore parse error
+      }
+    }
+
+    if (!currentLoc || !destLoc) {
+      logger.warn({ trip_id: trip.trip_id }, "Skipping truck re-route: missing origin/destination");
+      reroutedTrucks.push({
+        trip_id: trip.trip_id,
+        vehicle_id: trip.vehicle_id,
+        status: "skipped",
+        reason: "Missing current location or destination coordinates",
+      });
+      continue;
+    }
+
+    // Re-route 1 by 1 via OSRM
+    try {
+      logger.info(
+        { trip_id: trip.trip_id, vehicle_id: trip.vehicle_id, from: currentLoc, to: destLoc },
+        "Requesting OSRM reroute for truck (1-by-1)"
+      );
+
+      const osrmRouteResult = await osrmClient.route({ origin: currentLoc, destination: destLoc });
+      const bestRoute = osrmRouteResult?.routes?.[0];
+
+      if (bestRoute) {
+        const nodeIds = (bestRoute.legs ?? []).flatMap((leg) => leg.annotation?.nodes ?? []);
+        const newSegmentIds = await repo.matchOsmNodesToSegments(prisma, nodeIds);
+
+        const rerouteRecord = await repo.updateTripReroute(prisma, trip.trip_id, {
+          geometry: bestRoute.geometry,
+          segmentIds: newSegmentIds,
+          duration_s: bestRoute.duration != null ? Math.round(bestRoute.duration) : null,
+        });
+
+        // Notify driver / dashboard
+        if (trip.driver_id) {
+          try {
+            emitToUser(trip.driver_id, "TRIP_REROUTED", {
+              trip_id: trip.trip_id,
+              eta: rerouteRecord.eta,
+              disruption_id: disruption.disruption_id,
+              reason: "Disruption detected on previous route. New path assigned.",
+            });
+          } catch {
+            // WS emit is optional
+          }
+        }
+
+        reroutedTrucks.push({
+          trip_id: trip.trip_id,
+          vehicle_id: trip.vehicle_id,
+          reg_no: trip.reg_no,
+          driver_id: trip.driver_id,
+          current_location: currentLoc,
+          destination: destLoc,
+          previous_segments_count: trip.planned_segment_ids?.length || 0,
+          new_segments_count: newSegmentIds.length,
+          distance_km: bestRoute.distance != null ? +(bestRoute.distance / 1000).toFixed(2) : null,
+          duration_minutes: bestRoute.duration != null ? +(bestRoute.duration / 60).toFixed(1) : null,
+          eta: rerouteRecord.eta,
+          status: "rerouted",
+        });
+      } else {
+        reroutedTrucks.push({
+          trip_id: trip.trip_id,
+          vehicle_id: trip.vehicle_id,
+          status: "failed",
+          reason: "No route returned by OSRM",
+        });
+      }
+    } catch (err) {
+      logger.error({ trip_id: trip.trip_id, err: err.message }, "OSRM truck reroute failed");
+      reroutedTrucks.push({
+        trip_id: trip.trip_id,
+        vehicle_id: trip.vehicle_id,
+        status: "failed",
+        reason: err.message,
+      });
+    }
+  }
+
+  return {
+    disruption: present(disruption),
+    buffer_km: bufferM / 1000,
+    impacted_segments_count: impactedSegmentIds.length,
+    impacted_nodes_count: impactedNodes.length,
+    impacted_segment_ids: impactedSegmentIds,
+    impacted_node_ids: impactedNodes,
+    speed_reduction: {
+      speed_factor: speedFactor,
+      description: `${(speedFactor * 100).toFixed(2)}% of base speed`,
+    },
+    osrm_webhook: {
+      sent: true,
+      synced_segments_count: nonUnitSegments.length,
+      response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
+    },
+    rerouted_trucks_count: reroutedTrucks.filter((t) => t.status === "rerouted").length,
+    total_trucks_evaluated: affectedTrips.length,
+    rerouted_trucks: reroutedTrucks,
   };
 }

@@ -15,3 +15,6 @@ __pycache__/
 
 #.segments.gpkg
 data/derived/segments.gpkg
+
+gps_simulator.py
+alert_simulator.py

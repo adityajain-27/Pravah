@@ -27,3 +27,8 @@ export async function getImpact(req, res) {
   const impact = await service.getImpact(req.params.id);
   res.json(ok(impact));
 }
+
+export async function createDisruption(req, res) {
+  const result = await service.createDisruptionAndRerouteTrucks(req.body, req.user);
+  res.status(201).json(ok(result));
+}

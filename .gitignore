@@ -48,3 +48,6 @@ aws rds.txt
 router/data/derived/edge_to_way.pkl
 docs/
 key/
+districts_t_base.csv
+districts_t_base.csvt
+route_baseline.json
