@@ -19,6 +19,7 @@
 
 import { io, type Socket } from "socket.io-client";
 import { WS_URL } from "@/lib/config";
+import { useAuthStore } from "@/store/authStore";
 
 let socket: Socket | null = null;
 
@@ -27,7 +28,20 @@ export function getSocket(accessToken: string): Socket {
   if (socket) socket.disconnect();
 
   socket = io(WS_URL, {
-    auth: { token: accessToken },
+    // A FUNCTION, not a literal `{ token }`. socket.io calls this before every
+    // connection attempt, so each reconnect re-reads the current token from the
+    // store. Passing the string captured at connect time meant the handshake
+    // kept replaying a token that expires in 15 minutes (env.ACCESS_TOKEN_TTL):
+    // any reconnect after that — laptop sleep, wifi drop, or a background tab
+    // being throttled and dropped — failed jwt.verify in ws.server.js's io.use
+    // and never recovered, so "live" went permanently offline while HTTP
+    // requests carried on refreshing fine.
+    //
+    // Falls back to the token passed in for the very first attempt, since the
+    // caller reads it from the store one tick earlier anyway.
+    auth: (cb: (data: { token: string | null }) => void) => {
+      cb({ token: useAuthStore.getState().accessToken ?? accessToken });
+    },
     transports: ["websocket"],
     reconnection: true,
     reconnectionDelay: 1000,

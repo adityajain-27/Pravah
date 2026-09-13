@@ -44,8 +44,14 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
   // never race a second, independent refresh call against the rotating
   // refresh token (see lib/api/refresh.ts).
   if (res.status === 401 && !retried) {
-    const refreshed = await refreshSession();
+    // `token` is passed so refreshSession() can tell "a sibling tab already
+    // rotated" from "the token in the store is the dead one I just used".
+    const refreshed = await refreshSession(token);
     if (refreshed) return request<T>(path, init, true);
+    // Refresh failed — the refresh cookie is gone, expired, or was revoked.
+    // Drop the session so route guards and the nav stop showing a logged-in
+    // user, then fall through and throw the original 401.
+    useAuthStore.setState({ status: "unauthenticated", user: null, accessToken: null });
   }
 
   if (!res.ok || payload?.ok === false) {
@@ -78,8 +84,9 @@ async function requestPaginated<T>(
   const payload = await res.json().catch(() => null);
 
   if (res.status === 401 && !retried) {
-    const refreshed = await refreshSession();
+    const refreshed = await refreshSession(token);
     if (refreshed) return requestPaginated<T>(path, init, true);
+    useAuthStore.setState({ status: "unauthenticated", user: null, accessToken: null });
   }
 
   if (!res.ok || payload?.ok === false) {
