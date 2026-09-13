@@ -40,6 +40,7 @@ export const submitReportSchema = z.object({
   type: z.enum(REPORT_TYPES),
   severity: z.enum(SEVERITIES),
   photo_keys: z.array(z.string().max(300)).max(6).default([]),
+  note: z.string().max(5000).optional(),
   captured_at: capturedAt,
 });
 

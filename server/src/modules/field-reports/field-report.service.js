@@ -9,7 +9,12 @@ import {
 } from "../../shared/constants/index.js";
 import * as repo from "./field-report.repository.js";
 import { ingestReport } from "../incidents/incidents.service.js";
-import { buildPhotoKey, createPresignedUploadUrl } from "../../integrations/object-storage/storage.client.js";
+import {
+  buildPhotoKey,
+  createPresignedDownloadUrl,
+  createPresignedUploadUrl,
+} from "../../integrations/object-storage/storage.client.js";
+import * as ml from "../../integrations/ml-service/ml.client.js";
 
 // repo rows carry geom as a GeoJSON string (ST_AsGeoJSON) and BigInt ids as
 // text (cast in the SQL itself) — reshape to the { lon, lat } shape the API
@@ -81,18 +86,40 @@ export async function submitReport(dto, user) {
     }
   }
 
-  // Feeds docs/SERVER_PLAN.md §8.4.1's ingestReport decision tree — a
-  // fresh submit creates/updates a disruption; a duplicate retry doesn't
-  // (the evidence was already ingested the first time this report existed).
-  // Best-effort: a failure here shouldn't fail the submit response — the
-  // report is safely stored either way, and the disruption side can be
-  // reconciled separately (same reasoning as alerts.service.js's ws/sms
-  // fan-out after alert ingest).
+  // The ML pipeline is the canonical field-report processor. If it is
+  // unavailable, retain the old Node confidence path so a submitted report
+  // still produces a disruption instead of disappearing.
   if (!duplicate) {
     try {
-      await ingestReport(report);
+      const imageKey = dto.photo_keys?.[0];
+      const image_url = imageKey ? await createPresignedDownloadUrl(imageKey) : null;
+      const result = await ml.processFieldReport({
+        report_id: String(report.report_id),
+        text: dto.note || null,
+        image_url,
+        latitude: report.lat,
+        longitude: report.lon,
+        gps_accuracy_meters: dto.gps_accuracy_m,
+        timestamp: report.captured_at,
+        metadata: {
+          client_report_id: report.client_report_id,
+          reporter_id: report.reporter_id,
+          reporter_role: user.role,
+        },
+      });
+      const score = Number(
+        result?.score
+        ?? result?.multimodal_understanding?.validation?.score,
+      );
+      if (Number.isFinite(score)) {
+        report = {
+          ...report,
+          ...(await applyScore(report.report_id, score)),
+        };
+      }
     } catch (err) {
-      logger.error({ err, report_id: report.report_id }, "incidents ingest failed after field report submit");
+      logger.error({ err, report_id: report.report_id }, "ML field-report processing failed; using Node fallback");
+      await ingestReport(report);
     }
   }
 

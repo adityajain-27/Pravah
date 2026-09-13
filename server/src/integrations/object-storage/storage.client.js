@@ -3,7 +3,7 @@
 // for a presigned URL, uploads directly to R2 with it, then submits the
 // field report referencing the resulting key. This file is the only
 // place the R2 SDK is touched.
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { S3Client, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import crypto from "node:crypto";
 import { env } from "../../config/env.js";
@@ -67,6 +67,16 @@ export async function createPresignedUploadUrl({ key, contentType }) {
   // URL isn't useful for long.
   const url = await getSignedUrl(s3, command, { expiresIn: 300 });
   return url;
+}
+
+export async function createPresignedDownloadUrl(key) {
+  const s3 = getClient();
+  if (!s3) return null;
+  const command = new GetObjectCommand({
+    Bucket: env.R2_BUCKET,
+    Key: key,
+  });
+  return getSignedUrl(s3, command, { expiresIn: 300 });
 }
 
 export { ALLOWED_CONTENT_TYPES };

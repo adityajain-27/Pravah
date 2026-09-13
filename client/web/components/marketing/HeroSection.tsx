@@ -60,31 +60,65 @@ export function HeroSection() {
           <div className="absolute inset-0 bg-gradient-to-t from-neutral-950 via-transparent to-black/30" />
         </div>
 
-        {/* copy */}
+        {/* Drifting mist layer — the hero's ambient motion, and the reason the
+            valley reads as weather rather than a still photo. Two bands at
+            different speeds (the slow one runs in reverse) so the parallax
+            doesn't look like one sheet sliding. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-[46%] overflow-hidden sm:h-[38%]"
+        >
+          <svg
+            className="cloud-drift absolute -bottom-6 left-[-10%] w-[130%]"
+            viewBox="0 0 1200 260"
+            fill="none"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M0 180C120 130 220 210 340 160C460 110 560 190 700 150C840 110 940 200 1080 160C1160 136 1200 150 1200 150V260H0V180Z"
+              fill="white"
+              fillOpacity="0.08"
+            />
+          </svg>
+          <svg
+            className="cloud-drift-slow absolute -bottom-10 left-[-15%] w-[135%]"
+            viewBox="0 0 1200 260"
+            fill="none"
+            preserveAspectRatio="none"
+          >
+            <path
+              d="M0 210C140 170 260 230 400 190C540 150 640 220 780 190C920 160 1020 220 1160 190C1180 186 1200 190 1200 190V260H0V210Z"
+              fill="white"
+              fillOpacity="0.10"
+            />
+          </svg>
+        </div>
+
+        {/* copy — each block fades up on load, staggered top to bottom */}
         <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center px-6 text-center">
-          <div className="mb-6 flex items-center gap-3 text-[12px] font-medium tracking-[0.25em] text-white/70">
+          <div className="rise-in rise-1 mb-6 flex items-center gap-3 text-[12px] font-medium tracking-[0.25em] text-white/70">
             <span className="h-px w-6 bg-white/40" />
             DISASTER-RESILIENT LOGISTICS
             <span className="h-px w-6 bg-white/40" />
           </div>
 
-          <h1 className="font-devanagari bg-gradient-to-b from-white to-teal-300 bg-clip-text text-[64px] leading-none text-transparent sm:text-[84px]">
+          <h1 className="font-devanagari rise-in rise-2 bg-gradient-to-b from-white to-teal-300 bg-clip-text text-[64px] leading-none text-transparent sm:text-[84px]">
             प्रवाह
           </h1>
 
-          <p className="mt-6 text-[28px] font-semibold leading-tight text-white sm:text-[34px]">
+          <p className="rise-in rise-3 mt-6 text-[28px] font-semibold leading-tight text-white sm:text-[34px]">
             Keep essential supplies moving
             <br />
             when the <span className="text-teal-400">road ahead changes.</span>
           </p>
 
-          <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-white/70">
+          <p className="rise-in rise-4 mt-5 max-w-xl text-[15px] leading-relaxed text-white/70">
             PRAVAH combines weather, terrain, field intelligence and AI to
             anticipate disruptions and reroute critical logistics across the
             North East.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          <div className="rise-in rise-5 mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/login"
               className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-3 text-[14.5px] font-semibold text-white transition-colors hover:bg-teal-500"
@@ -101,12 +135,13 @@ export function HeroSection() {
             </Link>
           </div>
 
-          <div className="mt-14 flex flex-col items-center gap-1.5 text-[11px] tracking-[0.15em] text-white/55">
+          <div className="rise-in rise-6 mt-14 flex flex-col items-center gap-1.5 text-[11px] tracking-[0.15em] text-white/55">
             <span className="flex h-6 w-4 items-start justify-center rounded-full border border-white/40 p-1">
-              <span className="h-1.5 w-0.5 rounded-full bg-white/60" />
+              {/* the dot rides down the "mouse" — makes the cue read as scrollable */}
+              <span className="scroll-dot h-1.5 w-0.5 rounded-full bg-white/60" />
             </span>
             SCROLL TO EXPLORE
-            <IconChevronDown className="h-3.5 w-3.5" />
+            <IconChevronDown className="nudge-down h-3.5 w-3.5" />
           </div>
         </div>
       </section>
