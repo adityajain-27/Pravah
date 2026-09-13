@@ -184,7 +184,8 @@ export const featureStrip = [
     id: "smart-routing",
     title: "Smart routing",
     description: "Terrain-aware route alternatives",
-    image: "/images/map-terrain.jpg",
+    image: "/images/card-desert-poster.jpg",
+    video: "/videos/card-desert-road.mp4",
     icon: "route",
   },
   {
