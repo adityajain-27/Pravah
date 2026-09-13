@@ -1,1 +1,4 @@
 -r field_report_processor/requirements.txt
+pandas>=2.0
+psycopg2-binary>=2.9
+xgboost>=2.0
