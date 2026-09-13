@@ -230,3 +230,78 @@
 .cloud-drift-slow {
   animation: cloud-drift 38s ease-in-out infinite reverse;
 }
+@media (prefers-reduced-motion: reduce) {
+  .cloud-drift,
+  .cloud-drift-slow {
+    animation: none;
+  }
+}
+
+/* ---- hero entrance: fade up, staggered top to bottom ----
+   `backwards` fill matters — without it the delayed blocks flash at full
+   opacity for a frame before their animation starts. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.rise-in {
+  animation: rise-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.rise-1 { animation-delay: 0.05s; }
+.rise-2 { animation-delay: 0.15s; }
+.rise-3 { animation-delay: 0.28s; }
+.rise-4 { animation-delay: 0.4s; }
+.rise-5 { animation-delay: 0.52s; }
+.rise-6 { animation-delay: 0.66s; }
+@media (prefers-reduced-motion: reduce) {
+  .rise-in {
+    animation: none;
+  }
+}
+
+/* ---- scroll cue ---- */
+@keyframes scroll-dot {
+  0% { transform: translateY(0); opacity: 0; }
+  25% { opacity: 1; }
+  75% { opacity: 1; }
+  100% { transform: translateY(9px); opacity: 0; }
+}
+.scroll-dot {
+  animation: scroll-dot 1.9s ease-in-out infinite;
+}
+@keyframes nudge-down {
+  0%, 100% { transform: translateY(0); opacity: 0.55; }
+  50% { transform: translateY(3px); opacity: 1; }
+}
+.nudge-down {
+  animation: nudge-down 1.9s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-dot,
+  .nudge-down {
+    animation: none;
+  }
+}
+
+/* ---- signal-ping: the Command Center's "live" radar dot ----
+   CommandNav renders this class but it was never defined, so the live
+   indicator sat there static. Expanding ring behind a solid dot. */
+@keyframes signal-ping {
+  0% { transform: scale(1); opacity: 0.7; }
+  70% { transform: scale(2.6); opacity: 0; }
+  100% { transform: scale(2.6); opacity: 0; }
+}
+.signal-ping {
+  animation: signal-ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .signal-ping {
+    animation: none;
+  }
+}
