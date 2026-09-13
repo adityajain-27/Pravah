@@ -3,19 +3,30 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator }
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
 import { getMyFieldReports, FieldReport } from '../../src/services/fieldReportService';
+import { getMe } from '../../src/services/authService';
 
 export default function OfficerHistoryScreen() {
   const insets = useSafeAreaInsets();
   const [reports, setReports] = useState<FieldReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { loadReports(); }, []);
 
+  // "My reports" needs the caller's own id: GET /field-reports returns the
+  // whole district (no reporter filter server-side), so the filtering
+  // happens in the service against this id.
   async function loadReports() {
     setLoading(true);
-    const data = await getMyFieldReports();
-    setReports(data);
-    setLoading(false);
+    try {
+      const me = await getMe();
+      setReports(await getMyFieldReports(me?.user_id));
+      setError(null);
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not load your reports');
+    } finally {
+      setLoading(false);
+    }
   }
 
   function getStatusColor(status: string) {
@@ -32,6 +43,15 @@ export default function OfficerHistoryScreen() {
           <Text style={styles.refreshText}>{loading ? 'Loading...' : '↻ Refresh'}</Text>
         </TouchableOpacity>
       </View>
+
+      {error && (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={loadReports}>
+            <Text style={styles.errorRetry}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {loading ? (
         <ActivityIndicator color={colors.charcoal} style={{ marginTop: 20 }} />
@@ -50,19 +70,30 @@ export default function OfficerHistoryScreen() {
                   </Text>
                 </View>
               </View>
-              
+
               <Text style={styles.typeText}>{item.type.toUpperCase()}</Text>
-              {item.location_name && <Text style={styles.locText}>📍 {item.location_name}</Text>}
-              {item.note && <Text style={styles.noteText}>"{item.note}"</Text>}
-              
+              {/* Coordinates, not a place name — the API returns lat/lon and
+                  has no location_name column. */}
+              {item.lat != null && item.lon != null && (
+                <Text style={styles.locText}>
+                  📍 {item.lat.toFixed(4)}, {item.lon.toFixed(4)}
+                </Text>
+              )}
+              <Text style={styles.locText}>
+                {item.severity.toUpperCase()}
+                {item.photo_keys?.length ? ` · ${item.photo_keys.length} photo` : ''}
+              </Text>
+
               <Text style={styles.dateText}>{new Date(item.captured_at).toLocaleString()}</Text>
             </View>
           )}
           ListEmptyComponent={
-            <View style={styles.empty}>
-              <Text style={styles.emptyTitle}>No reports yet</Text>
-              <Text style={styles.emptyDesc}>Reports you submit will appear here.</Text>
-            </View>
+            error ? null : (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>No reports yet</Text>
+                <Text style={styles.emptyDesc}>Reports you submit will appear here.</Text>
+              </View>
+            )
           }
         />
       )}
@@ -83,7 +114,19 @@ const styles = StyleSheet.create({
   statusText: { fontSize: 10, fontWeight: '800' },
   typeText: { ...typography.h3, fontSize: 16, marginBottom: 6 },
   locText: { ...typography.caption, color: colors.textSecondary, marginBottom: 8 },
-  noteText: { ...typography.body, fontSize: 13, color: colors.textSecondary, fontStyle: 'italic', marginBottom: 12 },
+  errorCard: {
+    backgroundColor: colors.redMuted,
+    borderRadius: radius.md,
+    padding: 14,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  errorText: { ...typography.caption, color: colors.red, flex: 1 },
+  errorRetry: { ...typography.caption, color: colors.red, fontWeight: '800' },
   dateText: { ...typography.caption, color: colors.textTertiary, alignSelf: 'flex-end' },
   empty: { alignItems: 'center', marginTop: 40 },
   emptyTitle: { ...typography.h3, color: colors.textPrimary, marginBottom: 8 },

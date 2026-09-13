@@ -79,24 +79,19 @@ export async function getRoute(
     return data;
   } catch (error: any) {
     console.warn('Backend router unreachable, falling back to public OSRM:', error?.message);
-    // Public OSRM fallback
+    // Public OSRM fallback: geometry only. It's a car profile with no
+    // knowledge of NER bridge limits or disruption risk, so the route line
+    // is usable but risk is genuinely unknown.
+    //
+    // This used to attach a synthesised risk_summary here — LOW for the
+    // first route, MEDIUM for the rest, with invented segment counts and
+    // scores. Those numbers looked exactly like real output from router/'s
+    // risk annotator, so a fallback route could tell a driver a stretch was
+    // low-risk when nothing had scored it. risk_summary is now left absent
+    // and callers render it as unknown.
     const fallbackUrl = `https://router.project-osrm.org/route/v1/driving/${coordinates}?overview=full&geometries=geojson&steps=true&alternatives=${alternatives}`;
     const res = await fetch(fallbackUrl);
-    const data = await res.json();
-
-    if (data.code === 'Ok' && data.routes) {
-      data.routes = data.routes.map((r: any, i: number) => ({
-        ...r,
-        risk_summary: {
-          max_risk_score: i === 0 ? 0.15 : 0.45,
-          high_risk_segments: i === 0 ? 0 : 2,
-          medium_risk_segments: i === 0 ? 1 : 3,
-          risk_label: i === 0 ? 'LOW' : 'MEDIUM',
-          scored_segments: 10,
-        },
-      }));
-    }
-    return data;
+    return await res.json();
   }
 }
 

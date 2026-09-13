@@ -2,32 +2,61 @@ import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, FlatList, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
-import { getMyAlerts, acknowledgeAlert, Alert as AlertItem } from '../../src/services/alertService';
+import {
+  getMyAlerts,
+  acknowledgeAlert,
+  alertTitle,
+  alertBody,
+  DriverAlert,
+  AlertSeverity,
+} from '../../src/services/alertService';
 
-const SEVERITY_CONFIG = {
+// Keys are schema.prisma::AlertSeverity — info/warning/critical/emergency.
+// The old map used critical/high/medium/low, which the API never returns,
+// so every real alert fell through to the "medium" default.
+const SEVERITY_CONFIG: Record<AlertSeverity, { bg: string; color: string; icon: string }> = {
+  emergency: { bg: colors.redMuted, color: colors.red, icon: '🚨' },
   critical: { bg: colors.redMuted, color: colors.red, icon: '🚨' },
-  high: { bg: colors.orangeMuted, color: colors.orange, icon: '⚠️' },
-  medium: { bg: colors.blueMuted, color: colors.blue, icon: '📋' },
-  low: { bg: colors.greenMuted, color: colors.green, icon: 'ℹ️' },
+  warning: { bg: colors.orangeMuted, color: colors.orange, icon: '⚠️' },
+  info: { bg: colors.blueMuted, color: colors.blue, icon: 'ℹ️' },
 };
 
 export default function DriverAlertsScreen() {
   const insets = useSafeAreaInsets();
-  const [alerts, setAlerts] = useState<AlertItem[]>([]);
+  const [alerts, setAlerts] = useState<DriverAlert[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => { loadAlerts(); }, []);
 
   async function loadAlerts() {
     setLoading(true);
-    const data = await getMyAlerts();
-    setAlerts(data);
-    setLoading(false);
+    try {
+      setAlerts(await getMyAlerts());
+      setError(null);
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not load alerts');
+    } finally {
+      setLoading(false);
+    }
   }
 
-  async function handleAck(id: number) {
-    await acknowledgeAlert(id);
-    setAlerts((prev) => prev.map((a) => (a.alert_id === id ? { ...a, acknowledged: true } : a)));
+  async function handleAck(notificationId: number) {
+    // Optimistic, but reverted if the PATCH fails — the previous version
+    // swallowed the error, so the tick stayed on screen while nothing was
+    // written and the alert came back unread on the next refresh.
+    const stamp = new Date().toISOString();
+    setAlerts((prev) =>
+      prev.map((a) => (a.notification_id === notificationId ? { ...a, read_at: stamp } : a)),
+    );
+    try {
+      await acknowledgeAlert(notificationId);
+    } catch (e: any) {
+      setAlerts((prev) =>
+        prev.map((a) => (a.notification_id === notificationId ? { ...a, read_at: null } : a)),
+      );
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not acknowledge');
+    }
   }
 
   function timeAgo(dateStr: string) {
@@ -48,41 +77,44 @@ export default function DriverAlertsScreen() {
         </TouchableOpacity>
       </View>
 
+      {error && (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={loadAlerts}>
+            <Text style={styles.errorRetry}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
       {loading ? (
         <ActivityIndicator color={colors.charcoal} style={{ marginTop: 24 }} />
       ) : (
         <FlatList
           data={alerts}
-          keyExtractor={(item) => String(item.alert_id)}
+          keyExtractor={(item) => String(item.notification_id)}
           contentContainerStyle={styles.list}
           renderItem={({ item }) => {
-            const config = SEVERITY_CONFIG[item.severity] || SEVERITY_CONFIG.medium;
+            const severity = item.alert?.severity ?? 'info';
+            const config = SEVERITY_CONFIG[severity] ?? SEVERITY_CONFIG.info;
+            const acked = item.read_at !== null;
             return (
-              <View style={[styles.card, item.acknowledged && styles.cardAcked]}>
+              <View style={[styles.card, acked && styles.cardAcked]}>
                 <View style={styles.cardTop}>
                   <View style={[styles.severityPill, { backgroundColor: config.bg }]}>
                     <Text style={[styles.severityText, { color: config.color }]}>
-                      {config.icon} {item.severity.toUpperCase()}
+                      {config.icon} {severity.toUpperCase()}
                     </Text>
                   </View>
                   <Text style={styles.time}>{timeAgo(item.created_at)}</Text>
                 </View>
 
-                <Text style={styles.cardTitle}>{item.title}</Text>
-                <Text style={styles.cardBody}>{item.body}</Text>
+                <Text style={styles.cardTitle}>{alertTitle(item.alert)}</Text>
+                <Text style={styles.cardBody}>{alertBody(item.alert)}</Text>
 
-                {item.disruption && (
-                  <View style={styles.disruptionTag}>
-                    <Text style={styles.disruptionText}>
-                      🎯 {item.disruption.type?.toUpperCase()} • Confidence: {((item.disruption.confidence || 0.85) * 100).toFixed(0)}%
-                    </Text>
-                  </View>
-                )}
-
-                {!item.acknowledged && (
+                {!acked && (
                   <TouchableOpacity
                     style={styles.ackBtn}
-                    onPress={() => handleAck(item.alert_id)}
+                    onPress={() => handleAck(item.notification_id)}
                     activeOpacity={0.85}
                   >
                     <Text style={styles.ackText}>Acknowledge ✓</Text>
@@ -92,11 +124,13 @@ export default function DriverAlertsScreen() {
             );
           }}
           ListEmptyComponent={
-            <View style={styles.emptyCard}>
-              <Text style={styles.emptyIcon}>🔕</Text>
-              <Text style={styles.emptyTitle}>No alerts</Text>
-              <Text style={styles.emptyDesc}>You're all clear. No disruptions on your route.</Text>
-            </View>
+            error ? null : (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyIcon}>🔕</Text>
+                <Text style={styles.emptyTitle}>No alerts</Text>
+                <Text style={styles.emptyDesc}>You&apos;re all clear. No disruptions on your route.</Text>
+              </View>
+            )
           }
         />
       )}
@@ -128,8 +162,19 @@ const styles = StyleSheet.create({
   time: { ...typography.caption, color: colors.textTertiary },
   cardTitle: { ...typography.h3, color: colors.textPrimary, fontSize: 15, marginBottom: 6 },
   cardBody: { ...typography.body, color: colors.textSecondary, fontSize: 13, lineHeight: 19, marginBottom: 12 },
-  disruptionTag: { backgroundColor: colors.bg, paddingHorizontal: 12, paddingVertical: 6, borderRadius: radius.sm, marginBottom: 12 },
-  disruptionText: { fontSize: 11, fontWeight: '600', color: colors.textSecondary },
+  errorCard: {
+    backgroundColor: colors.redMuted,
+    borderRadius: radius.md,
+    padding: 14,
+    marginHorizontal: 20,
+    marginBottom: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  errorText: { ...typography.caption, color: colors.red, flex: 1 },
+  errorRetry: { ...typography.caption, color: colors.red, fontWeight: '800' },
   ackBtn: {
     backgroundColor: colors.charcoal,
     paddingVertical: 12,

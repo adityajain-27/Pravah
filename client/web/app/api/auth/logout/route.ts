@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { API_BASE_URL } from "@/lib/config";
-import { REFRESH_COOKIE, ROLE_COOKIE, UID_COOKIE } from "../cookies";
+import { REFRESH_COOKIE, ROLE_COOKIE, UID_COOKIE } from "../login/cookies";
 
 export const runtime = "nodejs";
 

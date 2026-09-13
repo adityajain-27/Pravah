@@ -16,6 +16,11 @@
 // citizen's report are both `source_type = field_report` but shouldn't
 // count the same.
 export const SOURCE_AUTHORITY = {
+  government_alert: 0.90, // NDMA/SACHET CAP — the most authoritative source we ingest.
+                          // Must match the weight alerts.service.js persists on the
+                          // evidence row; without an entry here authorityFor() fell
+                          // through to `?? 0.5`, scoring an official disaster warning
+                          // BELOW a rain gauge.
   weather: 0.85,         // official IMD/CWC-grade data
   fleet_telemetry: 0.60, // a vehicle's own device — real but not human-verified
   ml_prediction: 0.50,   // a model's output — useful signal, never authoritative (segment_state.status is never set from this)

@@ -33,6 +33,16 @@ export const env = {
   RATE_LIMIT_WINDOW_MS: Number(process.env.RATE_LIMIT_WINDOW_MS) || 60_000,
   RATE_LIMIT_MAX: Number(process.env.RATE_LIMIT_MAX) || 300,
 
+  // Escape hatch for local dev: the auth limiter counts *attempts*, not
+  // failures, so a stretch of 500s (dead DB tunnel, say) burns the same
+  // 10-per-15-min identifier budget as real brute-forcing and locks you out
+  // of your own login. Set DISABLE_RATE_LIMIT=true in .env to skip the
+  // limiters entirely. Refuses to take effect when NODE_ENV=production —
+  // this is a brute-force control on a government-facing system, and a
+  // stray env var must not be able to switch it off in prod.
+  DISABLE_RATE_LIMIT:
+    process.env.DISABLE_RATE_LIMIT === "true" && process.env.NODE_ENV !== "production",
+
   // --- Alert system (field_intelligence -> server -> ws/push/sms) ---
 
   // Shared secret the FastAPI field_intelligence service must send as the
@@ -54,6 +64,13 @@ export const env = {
   SMS_API_KEY: process.env.SMS_API_KEY || null,
   SMS_API_URL: process.env.SMS_API_URL || null,
   SMS_SENDER_ID: process.env.SMS_SENDER_ID || "PRAVAH",
+
+  // Brevo (Sendinblue) transactional email — OTP login + password-reset
+  // codes. email.client.js no-ops (logs a warning once) if this isn't set;
+  // the OTP is still logged server-side so local dev works without it.
+  BREVO_API_KEY: process.env.BREVO_API_KEY || null,
+  BREVO_SENDER_EMAIL: process.env.BREVO_SENDER_EMAIL || null,
+  BREVO_SENDER_NAME: process.env.BREVO_SENDER_NAME || "PRAVAH",
 
   // How often the in-process dispatch worker drains queued notifications.
   // A simple setInterval poller is fine at hackathon/single-instance

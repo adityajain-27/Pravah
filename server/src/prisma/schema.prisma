@@ -369,6 +369,8 @@ model Disruption {
   // geom (POINT/POLYGON) — read/write via $queryRaw only.
   geom                  Unsupported("geometry(Geometry, 4326)")?
   zone_id               Int?
+  // External-source identity (for example `sachet:<CAP identifier>` or
+  // `imd:<warning id>`). Added by the existing government-alert migration.
   source_ref            String?
   // Fused trust score.
   confidence            Decimal? @db.Decimal(3, 2)
@@ -796,6 +798,10 @@ model Trip {
   current_route_geom   Unsupported("geometry(LineString, 4326)")?
   planned_segment_ids  BigInt[]
   status               TripStatus @default(assigned)
+  // Dispatcher-set departure time from the dashboard's assign flow.
+  // NULL means "depart now" — every trip created before this column
+  // existed reads that way, which is the behaviour they already had.
+  scheduled_departure_at DateTime?
   // eta = osrm_duration x learned_multiplier (heuristic for the demo)
   eta                  DateTime?
   // P90 not mean: "you have a 90% chance of arriving by 4pm" is the
@@ -813,6 +819,7 @@ model Trip {
   @@index([shipment_id])
   @@index([vehicle_id])
   @@index([driver_id])
+  @@index([scheduled_departure_at])
   @@map("trips")
 }
 

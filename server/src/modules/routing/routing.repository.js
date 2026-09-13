@@ -60,24 +60,50 @@ export async function dijkstraWithLiveCost(tx, { originLon, originLat, destLon, 
   const nearestTarget = await findNearestNode(tx, destLon, destLat);
   if (!nearestSource || !nearestTarget) return { path: [], distance_m: null, duration_s: null };
 
+  // The edge query goes in as a BOUND TEXT PARAMETER, not as a $$...$$
+  // dollar-quoted literal. It used to be dollar-quoted with `${gvwTonnes}`
+  // inside it, which cannot work: Prisma rewrites `${...}` into a $1/$2
+  // placeholder, but inside dollar-quoting that's just characters, so
+  // Postgres handed pgRouting an inner query containing a literal "$3" with
+  // nothing bound to it — every pgRouting fallback errored out. Since
+  // pgr_dijkstra()'s first argument is plain text, binding the whole string
+  // is both correct and keeps the outer query parameterised.
+  //
+  // gvwTonnes is the one value that has to be embedded in that string, so
+  // it's coerced to a finite number first — never interpolated raw.
+  const bridgeFilter =
+    Number.isFinite(gvwTonnes)
+      ? `WHERE (s.bridge_load_rating_t IS NULL OR s.bridge_load_rating_t >= ${Number(gvwTonnes)})`
+      : "";
+
+  // Every cost input is COALESCE'd because pgr_dijkstra aborts the whole
+  // route with "Unexpected Null value in column cost" if a SINGLE edge
+  // computes NULL — and in the current import length_m / practical_speed_kmh
+  // are NULL for all 599k segments (only geom, base_speed and current_speed
+  // came through). Falling back to ST_Length(geom) and the OSRM speed columns
+  // keeps the fallback engine usable on the data that actually exists instead
+  // of failing closed on every request.
+  const edgeQuery = `
+    SELECT s.segment_id AS id, s.source_node AS source, s.target_node AS target,
+      (COALESCE(s.length_m, ST_Length(s.geom::geography))
+        / GREATEST(COALESCE(s.practical_speed_kmh, s.current_speed, s.base_speed, 20), 5))
+      * CASE COALESCE(st.status::text, 'open')
+          WHEN 'impassable'  THEN 1e9
+          WHEN 'heavy_avoid' THEN 12
+          WHEN 'soft_avoid'  THEN 3
+          ELSE 1 END
+      * (1 + 2.0 * COALESCE(st.predicted_risk_24h, 0))
+      * (1 + 0.02 * COALESCE(s.avg_slope, 0))                     AS cost,
+      -1 AS reverse_cost
+    FROM road_segments s
+    LEFT JOIN segment_state st USING (segment_id)
+    ${bridgeFilter}
+  `;
+
   const rows = await tx.$queryRaw`
     SELECT * FROM pgr_dijkstra(
-      $$SELECT s.segment_id AS id, s.source_node AS source, s.target_node AS target,
-          (s.length_m / GREATEST(s.practical_speed_kmh, 5))
-          * CASE COALESCE(st.status::text, 'open')
-              WHEN 'impassable'  THEN 1e9
-              WHEN 'heavy_avoid' THEN 12
-              WHEN 'soft_avoid'  THEN 3
-              ELSE 1 END
-          * (1 + 2.0 * COALESCE(st.predicted_risk_24h, 0))
-          * (1 + 0.02 * COALESCE(s.avg_slope, 0))                     AS cost,
-          -1 AS reverse_cost
-        FROM road_segments s
-        LEFT JOIN segment_state st USING (segment_id)
-        WHERE (${gvwTonnes ?? null}::numeric IS NULL
-               OR s.bridge_load_rating_t IS NULL
-               OR s.bridge_load_rating_t >= ${gvwTonnes ?? null})$$,
-      ${nearestSource}, ${nearestTarget}, directed := false
+      ${edgeQuery},
+      ${nearestSource}::bigint, ${nearestTarget}::bigint, directed := false
     )
   `;
 
@@ -91,12 +117,38 @@ export async function dijkstraWithLiveCost(tx, { originLon, originLat, destLon, 
   return { path: segmentIds.map((id) => BigInt(id)), duration_s: Math.round(totalCost * 3.6) };
 }
 
+// Resolves a coordinate to a graph node id for pgr_dijkstra's source/target.
+//
+// Reads road_segments, NOT road_nodes: migration
+// 20260912053457_drop_node_fk_for_gpkg_import made source_node/target_node
+// plain OSM node IDs precisely so the GPKG import wouldn't need road_nodes
+// pre-populated — and it isn't (0 rows against 599,178 segments). Querying
+// road_nodes here therefore returned null every single time, so
+// dijkstraWithLiveCost() bailed at its own guard clause and the entire
+// pgRouting fallback was dead code: any request OSRM couldn't answer came
+// back as a 422 NO_SAFE_ROUTE.
+//
+// Snap to the nearest segment (GIST-indexed <-> on geom), then take whichever
+// of its two endpoints is closer — those endpoint IDs are exactly the node
+// space the edge query's source/target columns live in.
 async function findNearestNode(tx, lon, lat) {
   const rows = await tx.$queryRaw`
-    SELECT node_id::text AS node_id
-      FROM road_nodes
-     ORDER BY geom <-> ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)
-     LIMIT 1
+    WITH pt AS (SELECT ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326) AS g),
+    nearest AS (
+      SELECT s.source_node, s.target_node, s.geom
+        FROM road_segments s, pt
+       WHERE s.geom IS NOT NULL
+         AND s.source_node IS NOT NULL
+         AND s.target_node IS NOT NULL
+       ORDER BY s.geom <-> pt.g
+       LIMIT 1
+    )
+    SELECT CASE
+             WHEN ST_Distance(ST_StartPoint(n.geom)::geography, pt.g::geography)
+                  <= ST_Distance(ST_EndPoint(n.geom)::geography, pt.g::geography)
+             THEN n.source_node ELSE n.target_node
+           END::text AS node_id
+      FROM nearest n, pt
   `;
   return rows[0]?.node_id ?? null;
 }

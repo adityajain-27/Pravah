@@ -165,8 +165,14 @@ export async function appendEvidence(tx, disruption_id, { source_type, reporter_
 // current role + reliability — computeConfidence() needs both per row
 // (docs/SERVER_PLAN.md §8.4.2's evidence shape), and this join is cheap:
 // evidence rows per disruption are few, never partitioned or paginated.
-export async function findEvidenceForDisruption(disruption_id) {
-  return prisma.$queryRaw`
+//
+// `db` is the client to read through, and it MUST be the transaction
+// client when called inside one: recomputeConfidence() runs immediately
+// after appendEvidence(tx, ...), and a read on the global client can't see
+// that uncommitted row — which silently scored every brand-new disruption
+// at confidence 0, i.e. status "open".
+export async function findEvidenceForDisruption(db, disruption_id) {
+  return db.$queryRaw`
     SELECT e.evidence_id, e.source_type, e.reporter_id, e.supports,
            e.weight::float8 AS weight, e.captured_at, e.ingested_at,
            u.role AS reporter_role,

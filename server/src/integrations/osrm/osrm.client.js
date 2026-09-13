@@ -15,7 +15,14 @@ import { logger } from "../../config/logger.js";
 // even though the eventual answer is correct.
 const FAILURE_THRESHOLD = 5;
 const BREAKER_OPEN_MS = 30_000;
-const REQUEST_TIMEOUT_MS = 2_000;
+// 2s was too tight for the deployed router/: a real NER route
+// (Guwahati->Jorhat, ~300km) comes back in 2.3-3.0s because
+// annotations=true makes the payload ~300KB, so *every* request aborted
+// and every trip got created with no route, no distance and no ETA — and
+// after five of them the breaker latched open for 30s. 8s leaves headroom
+// over the observed worst case while still failing fast enough to fall
+// through to pgRouting inside one request.
+const REQUEST_TIMEOUT_MS = 8_000;
 
 let consecutiveFailures = 0;
 let breakerOpenUntil = 0;

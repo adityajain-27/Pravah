@@ -12,6 +12,10 @@ import { IconSparkles, IconSignal } from "@/components/command/icons";
 export function IntelligencePanel() {
   const alerts = useDashboardStore((s) => s.alerts);
   const fieldReports = useDashboardStore((s) => s.fieldReports);
+  // The heading count is the server's, since fieldReports now holds whatever
+  // filter the verification queue last set — the loaded page may contain no
+  // pending rows at all while pending reports exist.
+  const pendingCount = useDashboardStore((s) => s.pendingReportCount);
 
   const pending = fieldReports.filter((f) => f.status === "pending");
 
@@ -40,7 +44,7 @@ export function IntelligencePanel() {
         <div className="border-y border-neutral-100 px-4 py-3.5">
           <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-900">
             <IconSignal className="h-3.5 w-3.5 text-neutral-400" />
-            Reports awaiting review ({pending.length})
+            Reports awaiting review ({pendingCount})
           </h2>
         </div>
         <ul className="flex flex-col gap-1 px-3 py-3">

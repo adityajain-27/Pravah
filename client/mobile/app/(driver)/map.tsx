@@ -1,52 +1,92 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Animated, Dimensions } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Animated, ActivityIndicator } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, shadows, typography } from '../../src/theme';
 import OSMMap, { MapMarker } from '../../src/components/OSMMap';
 import { listDisruptions, Disruption } from '../../src/services/disruptionService';
 import { getRoute, decodeRouteGeometry } from '../../src/services/routerService';
+import { getMyTrips, routeLabel, formatEta, Trip } from '../../src/services/tripService';
 
-const { width } = Dimensions.get('window');
+type Coord = { lat: number; lon: number };
+
+// Fallback map view when there's no trip to frame — roughly the centre of
+// the NER, matching src/constants/mapConstants.ts. Not trip data, just an
+// initial camera position.
+const NER_CENTER = { lat: 25.5, lon: 93.0, zoom: 7 };
 
 export default function DriverMapScreen() {
   const insets = useSafeAreaInsets();
+  const [trip, setTrip] = useState<Trip | null>(null);
   const [disruptions, setDisruptions] = useState<Disruption[]>([]);
   const [rerouteAlert, setRerouteAlert] = useState<Disruption | null>(null);
-  const [routeCoords, setRouteCoords] = useState<{lat: number, lon: number}[]>([]);
+  const [routeCoords, setRouteCoords] = useState<Coord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const slideAnim = useRef(new Animated.Value(300)).current;
 
-  useEffect(() => { 
-    loadDisruptions(); 
-    loadRoute();
+  // The trip drives everything on this screen. Previously origin,
+  // destination, the route line, the trip ID ("TR-8812") and the corridor
+  // name ("Guwahati → Silchar (NH-27)") were all hardcoded, so the map
+  // showed the same journey no matter what was assigned.
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const trips = await getMyTrips();
+      const active =
+        trips.find((t) => t.status === 'in_transit' || t.status === 'delayed') ??
+        trips.find((t) => t.status === 'assigned') ??
+        null;
+      setTrip(active);
+      setError(null);
+
+      const [disruptionRes] = await Promise.all([
+        listDisruptions(),
+        active ? loadRoute(active) : Promise.resolve(),
+      ]);
+      setDisruptions(disruptionRes.data);
+
+      const critical = disruptionRes.data.find((d) => d.severity === 'critical');
+      if (critical) showRerouteAlert(critical);
+    } catch (e: any) {
+      setError(e?.response?.data?.error?.message || e?.message || 'Could not load your trip');
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
-  async function loadRoute() {
-    try {
-      const res = await getRoute(26.1445, 91.7362, 24.8333, 92.7789);
-      if (res && res.routes && res.routes.length > 0) {
-        const decoded = decodeRouteGeometry(res.routes[0]);
-        setRouteCoords(decoded.map(c => ({ lat: c.latitude, lon: c.longitude })));
-      } else {
-        setRouteCoords([
-          { lat: 26.1445, lon: 91.7362 },
-          { lat: 25.9, lon: 92.2 },
-          { lat: 25.748, lon: 93.172 },
-          { lat: 25.17, lon: 93.01 },
-          { lat: 24.8333, lon: 92.7789 },
-        ]);
-      }
-    } catch (e) {
-      console.warn('Failed to load OSRM route:', e);
-    }
-  }
+  useEffect(() => { load(); }, [load]);
 
-  async function loadDisruptions() {
-    const res = await listDisruptions();
-    setDisruptions(res.data);
-    // Simulate: if any critical disruption on route, show reroute alert
-    const critical = res.data.find((d) => d.severity === 'critical');
-    if (critical) {
-      setTimeout(() => showRerouteAlert(critical), 2000);
+  // Prefer the route the server already computed and stored on the trip
+  // (planned_route_geom, written by deliveries.service.js#createTrip). Only
+  // call the router service if that's missing — and if both are
+  // unavailable, draw a straight origin→destination line rather than
+  // inventing intermediate waypoints, so a missing route looks missing.
+  async function loadRoute(t: Trip) {
+    const stored = t.planned_route_geom?.coordinates;
+    if (stored?.length) {
+      setRouteCoords(stored.map(([lng, lat]) => ({ lat, lon: lng })));
+      return;
+    }
+    if (!t.origin || !t.destination) {
+      setRouteCoords([]);
+      return;
+    }
+    try {
+      const res = await getRoute(t.origin.lat, t.origin.lng, t.destination.lat, t.destination.lng);
+      const decoded = res?.routes?.length ? decodeRouteGeometry(res.routes[0]) : [];
+      setRouteCoords(
+        decoded.length
+          ? decoded.map((c) => ({ lat: c.latitude, lon: c.longitude }))
+          : [
+              { lat: t.origin.lat, lon: t.origin.lng },
+              { lat: t.destination.lat, lon: t.destination.lng },
+            ],
+      );
+    } catch {
+      setRouteCoords([
+        { lat: t.origin.lat, lon: t.origin.lng },
+        { lat: t.destination.lat, lon: t.destination.lng },
+      ]);
     }
   }
 
@@ -61,61 +101,110 @@ export default function DriverMapScreen() {
     });
   }
 
+  // Endpoint pins only exist when the trip has real coordinates — no more
+  // permanent "Guwahati Depot" / "Silchar Hub" markers. Disruptions without
+  // coordinates are dropped instead of being pinned at a default location,
+  // which used to place every unplaced disruption on the same spot.
   const markers: MapMarker[] = [
-    { id: 'origin', lat: 26.1445, lon: 91.7362, title: 'Guwahati Depot', color: colors.green },
-    { id: 'dest', lat: 24.8333, lon: 92.7789, title: 'Silchar Hub', color: colors.blue },
-    ...disruptions.map((d) => ({
-      id: String(d.id),
-      lat: d.latitude ?? d.lat ?? 25.17,
-      lon: d.longitude ?? d.lng ?? 93.01,
-      title: d.title || d.type.toUpperCase(),
-      description: `${d.severity} • Confidence: ${((d.confidence ?? 0.85) * 100).toFixed(0)}%`,
-      color: d.severity === 'critical' ? colors.red : d.severity === 'high' ? colors.orange : colors.blue,
-    })),
+    ...(trip?.origin
+      ? [{
+          id: 'origin',
+          lat: trip.origin.lat,
+          lon: trip.origin.lng,
+          title: trip.origin_name ?? 'Origin',
+          color: colors.green,
+        }]
+      : []),
+    ...(trip?.destination
+      ? [{
+          id: 'dest',
+          lat: trip.destination.lat,
+          lon: trip.destination.lng,
+          title: trip.destination_name ?? 'Destination',
+          color: colors.blue,
+        }]
+      : []),
+    ...disruptions
+      .filter((d) => d.latitude != null && d.longitude != null)
+      .map((d) => ({
+        id: String(d.id),
+        lat: d.latitude as number,
+        lon: d.longitude as number,
+        title: d.title || d.type.toUpperCase(),
+        description:
+          d.confidence != null
+            ? `${d.severity} • Confidence: ${(d.confidence * 100).toFixed(0)}%`
+            : d.severity,
+        color:
+          d.severity === 'critical' ? colors.red : d.severity === 'high' ? colors.orange : colors.blue,
+      })),
   ];
+
+  // Frame the trip's origin if there is one, else the region.
+  const initial = trip?.origin
+    ? { lat: trip.origin.lat, lon: trip.origin.lng, zoom: 9 }
+    : NER_CENTER;
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       {/* Top bar */}
       <View style={styles.topBar}>
-        <View>
-          <Text style={styles.topLabel}>ACTIVE TRIP TR-8812</Text>
-          <Text style={styles.topRoute}>Guwahati → Silchar (NH-27)</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.topLabel}>
+            {trip ? `${trip.status.replace(/_/g, ' ').toUpperCase()} · TR-${trip.trip_id}` : 'NO ACTIVE TRIP'}
+          </Text>
+          <Text style={styles.topRoute} numberOfLines={1}>
+            {trip ? routeLabel(trip) : 'Nothing assigned to you'}
+          </Text>
         </View>
-        <TouchableOpacity style={styles.refreshBtn} onPress={loadDisruptions}>
-          <Text style={styles.refreshText}>↻</Text>
+        <TouchableOpacity style={styles.refreshBtn} onPress={load} disabled={loading}>
+          {loading ? <ActivityIndicator size="small" color={colors.charcoal} /> : <Text style={styles.refreshText}>↻</Text>}
         </TouchableOpacity>
       </View>
+
+      {error && (
+        <View style={styles.errorCard}>
+          <Text style={styles.errorText}>{error}</Text>
+          <TouchableOpacity onPress={load}>
+            <Text style={styles.errorRetry}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      )}
 
       {/* Full map */}
       <View style={styles.mapContainer}>
         <OSMMap
-          initialLat={25.5}
-          initialLon={93.0}
-          initialZoom={8}
+          initialLat={initial.lat}
+          initialLon={initial.lon}
+          initialZoom={initial.zoom}
           markers={markers}
           routeCoords={routeCoords}
           routeColor={colors.charcoal}
           showUserLocation
         />
 
-        {/* HUD overlay */}
-        <View style={styles.hud}>
-          <View style={styles.hudItem}>
-            <Text style={styles.hudValue}>48</Text>
-            <Text style={styles.hudLabel}>KM/H</Text>
+        {/* HUD — only fields the API actually returns. The previous version
+            showed a fixed 48 KM/H, "12.4 KM TO HAZARD" and "4.2m BRIDGE
+            CLR"; none of those are computed anywhere, so distance, ETA and
+            cargo (which are) took their place. */}
+        {trip && (
+          <View style={styles.hud}>
+            <View style={styles.hudItem}>
+              <Text style={styles.hudValue}>{trip.distance_km ?? '--'}</Text>
+              <Text style={styles.hudLabel}>KM TOTAL</Text>
+            </View>
+            <View style={styles.hudDivider} />
+            <View style={styles.hudItem}>
+              <Text style={styles.hudValue}>{formatEta(trip)}</Text>
+              <Text style={styles.hudLabel}>ETA (P90)</Text>
+            </View>
+            <View style={styles.hudDivider} />
+            <View style={styles.hudItem}>
+              <Text style={styles.hudValue}>{trip.vehicle?.reg_no ?? '--'}</Text>
+              <Text style={styles.hudLabel}>VEHICLE</Text>
+            </View>
           </View>
-          <View style={styles.hudDivider} />
-          <View style={styles.hudItem}>
-            <Text style={[styles.hudValue, { color: colors.red }]}>12.4</Text>
-            <Text style={styles.hudLabel}>KM TO HAZARD</Text>
-          </View>
-          <View style={styles.hudDivider} />
-          <View style={styles.hudItem}>
-            <Text style={[styles.hudValue, { color: colors.green }]}>4.2m</Text>
-            <Text style={styles.hudLabel}>BRIDGE CLR</Text>
-          </View>
-        </View>
+        )}
       </View>
 
       {/* Reroute Alert Slide-Up */}
@@ -126,18 +215,18 @@ export default function DriverMapScreen() {
             <Text style={styles.rerouteIcon}>⚠️</Text>
             <View style={{ flex: 1 }}>
               <Text style={styles.rerouteTitle}>Disruption Ahead</Text>
+              {/* No "+45 min via Umrangso bypass" — there is no reroute
+                  engine returning an alternate and its delay, so claiming
+                  one would be inventing the number. */}
               <Text style={styles.rerouteDesc}>
-                {rerouteAlert.title || rerouteAlert.type.toUpperCase()} — {rerouteAlert.severity} severity.
-                AI suggests alternate via Umrangso bypass (+45 min).
+                {rerouteAlert.title || rerouteAlert.type.toUpperCase()} — {rerouteAlert.severity} severity
+                {rerouteAlert.location_name ? ` near ${rerouteAlert.location_name}` : ''}.
               </Text>
             </View>
           </View>
           <View style={styles.rerouteActions}>
             <TouchableOpacity style={styles.rejectBtn} onPress={dismissRerouteAlert}>
               <Text style={styles.rejectText}>Dismiss</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.acceptBtn} onPress={dismissRerouteAlert}>
-              <Text style={styles.acceptText}>Accept Reroute →</Text>
             </TouchableOpacity>
           </View>
         </Animated.View>
@@ -150,7 +239,7 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.bg },
   topBar: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingHorizontal: 20, paddingVertical: 12,
+    paddingHorizontal: 20, paddingVertical: 12, gap: 12,
     backgroundColor: colors.card, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   topLabel: { ...typography.label, color: colors.textTertiary },
@@ -168,6 +257,19 @@ const styles = StyleSheet.create({
   hudValue: { fontSize: 17, fontWeight: '800', color: '#FFF' },
   hudLabel: { fontSize: 8.5, fontWeight: '700', color: 'rgba(255,255,255,0.4)', marginTop: 2, letterSpacing: 0.5 },
   hudDivider: { width: 1, height: 26, backgroundColor: 'rgba(255,255,255,0.12)' },
+  errorCard: {
+    backgroundColor: colors.redMuted,
+    borderRadius: radius.md,
+    padding: 14,
+    marginHorizontal: 20,
+    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  errorText: { ...typography.caption, color: colors.red, flex: 1 },
+  errorRetry: { ...typography.caption, color: colors.red, fontWeight: '800' },
   // Reroute slide-up
   reroutePanel: {
     position: 'absolute', bottom: 0, left: 0, right: 0,
@@ -183,6 +285,4 @@ const styles = StyleSheet.create({
   rerouteActions: { flexDirection: 'row', gap: 12 },
   rejectBtn: { flex: 1, paddingVertical: 14, borderRadius: radius.md, backgroundColor: colors.bg, alignItems: 'center', borderWidth: 1, borderColor: colors.border },
   rejectText: { ...typography.pill, color: colors.textSecondary },
-  acceptBtn: { flex: 2, paddingVertical: 14, borderRadius: radius.md, backgroundColor: colors.charcoal, alignItems: 'center', ...shadows.button },
-  acceptText: { ...typography.pill, color: colors.textOnDark },
 });

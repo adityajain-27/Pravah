@@ -1,6 +1,11 @@
 import * as service from "./field-report.service.js";
 import { ok, paginated } from "../../shared/utils/response.js";
 
+export async function getPhotoUploadUrl(req, res) {
+  const result = await service.createPhotoUploadUrl(req.body.content_type, req.user);
+  res.json(ok(result));
+}
+
 export async function submit(req, res) {
   const { report, duplicate } = await service.submitReport(req.body, req.user);
   // A retried idempotent submit is a success from the phone's perspective

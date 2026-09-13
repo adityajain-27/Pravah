@@ -9,6 +9,7 @@ import {
 } from "../../shared/constants/index.js";
 import * as repo from "./field-report.repository.js";
 import { ingestReport } from "../incidents/incidents.service.js";
+import { buildPhotoKey, createPresignedUploadUrl } from "../../integrations/object-storage/storage.client.js";
 
 // repo rows carry geom as a GeoJSON string (ST_AsGeoJSON) and BigInt ids as
 // text (cast in the SQL itself) — reshape to the { lon, lat } shape the API
@@ -37,6 +38,20 @@ async function snapToSegment(tx, { lon, lat, gps_accuracy_m }) {
 // docs/SERVER_PLAN.md §8.3.1: this makes the retry provably safe rather than
 // racy, and returning the original report (not a 409) lets the phone clear
 // its outbox entry as if the first attempt had succeeded — which it did.
+// Called before submitReport() — the client PUTs the photo to R2 with the
+// returned URL, then submits the field report with `key` in its
+// photo_keys array. The key is server-generated (buildPhotoKey), never
+// client-supplied, so a caller can't overwrite another report's photo or
+// craft a path-traversal key.
+export async function createPhotoUploadUrl(content_type, user) {
+  const key = buildPhotoKey(user.id, content_type);
+  const upload_url = await createPresignedUploadUrl({ key, contentType: content_type });
+  if (!upload_url) {
+    throw AppError.unavailable("Object storage is not configured");
+  }
+  return { key, upload_url };
+}
+
 export async function submitReport(dto, user) {
   let report;
   let duplicate = false;

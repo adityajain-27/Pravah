@@ -56,7 +56,7 @@ async function recomputeImpact(tx, disruption_id) {
 }
 
 async function recomputeConfidence(tx, disruption_id, type) {
-  const evidenceRows = await repo.findEvidenceForDisruption(disruption_id);
+  const evidenceRows = await repo.findEvidenceForDisruption(tx, disruption_id);
   const evidence = evidenceRows.map((e) => ({
     source_type: e.source_type,
     supports: e.supports,
@@ -114,6 +114,38 @@ export async function ingestReport(report) {
   });
 }
 
+// Re-score a disruption that already exists and already has its evidence
+// row written, then push the result all the way down to segment_state.
+//
+// This is the same confidence -> impact -> ladder sequence ingestReport()
+// runs, exposed for the external-ingest paths (SACHET via
+// alerts.service.js#ingestGovernmentAlert, IMD via
+// data_ingestion/imd.service.js). Those two wrote Disruption +
+// DisruptionEvidence rows but never re-scored anything, so an official NDMA
+// flood warning updated `confidence` to whatever the ingest guessed (or not
+// at all) and NEVER touched segment_state — meaning routing kept sending
+// trucks straight through a district the government had just warned about.
+// Extracted rather than duplicated so applyLadder() keeps its single-owner
+// rule (docs/SERVER_PLAN.md §8.4.3): every writer of segment_state.status
+// still goes through this file.
+export async function rescoreDisruption(disruption_id) {
+  const disruption = await repo.findById(disruption_id);
+  if (!disruption) throw AppError.notFound("Disruption not found");
+
+  return prisma.$transaction(async (tx) => {
+    const { confidence, breakdown } = await recomputeConfidence(tx, disruption_id, disruption.type);
+    const affected_segment_ids = await recomputeImpact(tx, disruption_id);
+    await applyLadder(tx, { type: disruption.type, confidence, affected_segment_ids });
+    return {
+      disruption_id,
+      confidence,
+      breakdown,
+      status: ladderStatusFor({ type: disruption.type, confidence }),
+      affected_segment_count: affected_segment_ids.length,
+    };
+  });
+}
+
 export async function listDisruptions({ page, limit, zone_id, type, status, min_confidence }) {
   const where = { zone_id, type, status, min_confidence };
   const skip = (page - 1) * limit;
@@ -132,7 +164,7 @@ export async function getDisruptionWithEvidence(disruption_id) {
   const disruption = await repo.findById(disruption_id);
   if (!disruption) throw AppError.notFound("Disruption not found");
 
-  const evidence = await repo.findEvidenceForDisruption(disruption_id);
+  const evidence = await repo.findEvidenceForDisruption(prisma, disruption_id);
   return {
     ...present(disruption),
     evidence: evidence.map((e) => ({

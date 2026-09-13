@@ -65,26 +65,23 @@ function normalizeDisruption(item: any): Disruption {
 
 /**
  * List active disruptions — PUBLIC endpoint, connects directly to DB.
+ *
+ * Errors propagate. This used to catch everything and return `data: []`,
+ * which told the driver "the roads are clear" — the most reassuring thing
+ * this app can say — when in fact the request had failed. Callers surface
+ * the error instead.
  */
 export async function listDisruptions(
   filters?: DisruptionFilters
 ): Promise<DisruptionListResponse> {
-  try {
-    const { data } = await apiClient.get('/disruptions', { params: filters });
-    const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
-    const normalized = rawList.map(normalizeDisruption);
+  const { data } = await apiClient.get('/disruptions', { params: filters });
+  const rawList = Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : [];
+  const normalized = rawList.map(normalizeDisruption);
 
-    return {
-      data: normalized,
-      pagination: data?.pagination || { page: 1, limit: normalized.length, total: normalized.length, totalPages: 1 },
-    };
-  } catch (error: any) {
-    console.warn('Failed to fetch disruptions from backend:', error?.message);
-    return {
-      data: [],
-      pagination: { page: 1, limit: 20, total: 0, totalPages: 0 },
-    };
-  }
+  return {
+    data: normalized,
+    pagination: data?.pagination || { page: 1, limit: normalized.length, total: normalized.length, totalPages: 1 },
+  };
 }
 
 /**

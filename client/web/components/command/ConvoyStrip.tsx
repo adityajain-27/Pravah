@@ -26,13 +26,13 @@ export function ConvoyStrip() {
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-[12px] font-semibold text-neutral-800">
                 <IconTruck className="h-3.5 w-3.5 text-neutral-400" />
-                {v.license_plate ?? v.vehicle_id}
+                {v.reg_no ?? v.vehicle_id}
               </span>
               <span className="text-[10.5px] font-semibold uppercase tracking-wide text-neutral-500">
                 {(v.status ?? "unknown").replace(/_/g, " ").toLowerCase()}
               </span>
             </div>
-            <p className="mt-1.5 truncate text-[11px] text-neutral-400">{v.vehicle_type ?? "—"}</p>
+            <p className="mt-1.5 truncate text-[11px] text-neutral-400">{v.type?.replace(/_/g, " ") ?? "—"}</p>
             <p className="truncate text-[11px] text-neutral-400">
               {v.current_driver ? v.current_driver.name : "Unassigned"}
             </p>

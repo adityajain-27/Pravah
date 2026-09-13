@@ -1,67 +1,92 @@
 import { apiClient } from './api';
 
+// ── Types matching the real endpoints ───────────────────────────
+// A driver's alert feed is two tables joined server-side:
+//   notifications — the per-user delivery row (read_at, channel, language)
+//   alerts        — the event itself (type, severity, disruption_id)
+// The old version of this file invented `title`/`body`/`acknowledged`
+// fields; none of those columns exist. Alert has no text at all (see
+// schema.prisma::Alert), so the human-readable line is composed here from
+// type + severity rather than read from a column that isn't there.
+
+export type AlertType = 'blocked_road' | 'high_risk' | 'delay' | 'district_cutoff';
+export type AlertSeverity = 'info' | 'warning' | 'critical' | 'emergency';
+export type NotificationChannel = 'ws' | 'push' | 'sms';
+
 export interface Alert {
   alert_id: number;
-  disruption_id?: number;
-  trip_id?: number;
-  title: string;
-  body: string;
-  severity: 'critical' | 'high' | 'medium' | 'low';
-  channel: 'ws' | 'push' | 'sms';
-  acknowledged: boolean;
+  type: AlertType;
+  severity: AlertSeverity;
+  disruption_id: number | null;
+  trip_id: number | null;
+  zone_id: number | null;
   created_at: string;
-  disruption?: {
-    type: string;
-    status: string;
-    location_name?: string;
-    confidence?: number;
-  };
 }
 
-// ── GET /alerts/mine ───────────────────────────────────────────
-export async function getMyAlerts(): Promise<Alert[]> {
-  try {
-    const { data } = await apiClient.get('/alerts/mine');
-    const items = data?.data?.rows || data?.data || [];
-    return Array.isArray(items) ? items : [];
-  } catch {
-    return [
-      {
-        alert_id: 1,
-        disruption_id: 42,
-        title: 'Landslide on NH-27 near Jatinga Km 218',
-        body: 'Critical blockage detected. Alternate route via Umrangso available. ETA impact: +2h 15m.',
-        severity: 'critical',
-        channel: 'push',
-        acknowledged: false,
-        created_at: new Date(Date.now() - 12 * 60000).toISOString(),
-        disruption: { type: 'landslide', status: 'active', confidence: 0.92 },
-      },
-      {
-        alert_id: 2,
-        disruption_id: 43,
-        title: 'Heavy rainfall warning: Haflong sector',
-        body: 'IMD prediction: 85mm rainfall in next 6h. Risk of flash flooding on NH-54 approach.',
-        severity: 'high',
-        channel: 'push',
-        acknowledged: false,
-        created_at: new Date(Date.now() - 45 * 60000).toISOString(),
-        disruption: { type: 'flood', status: 'monitoring', confidence: 0.78 },
-      },
-      {
-        alert_id: 3,
-        title: 'Road surface degradation: NH-6 Barapani',
-        body: 'Pothole cluster detected near km 34. Reduce speed to 30 km/h.',
-        severity: 'medium',
-        channel: 'push',
-        acknowledged: true,
-        created_at: new Date(Date.now() - 3 * 3600000).toISOString(),
-      },
-    ];
-  }
+/** One row of the driver's own feed: the notification plus its alert. */
+export interface DriverAlert {
+  notification_id: number;
+  alert_id: number | null;
+  channel: NotificationChannel;
+  /** null until the driver opens it — this is what "acknowledged" means here. */
+  read_at: string | null;
+  created_at: string;
+  alert: Alert | null;
 }
 
-// ── PATCH /alerts/:id/ack ──────────────────────────────────────
-export async function acknowledgeAlert(alertId: number): Promise<void> {
-  try { await apiClient.patch(`/alerts/${alertId}/ack`); } catch {}
+// ── GET /notifications/me ──────────────────────────────────────
+// There is no GET /alerts/mine — the old code called it, got a 400 (the
+// path fell through to GET /alerts/:id and "mine" failed uuid/int
+// validation), and silently returned three hardcoded alerts about
+// landslides on NH-27. /notifications/me is the real per-driver feed
+// (notification.routes.js), scoped to the caller server-side.
+//
+// Errors propagate: an empty feed and a broken connection have to look
+// different on screen.
+export async function getMyAlerts(): Promise<DriverAlert[]> {
+  const { data } = await apiClient.get('/notifications/me', { params: { limit: 50 } });
+  const items = data?.data ?? [];
+  return Array.isArray(items) ? items : [];
+}
+
+// ── GET /alerts ────────────────────────────────────────────────
+// The district-wide feed, for when the driver has no personal
+// notifications yet. Every authenticated role may read it
+// (alerts.routes.js), drivers included.
+export async function listAlerts(limit = 50): Promise<Alert[]> {
+  const { data } = await apiClient.get('/alerts', { params: { limit } });
+  const items = data?.data ?? [];
+  return Array.isArray(items) ? items : [];
+}
+
+// ── PATCH /notifications/:id/read ──────────────────────────────
+// Was PATCH /alerts/:id/ack, which doesn't exist, wrapped in an empty
+// catch — so "Acknowledge" ticked the UI and persisted nothing. Keyed by
+// notification_id, not alert_id: the read receipt belongs to this driver's
+// delivery row, not to the shared alert.
+export async function acknowledgeAlert(notificationId: number): Promise<void> {
+  await apiClient.patch(`/notifications/${notificationId}/read`);
+}
+
+// ── Display helpers ────────────────────────────────────────────
+// Alert carries no title/body column, so the label comes from the enum.
+
+const TYPE_LABEL: Record<AlertType, string> = {
+  blocked_road: 'Road blocked',
+  high_risk: 'High-risk stretch',
+  delay: 'Delay expected',
+  district_cutoff: 'District cut off',
+};
+
+export function alertTitle(alert: Alert | null): string {
+  if (!alert) return 'Alert';
+  return TYPE_LABEL[alert.type] ?? alert.type.replace(/_/g, ' ');
+}
+
+export function alertBody(alert: Alert | null): string {
+  if (!alert) return '';
+  const parts: string[] = [];
+  if (alert.disruption_id) parts.push(`Disruption #${alert.disruption_id}`);
+  if (alert.trip_id) parts.push(`affects your trip TR-${alert.trip_id}`);
+  return parts.length ? parts.join(' — ') : `Severity: ${alert.severity}`;
 }

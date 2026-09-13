@@ -1,6 +1,8 @@
 import { logger } from "../../config/logger.js";
 import { AppError } from "../../shared/errors/app.error.js";
 import * as osrmClient from "../../integrations/osrm/osrm.client.js";
+import { emitToUser } from "../../integrations/websocket/ws.emitter.js";
+import { sendPush } from "../../integrations/push/fcm.client.js";
 import * as repo from "./deliveries.repository.js";
 
 // planned_segment_ids is BigInt[] in Postgres/Prisma — BigInt doesn't
@@ -10,11 +12,26 @@ import * as repo from "./deliveries.repository.js";
 // separate raw-SQL fetch (repo.findPlannedRoutes) every call site below
 // merges in explicitly, so the key always exists in the response even
 // when there's genuinely no route yet (null, not missing).
-function present(trip, routeRow) {
+function present(trip, routeRow, endpointRow) {
   if (!trip) return trip;
   return {
     ...trip,
     planned_segment_ids: trip.planned_segment_ids?.map((n) => n.toString()) ?? null,
+    // Origin/destination for the driver app's trip card — place names plus
+    // raw coordinates, from repo.findTripEndpoints (the shipment's Points,
+    // which are Unsupported() columns and so invisible to the typed
+    // client's `shipment` include above).
+    origin_name: endpointRow?.origin_name ?? null,
+    destination_name: endpointRow?.dest_name ?? null,
+    origin: endpointRow?.origin_lat != null
+      ? { lat: endpointRow.origin_lat, lng: endpointRow.origin_lng }
+      : null,
+    destination: endpointRow?.dest_lat != null
+      ? { lat: endpointRow.dest_lat, lng: endpointRow.dest_lng }
+      : null,
+    // Straight from ST_Length on the planned route — null until a route
+    // has actually been computed (pgRouting fallback writes no geometry).
+    distance_km: routeRow?.distance_km != null ? Number(routeRow.distance_km.toFixed(1)) : null,
     planned_route_geom: routeRow?.planned_route_geom ? JSON.parse(routeRow.planned_route_geom) : null,
     // current_route_geom is a live re-route from the vehicle's current
     // position — no endpoint recomputes this yet, so it's always null for
@@ -32,7 +49,7 @@ function present(trip, routeRow) {
 // a route_requests entry. Failure here (missing geometry, both engines
 // unreachable) never blocks trip creation — Plan.md §7.2's "degrade
 // gracefully" stance, same as routing.service.js's own fallback chain.
-async function computeAndPersistRoute(trip_id, shipment_id, vehicle) {
+async function computeAndPersistRoute(trip_id, shipment_id, vehicle, departAt) {
   const coords = await repo.getShipmentCoords(shipment_id);
   if (!coords) {
     logger.warn({ trip_id, shipment_id }, "shipment has no origin/destination geometry — trip created without a planned route");
@@ -57,6 +74,7 @@ async function computeAndPersistRoute(trip_id, shipment_id, vehicle) {
         geometry: bestOsrmRoute.geometry ?? null,
         segmentIds,
         duration_s: bestOsrmRoute.duration != null ? Math.round(bestOsrmRoute.duration) : null,
+        departAt,
       });
       return;
     }
@@ -77,7 +95,12 @@ async function computeAndPersistRoute(trip_id, shipment_id, vehicle) {
   // pgRouting's path is a segment_id list, not a ready LineString (same
   // gap noted in routing.service.js) — geometry stays null, only
   // segment_ids/eta get written.
-  await repo.setPlannedRoute(trip_id, { geometry: null, segmentIds: pg.path, duration_s: pg.duration_s });
+  await repo.setPlannedRoute(trip_id, {
+    geometry: null,
+    segmentIds: pg.path,
+    duration_s: pg.duration_s,
+    departAt,
+  });
 }
 
 function presentGpsPing(ping) {
@@ -85,7 +108,7 @@ function presentGpsPing(ping) {
   return { ...ping, id: ping.id.toString() };
 }
 
-export async function createTrip({ shipment_id, vehicle_id, driver_id }) {
+export async function createTrip({ shipment_id, vehicle_id, driver_id, scheduled_departure_at }) {
   const shipment = await repo.findPendingShipment(shipment_id);
   if (!shipment) throw AppError.notFound("Shipment not found");
   if (shipment.status !== "pending") {
@@ -108,10 +131,10 @@ export async function createTrip({ shipment_id, vehicle_id, driver_id }) {
     throw AppError.badRequest(`User ${driver.name} does not have the driver role`);
   }
 
-  const trip = await repo.create({ shipment_id, vehicle_id, driver_id });
+  const trip = await repo.create({ shipment_id, vehicle_id, driver_id, scheduled_departure_at });
 
   try {
-    await computeAndPersistRoute(trip.trip_id, shipment_id, vehicle);
+    await computeAndPersistRoute(trip.trip_id, shipment_id, vehicle, scheduled_departure_at);
   } catch (err) {
     // Route computation is best-effort — the trip itself is already
     // committed (shipment/vehicle cascades included), so a failure here
@@ -121,8 +144,67 @@ export async function createTrip({ shipment_id, vehicle_id, driver_id }) {
   }
 
   const withRoute = await repo.findById(trip.trip_id);
-  const routeRow = (await repo.findPlannedRoutes([trip.trip_id])).get(trip.trip_id);
-  return present(withRoute, routeRow);
+  const [routeRow, endpointRow] = await Promise.all([
+    repo.findPlannedRoutes([trip.trip_id]).then((m) => m.get(trip.trip_id)),
+    repo.findTripEndpoints([trip.trip_id]).then((m) => m.get(trip.trip_id)),
+  ]);
+  const result = present(withRoute, routeRow, endpointRow);
+
+  // Tell the driver, best-effort — a failed notification must not fail an
+  // otherwise-committed assignment, same stance as route computation above.
+  try {
+    await notifyDriverOfAssignment(result);
+  } catch (err) {
+    logger.error({ err, trip_id: trip.trip_id }, "driver assignment notification failed — trip still created");
+  }
+
+  return result;
+}
+
+// Push the new assignment straight at the driver over both channels the
+// app already listens on:
+//   ws   — "trip:assigned" on their user:<id> room, for a driver with the
+//          app open (picked up by client/mobile/src/services/socket.ts)
+//   push — FCM, for a driver with the app backgrounded/closed
+//
+// Deliberately NOT routed through notification.service.js#fanOutForAlert:
+// that path requires an Alert row, and AlertType has no "trip_assigned"
+// value — adding one is an enum migration for what is a direct, one-
+// recipient message, not a geofenced disruption broadcast. So this sends
+// direct and writes no Alert/Notification row.
+async function notifyDriverOfAssignment(trip) {
+  const route = [trip.origin_name, trip.destination_name].filter(Boolean).join(" → ");
+  const departs = trip.scheduled_departure_at
+    ? new Date(trip.scheduled_departure_at).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null;
+
+  emitToUser(trip.driver_id, "trip:assigned", {
+    trip_id: trip.trip_id,
+    status: trip.status,
+    origin_name: trip.origin_name,
+    destination_name: trip.destination_name,
+    scheduled_departure_at: trip.scheduled_departure_at,
+    eta_p90: trip.eta_p90,
+    distance_km: trip.distance_km,
+  });
+
+  const driverToken = await repo.findDriverFcmToken(trip.driver_id);
+  if (!driverToken) return;
+
+  await sendPush({
+    token: driverToken,
+    title: "New trip assigned",
+    body: departs
+      ? `${route || `Trip #${trip.trip_id}`} — depart ${departs}`
+      : `${route || `Trip #${trip.trip_id}`} — depart now`,
+    data: { trip_id: trip.trip_id, type: "trip_assigned" },
+  });
 }
 
 // A driver only ever sees their own trips, regardless of what they pass
@@ -144,8 +226,17 @@ export async function listTrips({ page, limit, status, driver_id, vehicle_id }, 
     repo.count({ where, districtId }),
   ]);
 
-  const routeMap = await repo.findPlannedRoutes(rows.map((r) => r.trip_id));
-  return { rows: rows.map((r) => present(r, routeMap.get(r.trip_id))), page, limit, total };
+  const tripIds = rows.map((r) => r.trip_id);
+  const [routeMap, endpointMap] = await Promise.all([
+    repo.findPlannedRoutes(tripIds),
+    repo.findTripEndpoints(tripIds),
+  ]);
+  return {
+    rows: rows.map((r) => present(r, routeMap.get(r.trip_id), endpointMap.get(r.trip_id))),
+    page,
+    limit,
+    total,
+  };
 }
 
 // Shared "can this user see this trip" check: staff roles are
@@ -160,11 +251,15 @@ export async function getTripForUser(trip_id, requester, scope) {
     throw AppError.notFound("Trip not found");
   }
 
-  const [latestPing, routeRow] = await Promise.all([
+  const [latestPing, routeRow, endpointRow] = await Promise.all([
     repo.findLatestGpsPing(trip_id),
     repo.findPlannedRoutes([trip_id]).then((m) => m.get(trip_id)),
+    repo.findTripEndpoints([trip_id]).then((m) => m.get(trip_id)),
   ]);
-  return { ...present(trip, routeRow), latest_gps_ping: presentGpsPing(latestPing) };
+  return {
+    ...present(trip, routeRow, endpointRow),
+    latest_gps_ping: presentGpsPing(latestPing),
+  };
 }
 
 
@@ -179,15 +274,16 @@ export async function updateTripStatus(trip_id, requester, status) {
     throw AppError.conflict("Trip is already delivered; its status can no longer change");
   }
 
-  if (status === "delivered") {
-    // Cascades: actual_arrived_at stamped, shipment -> delivered,
-    // vehicle -> available. See deliveries.repository.js#markDelivered.
-    const updated = await repo.markDelivered(trip_id, trip.shipment_id, trip.vehicle_id);
-    const routeRow = (await repo.findPlannedRoutes([trip_id])).get(trip_id);
-    return present(updated, routeRow);
-  }
+  const updated =
+    status === "delivered"
+      ? // Cascades: actual_arrived_at stamped, shipment -> delivered,
+        // vehicle -> available. See deliveries.repository.js#markDelivered.
+        await repo.markDelivered(trip_id, trip.shipment_id, trip.vehicle_id)
+      : await repo.updateStatus(trip_id, status);
 
-  const updated = await repo.updateStatus(trip_id, status);
-  const routeRow = (await repo.findPlannedRoutes([trip_id])).get(trip_id);
-  return present(updated, routeRow);
+  const [routeRow, endpointRow] = await Promise.all([
+    repo.findPlannedRoutes([trip_id]).then((m) => m.get(trip_id)),
+    repo.findTripEndpoints([trip_id]).then((m) => m.get(trip_id)),
+  ]);
+  return present(updated, routeRow, endpointRow);
 }
