@@ -284,14 +284,19 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   logger.info({ lon, lat, bufferM, speedFactor }, "Processing new disruption with buffer and re-routing");
 
   // 2 & 3. Create disruption in DB with 1km buffer geom and reduce speeds of impacted segments
-  const { disruption, impactedSegments, impactedSegmentIds, impactedNodes } = await prisma.$transaction(
+  const { disruption, impactedSegments, impactedSegmentIds, impactedNodes, snappedInfo } = await prisma.$transaction(
     async (tx) => {
+      // Snap to nearest road segment within 1.5km to ensure buffer anchors onto the actual road
+      const snapped = await repo.snapToNearestRoad(tx, { lon, lat, maxDistanceM: 1500 });
+      const centerLon = snapped ? snapped.snapped_lon : lon;
+      const centerLat = snapped ? snapped.snapped_lat : lat;
+
       // Create disruption with 1km buffer
       const disRow = await repo.createWith1KmBuffer(tx, {
         type: dto.type || "landslide",
         severity: dto.severity || "critical",
-        lon,
-        lat,
+        lon: centerLon,
+        lat: centerLat,
         bufferM,
         zone_id: dto.zone_id ?? null,
         source_ref: dto.source_ref ?? null,
@@ -305,11 +310,17 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
           buffer_m: bufferM,
           speed_factor: speedFactor,
           reported_by: requester?.id ?? null,
+          snapped_to_road: !!snapped,
+          snapped_segment_id: snapped?.segment_id ?? null,
+          snapped_segment_name: snapped?.name ?? null,
+          snap_distance_m: snapped?.snap_distance_m ?? 0,
+          original_coordinates: { lon, lat },
+          buffer_center_coordinates: { lon: centerLon, lat: centerLat },
         },
       });
 
-      // Find intersecting segments and nodes within the 1km buffer
-      const segments = await repo.findImpactedSegmentsAndNodes(tx, { lon, lat, bufferM });
+      // Find intersecting segments and nodes within the 1km buffer around the road center
+      const segments = await repo.findImpactedSegmentsAndNodes(tx, { lon: centerLon, lat: centerLat, bufferM });
       const segmentIds = segments.map((s) => s.segment_id);
 
       // Collect impacted node IDs
@@ -334,6 +345,20 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
         impactedSegments: segments,
         impactedSegmentIds: segmentIds,
         impactedNodes: nodes,
+        snappedInfo: snapped
+          ? {
+              snapped: true,
+              snapped_segment_id: snapped.segment_id,
+              segment_name: snapped.name,
+              snap_distance_m: +snapped.snap_distance_m.toFixed(1),
+              snapped_point: { lon: centerLon, lat: centerLat },
+              original_point: { lon, lat },
+            }
+          : {
+              snapped: false,
+              snap_distance_m: 0,
+              original_point: { lon, lat },
+            },
       };
     },
     { timeout: 30000, maxWait: 10000 }
@@ -342,10 +367,11 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   logger.info(
     {
       disruption_id: disruption.disruption_id,
+      snapped: snappedInfo.snapped,
       impactedSegmentsCount: impactedSegmentIds.length,
       impactedNodesCount: impactedNodes.length,
     },
-    "Disruption saved with 1km buffer and segment speeds reduced"
+    "Disruption saved with road-snapped 1km buffer and segment speeds reduced"
   );
 
   // 4. Query all segments where speed coefficient is not 1 (current_speed < base_speed)
@@ -369,7 +395,12 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   const webhookRes = await osrmClient.sendDisruptionWebhook(webhookPayload);
 
   // 5. Find all trucks which were using those segments
-  const affectedTrips = await repo.findTrucksOnSegments(prisma, impactedSegmentIds, { lon, lat, bufferM });
+  const centerPoint = snappedInfo.snapped ? snappedInfo.snapped_point : { lon, lat };
+  const affectedTrips = await repo.findTrucksOnSegments(prisma, impactedSegmentIds, {
+    lon: centerPoint.lon,
+    lat: centerPoint.lat,
+    bufferM,
+  });
   logger.info({ affectedTrucksCount: affectedTrips.length }, "Found trucks using impacted segments");
 
   // 6. Send each truck 1 by 1 (1 truck at a time) to OSRM for re-routing
@@ -527,6 +558,7 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
 
   return {
     disruption: present(disruption),
+    snapped_road: snappedInfo,
     buffer_km: bufferM / 1000,
     impacted_segments_count: impactedSegmentIds.length,
     impacted_nodes_count: impactedNodes.length,

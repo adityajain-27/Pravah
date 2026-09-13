@@ -252,6 +252,35 @@ export async function findAffectedTrips(segmentIds) {
 // ---------------------------------------------------------------------------
 
 /**
+ * Snaps (lon, lat) to the closest point on the nearest road segment within maxDistanceM (default 1.5km).
+ * This fixes the issue of user clicking slightly off-road at broader zoom levels.
+ */
+export async function snapToNearestRoad(tx, { lon, lat, maxDistanceM = 1500 }) {
+  const rows = await tx.$queryRaw`
+    WITH pt AS (
+      SELECT ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326) AS geom
+    ),
+    nearest AS (
+      SELECT s.segment_id::text AS segment_id,
+             s.name,
+             ST_ClosestPoint(s.geom, pt.geom) AS snapped_geom,
+             ST_Distance(s.geom::geography, pt.geom::geography) AS dist_m
+        FROM road_segments s, pt
+       WHERE ST_DWithin(s.geom::geography, pt.geom::geography, ${maxDistanceM})
+       ORDER BY dist_m ASC
+       LIMIT 1
+    )
+    SELECT segment_id,
+           name,
+           dist_m::float8 AS snap_distance_m,
+           ST_X(snapped_geom) AS snapped_lon,
+           ST_Y(snapped_geom) AS snapped_lat
+      FROM nearest;
+  `;
+  return rows[0] ?? null;
+}
+
+/**
  * Creates a disruption row storing the 1km geodesic buffer polygon as its geom attribute.
  */
 export async function createWith1KmBuffer(tx, {
