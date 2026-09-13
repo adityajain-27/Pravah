@@ -271,6 +271,7 @@ model RoadSegment {
   osm_nodes        SegmentOsmNode[]
   field_reports    FieldReport[]
   risk_scores      RiskScore[]
+  disruption_predictions SegmentDisruptionPrediction[]
 
   @@index([source_node])
   @@index([target_node])
@@ -510,6 +511,33 @@ model RiskScore {
 
   @@index([segment_id])
   @@map("risk_scores")
+}
+
+model SegmentDisruptionPrediction {
+  id                             BigInt    @id @default(autoincrement())
+  segment_id                     BigInt
+  route_name                     String?   @db.VarChar(100)
+  ts                             DateTime  @default(now()) @db.Timestamptz()
+  valid_until                    DateTime? @db.Timestamptz()
+  horizon_h                      String    @default("24h") @db.VarChar(10)
+  flood_probability              Decimal   @db.Decimal(5, 4)
+  landslide_probability          Decimal   @db.Decimal(5, 4)
+  heavy_rain_probability         Decimal   @db.Decimal(5, 4)
+  overall_disruption_probability Decimal   @db.Decimal(5, 4)
+  risk_level                     String    @db.VarChar(20)
+  expected_impact                String    @db.VarChar(20)
+  recommendation                 String    @db.VarChar(50)
+  reasons                        Json      @default("[]")
+  model_version                  String?   @default("v1-xgboost-prod") @db.VarChar(50)
+  created_at                     DateTime  @default(now()) @db.Timestamptz()
+
+  segment RoadSegment @relation(fields: [segment_id], references: [segment_id], onDelete: Cascade)
+
+  @@index([segment_id])
+  @@index([ts(sort: Desc)])
+  @@index([segment_id, ts(sort: Desc)])
+  @@index([risk_level])
+  @@map("segment_disruption_predictions")
 }
 
 // =====================================================================
