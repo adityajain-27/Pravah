@@ -2,9 +2,56 @@ import { z } from "zod";
 
 export const DISRUPTION_STATUSES = ["active", "monitoring", "resolved"];
 export const EVIDENCE_SOURCE_TYPES = ["field_report", "weather", "fleet_telemetry", "ml_prediction", "news"];
-// Re-exported from field-reports for consistency — a disruption's type is
-// always one of the same 5 values a field report can be classified as.
-export const DISRUPTION_TYPES = ["landslide", "flood", "road_damage", "bridge_damage", "congestion"];
+// Re-exported from schema.prisma DisruptionOrReportType enum
+export const DISRUPTION_TYPES = [
+  "landslide",
+  "flood",
+  "road_damage",
+  "bridge_damage",
+  "congestion",
+  "road_blockage",
+  "traffic_disruption",
+  "other",
+];
+
+export const createDisruptionSchema = z
+  .object({
+    lon: z.coerce.number().min(-180).max(180).optional(),
+    lat: z.coerce.number().min(-90).max(90).optional(),
+    lng: z.coerce.number().min(-180).max(180).optional(),
+    latitude: z.coerce.number().min(-90).max(90).optional(),
+    longitude: z.coerce.number().min(-180).max(180).optional(),
+    coordinates: z
+      .union([
+        z.array(z.coerce.number()).length(2),
+        z.object({
+          lat: z.coerce.number().min(-90).max(90),
+          lng: z.coerce.number().min(-180).max(180).optional(),
+          lon: z.coerce.number().min(-180).max(180).optional(),
+        }),
+      ])
+      .optional(),
+    type: z.enum(DISRUPTION_TYPES).default("landslide"),
+    severity: z.enum(["unknown", "low", "medium", "high", "critical"]).default("critical"),
+    buffer_km: z.coerce.number().positive().default(1),
+    buffer_m: z.coerce.number().positive().optional(),
+    speed_factor: z.coerce.number().positive().max(1).default(0.007),
+    speed_reduction_percent: z.coerce.number().positive().optional(),
+    title: z.string().max(255).optional(),
+    description: z.string().optional(),
+    source_ref: z.string().max(255).optional(),
+    zone_id: z.coerce.number().int().positive().optional(),
+    started_at: z.coerce.date().optional(),
+    expected_clear_at: z.coerce.date().optional(),
+  })
+  .refine(
+    (data) => {
+      const hasDirect = (data.lat ?? data.latitude) != null && (data.lon ?? data.lng ?? data.longitude) != null;
+      const hasCoords = data.coordinates != null;
+      return hasDirect || hasCoords;
+    },
+    { message: "Coordinates (lat and lon, or coordinates array [lon, lat]) are required" }
+  );
 
 export const idParamSchema = z.object({
   id: z.coerce.number().int().positive(),

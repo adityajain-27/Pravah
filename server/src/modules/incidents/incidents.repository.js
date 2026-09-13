@@ -202,6 +202,19 @@ export async function upsertSegmentState(tx, segment_id, { status, confidence })
   `;
 }
 
+export async function bulkUpsertSegmentState(tx, segmentIds, { status, confidence }) {
+  if (!segmentIds || !segmentIds.length) return;
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+  await tx.$executeRaw`
+    INSERT INTO segment_state (segment_id, status, confidence, updated_at)
+    SELECT unnest(${segBigInts}::bigint[]), ${status}::"SegmentStatus", ${confidence}, now()
+    ON CONFLICT (segment_id) DO UPDATE
+      SET status = EXCLUDED.status,
+          confidence = EXCLUDED.confidence,
+          updated_at = now()
+  `;
+}
+
 // --- impact calculator -----------------------------------------------------
 
 export async function segmentsWithinBuffer(tx, disruption_id, bufferM) {
@@ -232,4 +245,214 @@ export async function findAffectedTrips(segmentIds) {
      WHERE status IN ('assigned', 'in_transit', 'delayed')
        AND planned_segment_ids && ${segmentIds}::bigint[]
   `;
+}
+
+// ---------------------------------------------------------------------------
+// 1km Buffer Disruption, Speed Reduction & Truck Rerouting helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates a disruption row storing the 1km geodesic buffer polygon as its geom attribute.
+ */
+export async function createWith1KmBuffer(tx, {
+  type,
+  severity,
+  lon,
+  lat,
+  bufferM = 1000,
+  zone_id = null,
+  source_ref = null,
+  confidence = 0.95,
+  breakdown = null,
+  started_at = new Date(),
+  expected_clear_at = null,
+}) {
+  const bdJson = JSON.stringify(
+    breakdown || {
+      authority: 0.95,
+      reliability: 0.9,
+      type: `${type}_${bufferM}m_buffer`,
+      created_at: new Date().toISOString(),
+    }
+  );
+
+  const rows = await tx.$queryRaw`
+    WITH buf AS (
+      SELECT ST_Buffer(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${bufferM})::geometry AS geom
+    )
+    INSERT INTO disruptions (
+      type, severity, status, geom, zone_id, source_ref,
+      confidence, confidence_breakdown, affected_segment_ids, started_at, expected_clear_at
+    )
+    SELECT
+      ${type}::"DisruptionOrReportType",
+      ${severity}::"Severity",
+      'active'::"DisruptionStatus",
+      buf.geom,
+      ${zone_id ?? null},
+      ${source_ref ?? null},
+      ${confidence},
+      ${bdJson}::jsonb,
+      ARRAY[]::bigint[],
+      ${started_at},
+      ${expected_clear_at}
+    FROM buf
+    RETURNING disruption_id, type, severity, status, ST_AsGeoJSON(geom) AS geom,
+              zone_id, confidence::float8 AS confidence, confidence_breakdown,
+              affected_segment_ids, started_at, expected_clear_at, resolved_at;
+  `;
+  return rows[0];
+}
+
+/**
+ * Finds all road_segments intersecting the 1km buffer around (lon, lat).
+ */
+export async function findImpactedSegmentsAndNodes(tx, { lon, lat, bufferM = 1000 }) {
+  const rows = await tx.$queryRaw`
+    SELECT s.segment_id::text AS segment_id,
+           s.source_node::text AS source_node,
+           s.target_node::text AS target_node,
+           s.base_speed::float8 AS base_speed,
+           s.current_speed::float8 AS current_speed
+      FROM road_segments s
+     WHERE ST_Intersects(
+       s.geom,
+       ST_Buffer(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${bufferM})::geometry
+     );
+  `;
+  return rows;
+}
+
+/**
+ * Reduces current_speed of specified segments to a fraction (e.g. 0.007 for 0.7%) of base_speed.
+ */
+export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
+  if (!segmentIds || !segmentIds.length) return [];
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+
+  const rows = await tx.$queryRaw`
+    UPDATE road_segments
+       SET base_speed = COALESCE(base_speed, practical_speed_kmh, 30.0),
+           current_speed = GREATEST(0.10, ROUND(COALESCE(base_speed, practical_speed_kmh, 30.0) * ${speedFactor}, 2))
+     WHERE segment_id = ANY(${segBigInts}::bigint[])
+    RETURNING segment_id::text AS segment_id,
+              source_node::text AS source_node,
+              target_node::text AS target_node,
+              base_speed::float8 AS base_speed,
+              current_speed::float8 AS current_speed;
+  `;  return rows;
+}
+
+/**
+ * Queries all segments in the network where the speed coefficient is not 1 (current_speed < base_speed).
+ */
+export async function findAllNonUnitSpeedSegments(db = prisma) {
+  const rows = await db.$queryRaw`
+    SELECT s.segment_id::text AS segment_id,
+           s.source_node::text AS from_node,
+           s.target_node::text AS to_node,
+           s.base_speed::float8 AS base_speed,
+           s.current_speed::float8 AS current_speed,
+           ROUND((s.current_speed / NULLIF(s.base_speed, 0))::numeric, 4)::float8 AS speed_coefficient,
+           GREATEST(1.0, ROUND(s.current_speed::numeric, 2))::float8 AS speed
+      FROM road_segments s
+     WHERE s.current_speed IS NOT NULL
+       AND s.base_speed IS NOT NULL
+       AND s.current_speed < s.base_speed
+       AND s.source_node IS NOT NULL
+       AND s.target_node IS NOT NULL
+     ORDER BY s.segment_id ASC;
+  `;
+  return rows;
+}
+
+/**
+ * Finds all active trucks (trips) whose planned_segment_ids overlap the impacted segments,
+ * or whose route geometry intersects the 1km disruption buffer.
+ */
+export async function findTrucksOnSegments(db = prisma, segmentIds, { lon, lat, bufferM = 1000 }) {
+  const segBigInts = (segmentIds || []).map((id) => BigInt(id));
+
+  const rows = await db.$queryRaw`
+    SELECT t.trip_id,
+           t.shipment_id,
+           t.vehicle_id,
+           t.driver_id,
+           t.status,
+           t.planned_segment_ids,
+           v.reg_no,
+           v.type AS vehicle_type,
+           ST_AsGeoJSON(t.planned_route_geom) AS planned_route_geom,
+           ST_AsGeoJSON(t.current_route_geom) AS current_route_geom,
+           ST_X(s.origin_geom) AS origin_lng,
+           ST_Y(s.origin_geom) AS origin_lat,
+           ST_X(s.dest_geom)   AS dest_lng,
+           ST_Y(s.dest_geom)   AS dest_lat
+      FROM trips t
+      LEFT JOIN vehicles v ON v.vehicle_id = t.vehicle_id
+      LEFT JOIN shipments s ON s.shipment_id = t.shipment_id
+     WHERE t.status IN ('assigned', 'in_transit', 'delayed')
+       AND (
+         (${segBigInts.length > 0} AND t.planned_segment_ids && ${segBigInts}::bigint[])
+         OR (
+           t.planned_route_geom IS NOT NULL
+           AND ST_Intersects(
+             t.planned_route_geom,
+             ST_Buffer(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${bufferM})::geometry
+           )
+         )
+       )
+     ORDER BY t.trip_id ASC;
+  `;
+  return rows;
+}
+
+/**
+ * Matches OSM node IDs returned by OSRM to road_segments IDs.
+ */
+export async function matchOsmNodesToSegments(db = prisma, nodeIds) {
+  if (!nodeIds || nodeIds.length < 2) return [];
+  const pairs = [];
+  for (let i = 0; i < nodeIds.length - 1; i++) {
+    pairs.push(BigInt(nodeIds[i]));
+    pairs.push(BigInt(nodeIds[i + 1]));
+  }
+
+  const rows = await db.$queryRaw`
+    SELECT DISTINCT segment_id::text AS segment_id
+      FROM segment_osm_nodes
+     WHERE osm_node_id = ANY(${pairs}::bigint[]);
+  `;
+  return rows.map((r) => BigInt(r.segment_id));
+}
+
+/**
+ * Updates a trip with its newly re-routed geometry, updated segment IDs, and recalculated ETA.
+ */
+export async function updateTripReroute(tx = prisma, trip_id, { geometry, segmentIds, duration_s }) {
+  const segmentIdArray = (segmentIds ?? []).map((id) => id.toString());
+  const now = Date.now();
+  const eta = duration_s != null ? new Date(now + duration_s * 1000 * 1.15) : null;
+  const eta_p90 = duration_s != null ? new Date(now + duration_s * 1000 * 1.4) : null;
+
+  if (geometry) {
+    await tx.$executeRaw`
+      UPDATE trips
+         SET current_route_geom  = ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geometry)}), 4326),
+             planned_segment_ids = ${segmentIdArray}::bigint[],
+             eta                 = ${eta},
+             eta_p90             = ${eta_p90}
+       WHERE trip_id = ${trip_id};
+    `;
+  } else {
+    await tx.$executeRaw`
+      UPDATE trips
+         SET planned_segment_ids = ${segmentIdArray}::bigint[],
+             eta                 = ${eta},
+             eta_p90             = ${eta_p90}
+       WHERE trip_id = ${trip_id};
+    `;
+  }
+
+  return { trip_id, eta, eta_p90 };
 }
