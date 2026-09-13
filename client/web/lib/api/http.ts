@@ -2,6 +2,7 @@
 
 import { API_BASE_URL } from "@/lib/config";
 import { useAuthStore } from "@/store/authStore";
+import { refreshSession } from "./refresh";
 
 export class ApiError extends Error {
   status: number;
@@ -14,29 +15,6 @@ export class ApiError extends Error {
     this.code = code;
     this.details = details;
   }
-}
-
-// Single-flight refresh: if five components 401 in the same tick, they
-// should share one refresh call, not fire five separate rotations against
-// auth.service.js#refresh (which would trip its reuse-detection and kill
-// the whole session — see claimTokenForRotation in auth.repository.js).
-let refreshInFlight: Promise<string | null> | null = null;
-
-function refreshAccessToken(): Promise<string | null> {
-  if (!refreshInFlight) {
-    refreshInFlight = fetch("/api/auth/refresh", { method: "POST" })
-      .then(async (res) => {
-        if (!res.ok) return null;
-        const payload = await res.json();
-        useAuthStore.getState()._setSession(payload.data.access_token, payload.data.user);
-        return payload.data.access_token as string;
-      })
-      .catch(() => null)
-      .finally(() => {
-        refreshInFlight = null;
-      });
-  }
-  return refreshInFlight;
 }
 
 async function request<T>(path: string, init: RequestInit = {}, retried = false): Promise<T> {
@@ -57,10 +35,17 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
   // guard anyway rather than throwing on an empty body.
   const payload = await res.json().catch(() => null);
 
-  if (res.status === 401 && !retried && payload?.error?.code === "TOKEN_EXPIRED") {
-    const newToken = await refreshAccessToken();
-    if (newToken) return request<T>(path, init, true);
-    useAuthStore.setState({ status: "unauthenticated", user: null, accessToken: null });
+  // Retry once on ANY 401, not just TOKEN_EXPIRED: a request that fires
+  // before authStore#bootstrap has resolved goes out with no token at all
+  // and comes back "Bearer token required" (TOKEN_INVALID-shaped), which
+  // deserves the same "try a refresh, then retry" treatment as an actually
+  // expired token — the caller shouldn't have to know which case it hit.
+  // refreshSession() is shared with bootstrap() specifically so this can
+  // never race a second, independent refresh call against the rotating
+  // refresh token (see lib/api/refresh.ts).
+  if (res.status === 401 && !retried) {
+    const refreshed = await refreshSession();
+    if (refreshed) return request<T>(path, init, true);
   }
 
   if (!res.ok || payload?.ok === false) {
@@ -79,6 +64,7 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
 async function requestPaginated<T>(
   path: string,
   init: RequestInit = {},
+  retried = false,
 ): Promise<{ data: T; meta: { page: number; limit: number; total: number; pages: number; hasNext: boolean } }> {
   const token = useAuthStore.getState().accessToken;
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -90,6 +76,12 @@ async function requestPaginated<T>(
     },
   });
   const payload = await res.json().catch(() => null);
+
+  if (res.status === 401 && !retried) {
+    const refreshed = await refreshSession();
+    if (refreshed) return requestPaginated<T>(path, init, true);
+  }
+
   if (!res.ok || payload?.ok === false) {
     throw new ApiError(res.status, payload?.error?.code ?? "UNKNOWN", payload?.error?.message ?? "Request failed");
   }

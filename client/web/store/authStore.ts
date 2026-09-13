@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import type { AuthUser } from "@/lib/types/auth";
+import { refreshSession } from "@/lib/api/refresh";
 
 export type AuthStatus = "idle" | "loading" | "authenticated" | "unauthenticated";
 
@@ -33,17 +34,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   bootstrap: async () => {
     if (get().status === "authenticated" || get().status === "loading") return;
     set({ status: "loading" });
-    try {
-      const res = await fetch("/api/auth/refresh", { method: "POST" });
-      if (!res.ok) throw new Error("no session");
-      const payload = await res.json();
-      set({
-        status: "authenticated",
-        user: payload.data.user,
-        accessToken: payload.data.access_token,
-        error: null,
-      });
-    } catch {
+    // Goes through the same single-flight refreshSession() that
+    // lib/api/http.ts uses on a 401 — previously this called
+    // /api/auth/refresh directly, so a widget's request 401'ing at the same
+    // moment a page mounted could fire a second, concurrent refresh call.
+    // The refresh token rotates and is single-use, so the loser of that
+    // race got treated as a replay and the backend killed the whole
+    // session (TOKEN_REUSED) — the intermittent "token expired" reports.
+    const result = await refreshSession();
+    if (result) {
+      // refreshSession() already wrote accessToken/user into this store;
+      // just flip status now that we know it succeeded.
+      set({ status: "authenticated", error: null });
+    } else {
       set({ status: "unauthenticated", user: null, accessToken: null });
     }
   },
