@@ -10,6 +10,7 @@ import {
   fetchTrips,
 } from "@/lib/api/dispatch";
 import type { RoutePriority, Shipment, Trip, UserSummary, Vehicle } from "@/lib/types/api";
+import { TripRoutePanel } from "@/components/command/TripRoutePanel";
 import { IconTruck, IconClock, IconMapPin, IconCheck } from "@/components/marketing/icons";
 
 const PRIORITY_STYLE: Record<RoutePriority, string> = {
@@ -65,6 +66,10 @@ export default function DispatchPage() {
   const [assignError, setAssignError] = useState<string | null>(null);
   const [assigned, setAssigned] = useState<Trip | null>(null);
 
+  // Which trip's route is open on the board. Held as an id, not the object,
+  // so a refresh re-reads the fresh row instead of pinning a stale copy.
+  const [openTripId, setOpenTripId] = useState<number | null>(null);
+
   const load = useCallback(async () => {
     setLoading(true);
     setLoadError(null);
@@ -112,6 +117,9 @@ export default function DispatchPage() {
         scheduled_departure_at: localInputToIso(departure),
       });
       setAssigned(trip);
+      // Open the new trip straight away — the first thing an officer wants to
+      // see after dispatching is the road the driver was just sent down.
+      setOpenTripId(trip.trip_id);
       // Clear the picks — the shipment is no longer pending and the
       // vehicle is no longer available, so both drop out of the reloaded
       // lists and a stale selection would point at nothing.
@@ -299,33 +307,51 @@ export default function DispatchPage() {
               </div>
             )}
 
-            {trips.map((t) => (
-              <div key={t.trip_id} className="glass-panel-light flex flex-col gap-2.5 rounded-2xl p-4 sm:flex-row sm:items-center">
-                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500">
-                  <IconTruck className="h-4 w-4" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-[13.5px] font-semibold text-neutral-900">
-                      {t.origin_name ?? "Origin"} → {t.destination_name ?? "Destination"}
-                    </h3>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${TRIP_STATUS_STYLE[t.status]}`}>
-                      {label(t.status)}
+            {/* Clicking a card opens that trip's route below it. Only one is
+                open at a time — each open panel may fire a live routing call,
+                and the officer is looking at one trip anyway. */}
+            {trips.map((t) => {
+              const open = openTripId === t.trip_id;
+              return (
+                <div key={t.trip_id} className="flex flex-col gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setOpenTripId(open ? null : t.trip_id)}
+                    aria-expanded={open}
+                    className={`glass-panel-light flex w-full flex-col gap-2.5 rounded-2xl p-4 text-left transition-shadow hover:ring-1 hover:ring-teal-200 sm:flex-row sm:items-center ${open ? "ring-2 ring-teal-300" : ""}`}
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500">
+                      <IconTruck className="h-4 w-4" />
                     </span>
-                  </div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-neutral-400">
-                    <span>TR-{t.trip_id}</span>
-                    <span>{t.driver?.name ?? "—"}</span>
-                    <span>{t.vehicle?.reg_no ?? "—"}</span>
-                    {t.shipment && <span>{label(t.shipment.commodity_type)}</span>}
-                    {t.distance_km != null && <span>{t.distance_km} km</span>}
-                    <span className="flex items-center gap-1">
-                      <IconClock className="h-3 w-3" /> {fmtWhen(t.scheduled_departure_at)}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-[13.5px] font-semibold text-neutral-900">
+                          {t.origin_name ?? "Origin"} → {t.destination_name ?? "Destination"}
+                        </h3>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${TRIP_STATUS_STYLE[t.status]}`}>
+                          {label(t.status)}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-neutral-400">
+                        <span>TR-{t.trip_id}</span>
+                        <span>{t.driver?.name ?? "—"}</span>
+                        <span>{t.vehicle?.reg_no ?? "—"}</span>
+                        {t.shipment && <span>{label(t.shipment.commodity_type)}</span>}
+                        {t.distance_km != null && <span>{t.distance_km} km</span>}
+                        <span className="flex items-center gap-1">
+                          <IconClock className="h-3 w-3" /> {fmtWhen(t.scheduled_departure_at)}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-[11.5px] font-medium text-teal-600">
+                      {open ? "Hide route" : "View route"}
                     </span>
-                  </div>
+                  </button>
+
+                  {open && <TripRoutePanel trip={t} />}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>

@@ -6,6 +6,10 @@ const base = {
   standardHeaders: "draft-8",   // RateLimit: limit=..., remaining=..., reset=...
   legacyHeaders: false,
   handler: (req, res, next) => next(AppError.tooMany()),  // route through our error shape
+  // Honoured by every limiter below, so DISABLE_RATE_LIMIT covers the global
+  // one too. `skip` runs per-request rather than at boot, which is what
+  // makes a plain nodemon restart enough to pick the flag up.
+  skip: () => env.DISABLE_RATE_LIMIT,
 };
 
 // Global: coarse. Catches a runaway client, not much else.
@@ -13,7 +17,9 @@ export const globalRateLimit = rateLimit({
   ...base,
   windowMs: env.RATE_LIMIT_WINDOW_MS,
   limit: env.RATE_LIMIT_MAX,
-  skip: (req) => req.path.startsWith("/health"),
+  // Spread order means this replaces base's `skip` rather than adding to it,
+  // so the disable flag has to be repeated here.
+  skip: (req) => env.DISABLE_RATE_LIMIT || req.path.startsWith("/health"),
 });
 
 // Login/OTP need two independent limiters, not one:

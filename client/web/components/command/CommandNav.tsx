@@ -5,10 +5,12 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useDashboardStore, type ConnectionStatus } from "@/store/dashboardStore";
 import { useAuthStore } from "@/store/authStore";
+import { NotificationBell } from "@/components/command/NotificationBell";
 import { ROLE_LABEL, homePathForRole } from "@/lib/roles";
 
 const SECTIONS = [
   { href: "/command-center", label: "Command Center" },
+  { href: "/situational-awareness", label: "Situation" },
   { href: "/reports", label: "Verification queue" },
   { href: "/dispatch", label: "Dispatch" },
   { href: "/routes", label: "Route planner" },
@@ -105,7 +107,8 @@ export function CommandNav() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
+          <NotificationBell />
           <ConnectionSignal status={status} />
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-600 text-[12px] font-semibold text-white">

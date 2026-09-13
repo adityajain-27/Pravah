@@ -9,7 +9,12 @@ import { create } from "zustand";
 import { http } from "@/lib/api/http";
 import { useAuthStore } from "@/store/authStore";
 import { getSocket, disconnectSocket } from "@/lib/socket";
-import type { Alert, Disruption, FieldReport, Vehicle } from "@/lib/types/api";
+import { fetchDisruptionDetail, fetchDisruptionImpact } from "@/lib/api/incidents";
+import { fetchBottlenecks, fetchSupplyGaps } from "@/lib/api/network";
+import type {
+  Alert, Bottleneck, Disruption, DisruptionDetail, DisruptionImpact,
+  DisruptionOrReportType, FieldReport, FieldReportStatus, SupplyGap, Vehicle,
+} from "@/lib/types/api";
 
 export type ConnectionStatus = "connecting" | "live" | "offline" | "error";
 
@@ -23,21 +28,40 @@ type DashboardState = {
   // layer stays off until a real fleet-wide live-position endpoint exists
   // (Phase 2 item) or a specific trip is joined via lib/socket.ts#joinTrip.
   vehicles: Vehicle[];
+  supplyGaps: SupplyGap[];
+  bottlenecks: Bottleneck[];
   connectionStatus: ConnectionStatus;
   selectedDisruptionId: number | null;
+
+  // Pushed to GET /field-reports as ?status=&type= — see refreshFieldReports.
+  reportFilter: { status: FieldReportStatus | null; type: DisruptionOrReportType | null };
+  /** meta.total for the CURRENT filter, so the UI can say how many matched beyond the page. */
+  fieldReportTotal: number;
+  /** Unfiltered count of status=pending — the dashboard metric, filter-independent. */
+  pendingReportCount: number;
+
+  // Detail for the currently-selected disruption, fetched lazily on select.
+  // The list endpoint doesn't carry the evidence ledger, so the drawer has to
+  // pull GET /disruptions/:id separately — that's the whole confidence story.
+  detail: DisruptionDetail | null;
+  impact: DisruptionImpact | null;
+  detailLoading: boolean;
 
   selectDisruption: (id: number | null) => void;
   refreshDisruptions: () => Promise<void>;
   refreshAlerts: () => Promise<void>;
   refreshFieldReports: () => Promise<void>;
+  setReportFilter: (next: Partial<DashboardState["reportFilter"]>) => Promise<void>;
   refreshVehicles: () => Promise<void>;
+  refreshSituational: () => Promise<void>;
+  refreshDetail: (id?: number) => Promise<void>;
   refreshAll: () => Promise<void>;
 
   /** Opens sockets + starts polling. Returns a cleanup fn — call from a useEffect. */
   connect: () => () => void;
 
   updateDisruptionStatus: (id: number, status: Disruption["status"]) => Promise<void>;
-  updateFieldReportStatus: (id: string, status: FieldReport["status"]) => Promise<void>;
+  updateFieldReportStatus: (id: number, status: FieldReport["status"]) => Promise<void>;
 };
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
@@ -45,10 +69,23 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   alerts: [],
   fieldReports: [],
   vehicles: [],
+  supplyGaps: [],
+  bottlenecks: [],
   connectionStatus: "connecting",
   selectedDisruptionId: null,
+  reportFilter: { status: "pending", type: null },
+  fieldReportTotal: 0,
+  pendingReportCount: 0,
+  detail: null,
+  impact: null,
+  detailLoading: false,
 
-  selectDisruption: (id) => set({ selectedDisruptionId: id }),
+  selectDisruption: (id) => {
+    // Clear the previous detail immediately — otherwise the drawer briefly
+    // renders the OLD disruption's evidence under the NEW one's header.
+    set({ selectedDisruptionId: id, detail: null, impact: null });
+    if (id != null) get().refreshDetail(id);
+  },
 
   refreshDisruptions: async () => {
     // Public read, no auth required — server/src/modules/incidents/incidents.routes.js
@@ -64,10 +101,37 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   refreshFieldReports: async () => {
     // Only REPORT_VERIFIERS (admin/state_officer/district_officer) can list —
     // 403s for other roles are expected and swallowed by refreshAll's catch.
-    // Fetches every status, not just pending, so the verification queue's
-    // confirmed/rejected/all filter tabs have real data to filter client-side.
-    const { data } = await http.paginated<FieldReport[]>("/field-reports?limit=100");
-    set({ fieldReports: data });
+    //
+    // The filter goes to the SERVER (?status=&type=, both real query params on
+    // field-report.validation.js#listQuerySchema) rather than being applied to
+    // a client-side slice. With limit capped at 100 and ORDER BY created_at
+    // DESC, filtering locally would mean "pending reports among the 100 most
+    // recent" — which silently hides the old pending report that's been
+    // waiting longest, exactly the one a verification queue exists to surface.
+    const { reportFilter } = get();
+    const params = new URLSearchParams({ limit: "100" });
+    if (reportFilter.status) params.set("status", reportFilter.status);
+    if (reportFilter.type) params.set("type", reportFilter.type);
+    const { data, meta } = await http.paginated<FieldReport[]>(`/field-reports?${params.toString()}`);
+    set({ fieldReports: data, fieldReportTotal: meta.total });
+
+    // The "pending review" metric has to be a real count, not
+    // fieldReports.filter(...) — once the officer switches the queue to
+    // "confirmed", the list holds no pending rows at all and a derived count
+    // would read 0. When pending IS the active filter, meta.total above
+    // already is that number, so skip the extra request.
+    if (reportFilter.status === "pending" && !reportFilter.type) {
+      set({ pendingReportCount: meta.total });
+    } else {
+      // limit=1 — we only want meta.total, not the rows.
+      const { meta: pendingMeta } = await http.paginated<FieldReport[]>("/field-reports?status=pending&limit=1");
+      set({ pendingReportCount: pendingMeta.total });
+    }
+  },
+
+  setReportFilter: async (next) => {
+    set((s) => ({ reportFilter: { ...s.reportFilter, ...next } }));
+    await get().refreshFieldReports();
   },
 
   refreshVehicles: async () => {
@@ -77,14 +141,51 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     set({ vehicles: data });
   },
 
+  // Public reads (no auth on either route) — supply gaps are the headline
+  // "Diphu has 2 days of insulin and NH-6 is cut" story, bottlenecks are the
+  // most-disrupted named corridors.
+  refreshSituational: async () => {
+    const [gaps, necks] = await Promise.all([fetchSupplyGaps(), fetchBottlenecks(10)]);
+    set({ supplyGaps: gaps, bottlenecks: necks });
+  },
+
+  // Pulls the evidence ledger + confidence_breakdown for one disruption.
+  // Impact is fetched alongside but tolerated failing on its own: getImpact
+  // runs a raw array-overlap query against trips, and a disruption with no
+  // affected_segment_ids yet is a normal state, not an error worth blanking
+  // the drawer for.
+  refreshDetail: async (id) => {
+    const targetId = id ?? get().selectedDisruptionId;
+    if (targetId == null) return;
+    set({ detailLoading: true });
+    try {
+      const [detail, impact] = await Promise.all([
+        fetchDisruptionDetail(targetId),
+        fetchDisruptionImpact(targetId).catch(() => null),
+      ]);
+      // The user may have selected something else (or closed the drawer)
+      // while these were in flight — don't clobber the newer selection.
+      if (get().selectedDisruptionId !== targetId) return;
+      set({ detail, impact });
+    } catch (err) {
+      console.error("PRAVAH disruption detail failed:", err);
+      if (get().selectedDisruptionId === targetId) set({ detail: null, impact: null });
+    } finally {
+      set({ detailLoading: false });
+    }
+  },
+
   refreshAll: async () => {
     try {
       await Promise.all([get().refreshDisruptions(), get().refreshAlerts()]);
       // Field reports / fleet list are role-gated; don't let a 403 for a
       // driver/citizen account knock the whole dashboard into an error state.
+      // Situational awareness is public but its tables can be empty — same
+      // treatment, a failure there shouldn't mark the dashboard offline.
       await Promise.all([
         get().refreshFieldReports().catch(() => {}),
         get().refreshVehicles().catch(() => {}),
+        get().refreshSituational().catch(() => {}),
       ]);
       set({ connectionStatus: "live" });
     } catch (err) {
@@ -131,6 +232,9 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   updateDisruptionStatus: async (id, status) => {
     await http.patch(`/disruptions/${id}/status`, { status });
     await get().refreshDisruptions();
+    // Keep the open drawer consistent with what we just wrote — the list
+    // refresh above doesn't touch `detail`, which is a separate fetch.
+    if (get().selectedDisruptionId === id) await get().refreshDetail(id);
   },
 
   updateFieldReportStatus: async (id, status) => {
