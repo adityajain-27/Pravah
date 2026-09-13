@@ -305,3 +305,61 @@
     animation: none;
   }
 }
+
+/* ---- hero background video: slow cinematic zoom-in ---- */
+@keyframes hero-video-zoom {
+  0% { transform: scale(1); }
+  100% { transform: scale(1.12); }
+}
+.hero-video-zoom {
+  animation: hero-video-zoom 22s ease-in-out infinite alternate;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-video-zoom { animation: none; }
+}
+
+/* ---- feature marquee cards: subtle glow sweep on hover ---- */
+.feature-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 40%, rgba(20, 184, 153, 0.25) 50%, transparent 60%);
+  transform: translateX(-120%);
+  transition: transform 0.7s ease;
+  pointer-events: none;
+}
+.feature-card:hover::after {
+  transform: translateX(120%);
+}
+
+/* ---- 3D map card: isometric tilt + extruded base layers ---- */
+.map3d-perspective {
+  perspective: 1800px;
+}
+.map3d-card {
+  transform: rotateX(38deg) rotateZ(-24deg) scale(0.92);
+  transform-style: preserve-3d;
+  transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.map3d-perspective:hover .map3d-card {
+  transform: rotateX(32deg) rotateZ(-20deg) scale(0.96);
+}
+@media (max-width: 1024px) {
+  .map3d-card {
+    transform: rotateX(28deg) rotateZ(-14deg) scale(0.96);
+  }
+}
+@media (max-width: 640px) {
+  .map3d-card {
+    transform: none;
+  }
+  .map3d-perspective:hover .map3d-card {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map3d-card,
+  .map3d-perspective:hover .map3d-card {
+    transition: none;
+  }
+}

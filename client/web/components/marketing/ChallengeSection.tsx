@@ -6,6 +6,7 @@ import { useRef, type ReactNode } from "react";
 import { challengeCards, feedItems, statusStyles } from "@/data/disruptions";
 import { DisruptionFeed } from "./DisruptionFeed";
 import { MapCanvas } from "./MapCanvas";
+import { MapShowcase } from "./MapShowcase";
 import {
   IconArrowRight,
   IconClock,
@@ -183,7 +184,9 @@ export function ChallengeSection() {
           </div>
 
           <div className="lg:col-span-5">
-            <MapCanvas variant="compact" />
+            <MapShowcase>
+              <MapCanvas variant="compact" />
+            </MapShowcase>
           </div>
 
           <div className="lg:col-span-4">

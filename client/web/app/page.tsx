@@ -1,6 +1,7 @@
 import { Navbar } from "@/components/marketing/Navbar";
 import { HeroSection, FeatureStrip } from "@/components/marketing/HeroSection";
 import { ChallengeSection } from "@/components/marketing/ChallengeSection";
+import { AppDownloadSection } from "@/components/marketing/AppDownloadSection";
 import { Footer } from "@/components/marketing/Footer";
 
 export default function Home() {
@@ -11,6 +12,7 @@ export default function Home() {
         <HeroSection />
         <FeatureStrip />
         <ChallengeSection />
+        <AppDownloadSection />
       </main>
       <Footer />
     </div>
