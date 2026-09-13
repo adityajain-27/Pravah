@@ -27,6 +27,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.routes.route import router as route_router
 from api.routes.table import router as table_router
+from api.routes.webhook import router as webhook_router
 
 OSRM_URL = os.getenv("OSRM_URL", "http://localhost:5000")
 
@@ -42,12 +43,13 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
 app.include_router(route_router)
 app.include_router(table_router)
+app.include_router(webhook_router)
 
 
 @app.get("/health", tags=["meta"])
