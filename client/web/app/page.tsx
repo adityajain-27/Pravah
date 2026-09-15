@@ -2,6 +2,7 @@ import { Navbar } from "@/components/marketing/Navbar";
 import { HeroSection, FeatureStrip } from "@/components/marketing/HeroSection";
 import { ChallengeSection } from "@/components/marketing/ChallengeSection";
 import { AppDownloadSection } from "@/components/marketing/AppDownloadSection";
+import { BrandBanner } from "@/components/marketing/BrandBanner";
 import { Footer } from "@/components/marketing/Footer";
 
 export default function Home() {
@@ -13,6 +14,7 @@ export default function Home() {
         <FeatureStrip />
         <ChallengeSection />
         <AppDownloadSection />
+        <BrandBanner />
       </main>
       <Footer />
     </div>

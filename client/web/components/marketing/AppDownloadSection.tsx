@@ -1,76 +1,92 @@
 import Image from "next/image";
-import { IconArrowRight } from "./icons";
+import Link from "next/link";
+
+const APK_URL =
+  "https://expo.dev/artifacts/eas/XdLZU-6AVD1-BlGaR0R1liTWJNEUDwLXW_RK-E1wKqo.apk";
 
 export function AppDownloadSection() {
   return (
-    <section id="mobile" className="relative overflow-hidden bg-neutral-950 py-24">
-      {/* ambient glow */}
+    <section id="mobile" className="relative overflow-hidden bg-neutral-950 py-24 lg:py-32">
+      {/* atmospheric backdrop */}
       <div className="pointer-events-none absolute inset-0">
-        <div className="absolute left-1/4 top-0 h-72 w-72 -translate-x-1/2 rounded-full bg-teal-500/20 blur-[100px]" />
-        <div className="absolute bottom-0 right-1/4 h-64 w-64 translate-x-1/2 rounded-full bg-teal-400/10 blur-[100px]" />
+        <Image
+          src="/images/app-banner-truck.png"
+          alt=""
+          fill
+          className="object-cover object-[30%_center] opacity-[0.16]"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/85 to-neutral-950" />
+        <div className="absolute inset-0 bg-gradient-to-b from-neutral-950 via-transparent to-neutral-950" />
+        <div className="absolute left-1/3 top-0 h-72 w-72 -translate-x-1/2 rounded-full bg-teal-500/10 blur-[110px]" />
       </div>
 
-      <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-14 px-6 lg:grid-cols-12 lg:gap-8 lg:px-12">
+      <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-16 px-6 lg:grid-cols-12 lg:gap-8 lg:px-12">
         {/* copy */}
-        <div className="lg:col-span-7">
+        <div className="lg:col-span-6">
           <div className="flex items-center gap-2.5 text-[12px] font-semibold uppercase tracking-[0.2em] text-teal-400">
             <span className="h-px w-6 bg-teal-500" />
             Field companion app
           </div>
-          <h2 className="mt-4 text-[32px] font-bold leading-tight text-white sm:text-[42px]">
+          <h2 className="mt-4 text-[32px] font-bold leading-tight text-white sm:text-[44px]">
             Take PRAVAH with you
             <br />
             to the <span className="text-teal-400">last mile.</span>
           </h2>
-          <p className="mt-4 max-w-md text-[15px] leading-relaxed text-white/65">
+          <p className="mt-5 max-w-md text-[15px] leading-relaxed text-white/60">
             Field officers, drivers and logisticians get live task
             assignments, offline-first route guidance and one-tap disruption
             reporting — right from the road.
           </p>
 
-          <div className="mt-8 flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              className="inline-flex items-center gap-2.5 rounded-full bg-white px-5 py-3 text-[14px] font-semibold text-neutral-900 transition-colors hover:bg-neutral-100"
+          {/* CTA row: download + QR, as one unit */}
+          <div className="mt-9 flex flex-wrap items-center gap-4">
+            <Link
+              href={APK_URL}
+              className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-neutral-900 transition-transform hover:scale-[1.03]"
             >
-              <AppleMark className="h-4 w-4" />
-              Download for iPhone
-            </button>
-            <button
-              type="button"
-              className="inline-flex items-center gap-2.5 rounded-full border border-white/25 px-5 py-3 text-[14px] font-semibold text-white/90 transition-colors hover:bg-white/10"
-            >
-              <PlayMark className="h-4 w-4" />
-              Get it on Android
-            </button>
-          </div>
+              <AndroidMark className="h-5 w-5" />
+              Download APK
+              <DownloadIcon className="h-4 w-4" />
+            </Link>
 
-          <p className="mt-4 flex items-center gap-1.5 text-[12.5px] text-white/40">
-            Android build is finishing rollout
-            <IconArrowRight className="h-3 w-3" />
-          </p>
+            <Link
+              href={APK_URL}
+              className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 pr-4 backdrop-blur transition-colors hover:border-teal-400/40 hover:bg-white/[0.07]"
+            >
+              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-white">
+                <Image src="/images/qr.png" alt="Scan to download the PRAVAH app" fill className="object-contain p-1" />
+              </div>
+              <div>
+                <p className="text-[12.5px] font-semibold text-white">Scan to install</p>
+                <p className="mt-0.5 text-[11px] text-white/45">Android · Free download</p>
+              </div>
+            </Link>
+          </div>
         </div>
 
-        {/* QR card */}
-        <div className="lg:col-span-5">
-          <div className="mx-auto flex max-w-xs items-center gap-5 rounded-[28px] bg-white/95 p-6 shadow-[0_30px_60px_-20px_rgba(0,0,0,0.6)] ring-1 ring-white/10 backdrop-blur">
-            <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-white ring-1 ring-neutral-200">
-              <Image
-                src="/images/qr.jpeg"
-                alt="Scan to download the PRAVAH app"
-                fill
-                className="object-contain p-1.5"
-              />
-            </div>
-            <div>
-              <p className="text-[13.5px] font-semibold text-neutral-900">
-                Scan to download
-              </p>
-              <p className="mt-1 text-[12px] leading-snug text-neutral-500">
-                Point your camera at the code to install PRAVAH on your
-                phone.
-              </p>
-            </div>
+        {/* real app screens, fanned out */}
+        <div className="relative lg:col-span-6">
+          <div className="relative mx-auto h-[460px] w-full max-w-[520px] sm:h-[520px]">
+            <ScreenCard
+              src="/images/app-screen-alert.png"
+              label="Disruption alert"
+              className="left-[6%] top-[10%] w-[38%] -rotate-[13deg] z-10 opacity-90"
+            />
+            <ScreenCard
+              src="/images/app-screen-routes.png"
+              label="Route comparison"
+              className="left-[20%] top-0 w-[42%] -rotate-[5deg] z-20"
+            />
+            <ScreenCard
+              src="/images/app-screen-navhud.png"
+              label="Nav HUD"
+              className="right-[20%] top-[2%] w-[42%] rotate-[7deg] z-20"
+            />
+            <ScreenCard
+              src="/images/app-screen-cockpit.png"
+              label="Pre-trip cockpit"
+              className="right-[6%] top-[12%] w-[38%] rotate-[14deg] z-10 opacity-90"
+            />
           </div>
         </div>
       </div>
@@ -78,19 +94,52 @@ export function AppDownloadSection() {
   );
 }
 
-function AppleMark({ className }: { className?: string }) {
+function ScreenCard({
+  src,
+  label,
+  className,
+}: {
+  src: string;
+  label: string;
+  className: string;
+}) {
+  return (
+    <div
+      className={`group absolute overflow-hidden rounded-[20px] ring-1 ring-white/10 shadow-[0_30px_70px_-20px_rgba(0,0,0,0.8)] transition-all duration-300 ease-out hover:z-30 hover:-translate-y-3 hover:rotate-0 hover:scale-[1.05] ${className}`}
+    >
+      <Image
+        src={src}
+        alt={label}
+        width={269}
+        height={604}
+        className="h-auto w-full"
+      />
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-2.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+        <p className="text-[10.5px] font-medium text-white">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function AndroidMark({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
-      <path d="M16.365 1.43c0 1.14-.468 2.198-1.24 2.98-.83.85-2.18 1.51-3.29 1.42-.14-1.1.43-2.25 1.2-3.02.83-.85 2.28-1.48 3.33-1.38zM20.6 17.24c-.44 1-.97 1.94-1.62 2.82-.9 1.23-1.84 2.46-3.32 2.49-1.44.03-1.91-.85-3.56-.85-1.66 0-2.18.83-3.54.88-1.42.05-2.5-1.33-3.42-2.55-1.86-2.5-3.28-7.06-1.37-10.15.94-1.53 2.63-2.5 4.46-2.53 1.4-.03 2.72.94 3.57.94.85 0 2.45-1.16 4.14-.99.7.03 2.67.28 3.94 2.13-.1.06-2.35 1.37-2.33 4.09.03 3.25 2.86 4.33 2.9 4.35-.02.08-.45 1.55-1.85 3.06z" />
+      <path d="M6.5 8.5v6.2a1 1 0 0 0 1 1h.7v2.8a1.3 1.3 0 0 0 2.6 0v-2.8h1.4v2.8a1.3 1.3 0 0 0 2.6 0v-2.8h.7a1 1 0 0 0 1-1V8.5H6.5Z" />
+      <path d="M6.9 7.7h10.2a5.1 5.1 0 0 0-2.3-3.3l.8-1.3a.35.35 0 0 0-.6-.35l-.85 1.35a5.7 5.7 0 0 0-4.3 0L9.05 2.75a.35.35 0 1 0-.6.35l.8 1.3a5.1 5.1 0 0 0-2.35 3.3Z" />
+      <circle cx="9.3" cy="6" r="0.5" fill="#050505" />
+      <circle cx="14.7" cy="6" r="0.5" fill="#050505" />
+      <rect x="4" y="8.5" width="1.6" height="6" rx="0.8" />
+      <rect x="18.4" y="8.5" width="1.6" height="6" rx="0.8" />
     </svg>
   );
 }
 
-function PlayMark({ className }: { className?: string }) {
+function DownloadIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
-      <path d="M3.6 2.3c-.4.25-.6.68-.6 1.2v17c0 .52.22.95.6 1.2l9.65-9.7-9.65-9.7z" />
-      <path d="M14.9 12l2.75-2.77-9.4-5.33 6.65 8.1zM6.25 21.1l9.4-5.33-2.75-2.77-6.65 8.1zM17.65 9.23L15 12l2.65 2.77 3.32-1.88c.6-.34.6-1.44 0-1.78l-3.32-1.88z" />
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M12 3v12" />
+      <path d="m7 11 5 5 5-5" />
+      <path d="M5 21h14" />
     </svg>
   );
 }

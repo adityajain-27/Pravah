@@ -24,7 +24,6 @@ const FEATURE_ICON = {
   truck: IconTruck,
 } as const;
 
-const OVERLAP = 96; // px the feature strip pulls up into the hero — tune to taste
 
 export function HeroSection() {
   return (
@@ -125,59 +124,57 @@ export function FeatureStrip() {
   const loop = [...featureStrip, ...featureStrip];
 
   return (
-    <div
-      className="relative z-10 mx-auto max-w-[1600px] overflow-hidden"
-      style={{ transform: `translateY(-${OVERLAP}px)`, marginBottom: -OVERLAP }}
-    >
-      <div className="marquee-track flex w-max gap-5 px-4 sm:px-6 lg:px-12">
-        {loop.map((f, i) => {
-          const Icon = FEATURE_ICON[f.icon as keyof typeof FEATURE_ICON];
-          const hasVideo = "video" in f && Boolean(f.video);
-          return (
-            <div
-              key={`${f.id}-${i}`}
-              className="feature-card group relative h-[180px] w-[232px] shrink-0 overflow-hidden rounded-[22px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.55)] ring-1 ring-white/15 transition-transform duration-500 hover:-translate-y-1.5 sm:h-[196px] sm:w-[260px]"
-            >
-              {hasVideo ? (
-                <video
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
-                  src={f.video}
-                  poster={f.image}
-                  autoPlay
-                  muted
-                  loop
-                  playsInline
-                  preload="none"
-                />
-              ) : (
-                <Image
-                  src={f.image}
-                  alt=""
-                  fill
-                  sizes="260px"
-                  className="object-cover transition-transform duration-700 group-hover:scale-105"
-                />
-              )}
-              <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/40 to-black/5" />
-              {/* glass rim-light along the top edge */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
-              <div className="relative flex h-full flex-col justify-between p-4">
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/20 backdrop-blur-sm">
-                  <Icon className="h-4 w-4 text-teal-300" />
-                </span>
-                <div>
-                  <p className="text-[13.5px] font-semibold uppercase leading-tight tracking-wide text-white">
-                    {f.title}
-                  </p>
-                  <p className="mt-1 text-[11.5px] leading-snug text-white/70">
-                    {f.description}
-                  </p>
-                  <IconArrowRight className="mt-2 h-4 w-4 text-teal-300 transition-transform group-hover:translate-x-1" />
+    <div className="relative z-10 bg-terrain py-10 sm:py-14">
+      <div className="mx-auto max-w-[1600px] overflow-hidden">
+        <div className="marquee-track flex w-max gap-5 px-4 sm:px-6 lg:px-12">
+          {loop.map((f, i) => {
+            const Icon = FEATURE_ICON[f.icon as keyof typeof FEATURE_ICON];
+            const hasVideo = "video" in f && Boolean(f.video);
+            return (
+              <div
+                key={`${f.id}-${i}`}
+                className="feature-card group relative h-[180px] w-[232px] shrink-0 overflow-hidden rounded-[22px] shadow-[0_18px_40px_-12px_rgba(0,0,0,0.35)] ring-1 ring-black/5 transition-transform duration-500 hover:-translate-y-1.5 sm:h-[196px] sm:w-[260px]"
+              >
+                {hasVideo ? (
+                  <video
+                    className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-105"
+                    src={f.video}
+                    poster={f.image}
+                    autoPlay
+                    muted
+                    loop
+                    playsInline
+                    preload="none"
+                  />
+                ) : (
+                  <Image
+                    src={f.image}
+                    alt=""
+                    fill
+                    sizes="260px"
+                    className="object-cover transition-transform duration-700 group-hover:scale-105"
+                  />
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/92 via-black/40 to-black/5" />
+                <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/50 to-transparent" />
+                <div className="relative flex h-full flex-col justify-between p-4">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 ring-1 ring-white/20 backdrop-blur-sm">
+                    <Icon className="h-4 w-4 text-teal-300" />
+                  </span>
+                  <div>
+                    <p className="text-[13.5px] font-semibold uppercase leading-tight tracking-wide text-white">
+                      {f.title}
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-snug text-white/70">
+                      {f.description}
+                    </p>
+                    <IconArrowRight className="mt-2 h-4 w-4 text-teal-300 transition-transform group-hover:translate-x-1" />
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );
