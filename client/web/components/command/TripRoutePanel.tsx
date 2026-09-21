@@ -3,9 +3,16 @@
 /**
  * The route the driver was actually dispatched on, drawn on a map.
  *
- * Two sources, in this order:
+ * Three sources, in this order:
  *
- *  1. `trip.planned_route_geom` — what the server stored at assignment time.
+ *  1. `trip.current_route_geom` — a live re-route written by
+ *     incidents.service.js#updateTripReroute when a disruption sent this
+ *     truck's live position to a new destination path. Always preferred
+ *     when present: it's the road actually being driven right now, and a
+ *     stale planned_route_geom would otherwise keep showing a path through
+ *     the disruption that was just logged.
+ *
+ *  2. `trip.planned_route_geom` — what the server stored at assignment time.
  *     Free and instant, but it's often unusably coarse: the pgRouting fallback
  *     in deliveries.service.js#computeAndPersistRoute writes `geometry: null`
  *     on purpose (its output is a segment_id list, not a LineString), and when
@@ -13,13 +20,13 @@
  *     handful of points for a 180 km journey. So a stored line is only trusted
  *     when it's detailed enough to be a real road shape — see MIN_STORED_PTS.
  *
- *  2. `fetchRoute()` against router.pravah-ner.tech, live from the browser.
+ *  3. `fetchRoute()` against router.pravah-ner.tech, live from the browser.
  *     This is the same truck-aware service the route planner page uses. It
  *     matters that this call happens *here* and not on the server: the dev
  *     machine's Node resolver black-holes that hostname, while the browser
  *     resolves it fine — so the dashboard can draw a route the API cannot.
  *
- * If both are unavailable it draws the straight origin→destination line and
+ * If none are available it draws the straight origin→destination line and
  * says so, rather than pretending a road was found.
  */
 
@@ -53,7 +60,7 @@ type RiskLabel = "LOW" | "MEDIUM" | "HIGH" | "UNKNOWN";
 type RouteState = {
   geometry: [number, number][] | null;
   /** Where the line came from — shown to the officer, never guessed at. */
-  source: "stored" | "router" | "straight";
+  source: "rerouted" | "stored" | "router" | "straight";
   distanceKm: number | null;
   durationH: number | null;
   risk: RiskLabel | null;
@@ -67,6 +74,7 @@ const RISK_STYLE: Record<RiskLabel, string> = {
 };
 
 const SOURCE_NOTE: Record<RouteState["source"], string> = {
+  rerouted: "Live re-route around a logged disruption.",
   stored: "Route stored on the trip at assignment.",
   router: "Live truck-aware route from the routing service.",
   straight: "No road route available — straight line between the two points.",
@@ -103,6 +111,22 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
 
   const load = useCallback(async () => {
     setError(null);
+
+    // A live re-route always wins over the original plan — it's what
+    // updateTripReroute wrote after this trip's segments got hit by a
+    // disruption, so the planned line would be showing a road that's no
+    // longer the one being driven.
+    const rerouted = lineCoords(trip.current_route_geom);
+    if (rerouted && rerouted.length >= 2) {
+      setRoute({
+        geometry: rerouted,
+        source: "rerouted",
+        distanceKm: trip.distance_km,
+        durationH: null,
+        risk: null,
+      });
+      return;
+    }
 
     const stored = lineCoords(trip.planned_route_geom);
     if (stored && stored.length >= MIN_STORED_PTS) {
@@ -151,7 +175,7 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
     } finally {
       setLoading(false);
     }
-  }, [trip.planned_route_geom, trip.distance_km, origin, destination]);
+  }, [trip.current_route_geom, trip.planned_route_geom, trip.distance_km, origin, destination]);
 
   // Kicked off a microtask late, not in the effect body: load() writes state on
   // its first line, and doing that synchronously inside an effect cascades a

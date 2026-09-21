@@ -254,8 +254,18 @@ export async function findAffectedTrips(segmentIds) {
 /**
  * Snaps (lon, lat) to the closest point on the nearest road segment within maxDistanceM (default 1.5km).
  * This fixes the issue of user clicking slightly off-road at broader zoom levels.
+ *
+ * idx_road_segments_geom is a GIST index on the plain `geometry` column, not
+ * `geometry::geography` — a bare `ST_DWithin(s.geom::geography, ...)` can't use it and
+ * falls back to a sequential scan over all 599k rows (~20-40s, blowing the 30s
+ * transaction timeout in createDisruptionAndRerouteTrucks). Pre-filter with an
+ * index-eligible `geometry` ST_DWithin using a generous degree radius (90,000 m/degree
+ * safely overestimates at NER's latitudes, ~24-29°N, where a degree of longitude is
+ * shorter than a degree of latitude), then re-check with the exact `geography` distance
+ * for correctness at the 1.5km boundary.
  */
 export async function snapToNearestRoad(tx, { lon, lat, maxDistanceM = 1500 }) {
+  const maxDistanceDeg = maxDistanceM / 90000;
   const rows = await tx.$queryRaw`
     WITH pt AS (
       SELECT ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326) AS geom
@@ -266,7 +276,8 @@ export async function snapToNearestRoad(tx, { lon, lat, maxDistanceM = 1500 }) {
              ST_ClosestPoint(s.geom, pt.geom) AS snapped_geom,
              ST_Distance(s.geom::geography, pt.geom::geography) AS dist_m
         FROM road_segments s, pt
-       WHERE ST_DWithin(s.geom::geography, pt.geom::geography, ${maxDistanceM})
+       WHERE ST_DWithin(s.geom, pt.geom, ${maxDistanceDeg})
+         AND ST_DWithin(s.geom::geography, pt.geom::geography, ${maxDistanceM})
        ORDER BY dist_m ASC
        LIMIT 1
     )

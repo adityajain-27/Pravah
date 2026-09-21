@@ -1,8 +1,11 @@
 "use client";
-import { MapContainer, TileLayer, Marker, Polyline, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Polyline, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { MapContextMenu } from "@/components/command/MapContextMenu";
+import { LogDisruptionDialog } from "@/components/command/LogDisruptionDialog";
+import { useDashboardStore } from "@/store/dashboardStore";
 
 function dot(color: string) {
   return L.divIcon({
@@ -47,6 +50,12 @@ export function RouteMapView({
    */
   trail?: [number, number][] | null;
 }) {
+  const refreshDisruptions = useDashboardStore((s) => s.refreshDisruptions);
+
+  const [contextCoords, setContextCoords] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [zoomToast, setZoomToast] = useState<string | null>(null);
+
   const fallbackCenter: [number, number] = [25.3, 92.6];
   const positions: [number, number][] =
     geometry?.length ? geometry : origin && destination ? [[origin.lat, origin.lon], [destination.lat, destination.lon]] : [];
@@ -58,30 +67,76 @@ export function RouteMapView({
 
   const bounds: L.LatLngBoundsLiteral = [[21.5, 88.0], [29.5, 97.5]];
   return (
-    <MapContainer
-      center={origin ? [origin.lat, origin.lon] : fallbackCenter}
-      zoom={origin ? 7 : 6}
-      minZoom={6}
-      maxBounds={bounds}
-      maxBoundsViscosity={1.0}
-      zoomControl={false}
-      className="h-full w-full"
-      style={{ background: "#eaf1ec" }}
-    >
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-        maxZoom={19}
-      />
-      {fitTo.length >= 2 && <FitBounds positions={fitTo} />}
-      {origin && <Marker position={[origin.lat, origin.lon]} icon={dot("#0d9488")} />}
-      {destination && <Marker position={[destination.lat, destination.lon]} icon={dot("#dc2626")} />}
-      {positions.length >= 2 && <Polyline positions={positions} pathOptions={{ color: "#0d9488", weight: 4, opacity: 0.85 }} />}
+    <div className="relative h-full w-full">
+      <MapContainer
+        center={origin ? [origin.lat, origin.lon] : fallbackCenter}
+        zoom={origin ? 7 : 6}
+        minZoom={6}
+        maxBounds={bounds}
+        maxBoundsViscosity={1.0}
+        zoomControl={false}
+        className="h-full w-full"
+        style={{ background: "#eaf1ec" }}
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+          maxZoom={19}
+        />
+        <MapContextMenu
+          onRightClick={(coords) => {
+            setContextCoords(coords);
+            setDialogOpen(true);
+          }}
+          onZoomToast={(msg) => {
+            setZoomToast(msg);
+            setTimeout(() => setZoomToast(null), 3500);
+          }}
+        />
 
-      {trail && trail.length >= 2 && (
-        <Polyline positions={trail} pathOptions={{ color: "#1d4ed8", weight: 3, opacity: 0.9, dashArray: "5 4" }} />
+        {/* 1km Buffer preview circle when logging dialog is open */}
+        {dialogOpen && contextCoords && (
+          <Circle
+            center={[contextCoords.lat, contextCoords.lng]}
+            radius={1000}
+            pathOptions={{
+              color: "#dc2626",
+              fillColor: "#ef4444",
+              fillOpacity: 0.25,
+              weight: 2,
+              dashArray: "5 5",
+            }}
+          />
+        )}
+
+        {fitTo.length >= 2 && <FitBounds positions={fitTo} />}
+        {origin && <Marker position={[origin.lat, origin.lon]} icon={dot("#0d9488")} />}
+        {destination && <Marker position={[destination.lat, destination.lon]} icon={dot("#dc2626")} />}
+        {positions.length >= 2 && <Polyline positions={positions} pathOptions={{ color: "#0d9488", weight: 4, opacity: 0.85 }} />}
+
+        {trail && trail.length >= 2 && (
+          <Polyline positions={trail} pathOptions={{ color: "#1d4ed8", weight: 3, opacity: 0.9, dashArray: "5 4" }} />
+        )}
+        {last && <Marker position={last} icon={truckIcon()} zIndexOffset={500} />}
+      </MapContainer>
+
+      {zoomToast && (
+        <div className="pointer-events-none absolute bottom-4 left-1/2 z-[1500] -translate-x-1/2 rounded-full bg-neutral-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xs">
+          {zoomToast}
+        </div>
       )}
-      {last && <Marker position={last} icon={truckIcon()} zIndexOffset={500} />}
-    </MapContainer>
+
+      <LogDisruptionDialog
+        isOpen={dialogOpen}
+        coords={contextCoords}
+        onClose={() => {
+          setDialogOpen(false);
+          setContextCoords(null);
+        }}
+        onDisruptionCreated={() => {
+          refreshDisruptions();
+        }}
+      />
+    </div>
   );
 }
