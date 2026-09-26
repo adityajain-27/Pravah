@@ -12,6 +12,7 @@ import {
 import type { RoutePriority, Shipment, Trip, UserSummary, Vehicle } from "@/lib/types/api";
 import { TripRoutePanel } from "@/components/command/TripRoutePanel";
 import { IconTruck, IconClock, IconMapPin, IconCheck } from "@/components/marketing/icons";
+import { useDashboardStore } from "@/store/dashboardStore";
 
 const PRIORITY_STYLE: Record<RoutePriority, string> = {
   emergency: "bg-red-50 text-red-600 ring-red-100",
@@ -49,6 +50,23 @@ function localInputToIso(value: string): string | undefined {
 }
 
 export default function DispatchPage() {
+  // RouteMapView draws each active disruption's affected-area buffer on the
+  // per-trip map below, and needs the live socket connection for the
+  // "disruption:rerouted" toast (a disruption logged from THIS page's
+  // LogDisruptionDialog reroutes trucks in the background — without an
+  // open connection here, that toast would only ever reach Command Center).
+  // connect() covers both: it calls refreshDisruptions itself and opens
+  // the socket, same as command-center/page.tsx and reports/page.tsx do.
+  const connect = useDashboardStore((s) => s.connect);
+  // Length only, not the array itself — a toast firing is the signal that a
+  // reroute batch just finished (incidents.service.js#rerouteTrucksNearDisruption
+  // already wrote current_route_geom on every rerouted trip's row), but
+  // nothing before this re-fetched trips on that event. Without it, an open
+  // Dispatch page/TripRoutePanel kept showing the pre-reroute route until
+  // someone manually hit Refresh or Re-route, even though the DB and the
+  // toast both already reflected the new path.
+  const rerouteToastCount = useDashboardStore((s) => s.rerouteToasts.length);
+
   const [shipments, setShipments] = useState<Shipment[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [drivers, setDrivers] = useState<UserSummary[]>([]);
@@ -96,6 +114,21 @@ export default function DispatchPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const disconnect = connect();
+    return disconnect;
+  }, [connect]);
+  // Skips the very first render (count starts at 0, nothing to react to
+  // yet) — only re-fetches when a NEW toast is pushed while this page is
+  // open. Deferred via setTimeout, same as TripRoutePanel.tsx's load()
+  // effect: load() sets state on its first line, and calling that
+  // synchronously inside an effect body cascades a render
+  // (react-hooks/set-state-in-effect).
+  useEffect(() => {
+    if (rerouteToastCount === 0) return;
+    const t = setTimeout(load, 0);
+    return () => clearTimeout(t);
+  }, [rerouteToastCount, load]);
 
   const selectedShipment = useMemo(
     () => shipments.find((s) => s.shipment_id === shipmentId) ?? null,

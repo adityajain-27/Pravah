@@ -9,7 +9,7 @@ import { create } from "zustand";
 import { http } from "@/lib/api/http";
 import { useAuthStore } from "@/store/authStore";
 import { getSocket, disconnectSocket } from "@/lib/socket";
-import { fetchDisruptionDetail, fetchDisruptionImpact } from "@/lib/api/incidents";
+import { fetchDisruptionDetail, fetchDisruptionImpact, type RerouteBatchResult } from "@/lib/api/incidents";
 import { fetchBottlenecks, fetchSupplyGaps } from "@/lib/api/network";
 import type {
   Alert, Bottleneck, Disruption, DisruptionDetail, DisruptionImpact,
@@ -17,6 +17,13 @@ import type {
 } from "@/lib/types/api";
 
 export type ConnectionStatus = "connecting" | "live" | "offline" | "error";
+
+// Fired when the background truck-reroute batch for a disruption finishes
+// (ws.emitter.js#emitRerouteBatchComplete) — read by a toast in
+// CommandNav.tsx so the officer who logged the disruption (or whose
+// report/evidence auto-escalated one) finds out what happened without
+// having to go check a trip's route panel manually.
+export type RerouteToast = { id: string; result: RerouteBatchResult };
 
 type DashboardState = {
   disruptions: Disruption[];
@@ -46,6 +53,10 @@ type DashboardState = {
   detail: DisruptionDetail | null;
   impact: DisruptionImpact | null;
   detailLoading: boolean;
+
+  /** Queue of reroute-complete toasts, oldest first — CommandNav renders and dismisses them. */
+  rerouteToasts: RerouteToast[];
+  dismissRerouteToast: (id: string) => void;
 
   selectDisruption: (id: number | null) => void;
   refreshDisruptions: () => Promise<void>;
@@ -79,6 +90,11 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   detail: null,
   impact: null,
   detailLoading: false,
+  rerouteToasts: [],
+
+  dismissRerouteToast: (id) => {
+    set((s) => ({ rerouteToasts: s.rerouteToasts.filter((t) => t.id !== id) }));
+  },
 
   selectDisruption: (id) => {
     // Clear the previous detail immediately — otherwise the drawer briefly
@@ -210,6 +226,19 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       // map/event stream honest.
       socket.on("alert:new", (alert: Alert) => {
         set((s) => ({ alerts: [alert, ...s.alerts].slice(0, 50) }));
+        get().refreshDisruptions();
+      });
+
+      // ws.emitter.js#emitRerouteBatchComplete — fires once, after
+      // whichever trigger (manual map-click or auto-reroute off a field
+      // report/SACHET/IMD escalation) finishes rerouting its affected
+      // trucks in the background. Refreshing disruptions here keeps
+      // segment/impact counts current; the toast is the part that tells
+      // the officer it actually happened, since nothing in this UI blocks
+      // on the reroute anymore.
+      socket.on("disruption:rerouted", (result: RerouteBatchResult) => {
+        const id = `${result.disruption_id}-${Date.now()}`;
+        set((s) => ({ rerouteToasts: [...s.rerouteToasts, { id, result }] }));
         get().refreshDisruptions();
       });
 

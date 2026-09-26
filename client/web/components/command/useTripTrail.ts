@@ -29,7 +29,15 @@ type Trail = {
 
 const EMPTY: Trail = { points: [], lastPingAt: null, lastSpeedKmh: null, loading: false };
 
-export function useTripTrail(tripId: number | null): Trail {
+/**
+ * `refetchKey` — bump it (e.g. from 0 to 1) to force the history GET to run
+ * again against the same tripId. Needed after a simulation reset: the
+ * server has deleted every gps_pings row for this trip, but nothing about
+ * `tripId` itself changed, so the effect below would never re-run on its
+ * own and the map would keep showing the deleted trail until a full page
+ * reload.
+ */
+export function useTripTrail(tripId: number | null, refetchKey: number | string = 0): Trail {
   // Tagged with the trip it belongs to so switching trips doesn't need a
   // synchronous reset inside the effect (react-hooks/set-state-in-effect) —
   // a mismatched tag is simply treated as "not loaded yet" below.
@@ -68,7 +76,7 @@ export function useTripTrail(tripId: number | null): Trail {
     return () => {
       cancelled = true;
     };
-  }, [tripId]);
+  }, [tripId, refetchKey]);
 
   // Live appends. Separate effect from the history fetch so a reconnect
   // doesn't re-pull 500 rows, and so the subscription's lifetime is tied to

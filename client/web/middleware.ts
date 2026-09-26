@@ -17,6 +17,9 @@ const PROTECTED_PREFIXES = [
   "/reports",
   "/dispatch",
   "/routes",
+  "/fleet",
+  "/staff",
+  "/shipments",
 ];
 
 export function middleware(req: NextRequest) {
@@ -53,5 +56,8 @@ export const config = {
     "/reports/:path*",
     "/dispatch/:path*",
     "/routes/:path*",
+    "/fleet/:path*",
+    "/staff/:path*",
+    "/shipments/:path*",
   ],
 };

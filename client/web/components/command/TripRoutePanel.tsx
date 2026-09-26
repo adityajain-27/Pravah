@@ -35,7 +35,8 @@ import dynamic from "next/dynamic";
 import { fetchRoute } from "@/lib/api/router";
 import { lineCoords, type Trip } from "@/lib/types/api";
 import { useTripTrail } from "@/components/command/useTripTrail";
-import { timeAgo } from "@/lib/format";
+import { SimulationControl } from "@/components/command/SimulationControl";
+import { num, timeAgo } from "@/lib/format";
 import { IconClock, IconRoute, IconTriangleAlert, IconTruck } from "@/components/marketing/icons";
 
 // Leaflet touches `window` on import, so it can't be server-rendered.
@@ -97,8 +98,12 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
 
   // Where the truck actually is/was, from GPS pings + live socket appends.
   // Independent of the routing above: the plan can be perfect and the trail
-  // still tell you the driver diverted.
-  const trail = useTripTrail(trip.trip_id);
+  // still tell you the driver diverted. trailRefetchKey is bumped after a
+  // simulation reset — the server has deleted this trip's gps_pings rows,
+  // but tripId itself hasn't changed, so without this the map would keep
+  // showing the deleted trail until a full page reload.
+  const [trailRefetchKey, setTrailRefetchKey] = useState(0);
+  const trail = useTripTrail(trip.trip_id, trailRefetchKey);
 
   const origin = useMemo(
     () => (trip.origin ? { lat: trip.origin.lat, lon: trip.origin.lng } : null),
@@ -107,6 +112,20 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
   const destination = useMemo(
     () => (trip.destination ? { lat: trip.destination.lat, lon: trip.destination.lng } : null),
     [trip.destination],
+  );
+
+  // Only meaningful once a reroute has actually replaced the plan — see the
+  // prop comment below. Memoized on trip.planned_route_geom itself, not
+  // route.source: lineCoords() builds a brand-new array every call, and
+  // this component re-renders on every GPS ping (via `trail` below), so an
+  // unmemoized call here fed RouteMapView a "new" plannedGeometry array on
+  // every ping even though the underlying route hadn't changed — which
+  // made RouteMapView's own fitTo memo (keyed on this by reference) think
+  // the route changed and re-fit the map, undoing any manual zoom/pan
+  // within about a second, on any trip that had actually been rerouted.
+  const plannedGeometryForReroute = useMemo(
+    () => lineCoords(trip.planned_route_geom),
+    [trip.planned_route_geom],
   );
 
   const load = useCallback(async () => {
@@ -119,9 +138,12 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
     const rerouted = lineCoords(trip.current_route_geom);
     if (rerouted && rerouted.length >= 2) {
       setRoute({
+        // ST_Length of current_route_geom, not the stale planned distance —
+        // trip.distance_km is always the ORIGINAL plan's length, which reads
+        // wrong once a reroute has actually changed the path.
         geometry: rerouted,
         source: "rerouted",
-        distanceKm: trip.distance_km,
+        distanceKm: trip.current_distance_km,
         durationH: null,
         risk: null,
       });
@@ -175,7 +197,7 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
     } finally {
       setLoading(false);
     }
-  }, [trip.current_route_geom, trip.planned_route_geom, trip.distance_km, origin, destination]);
+  }, [trip.current_route_geom, trip.planned_route_geom, trip.distance_km, trip.current_distance_km, origin, destination]);
 
   // Kicked off a microtask late, not in the effect body: load() writes state on
   // its first line, and doing that synchronously inside an effect cascades a
@@ -203,14 +225,20 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
             </span>
           </div>
         </div>
-        <button
-          onClick={load}
-          disabled={loading}
-          className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-neutral-500 ring-1 ring-neutral-200 hover:text-neutral-900 disabled:opacity-50"
-        >
-          <IconRoute className="h-3.5 w-3.5" />
-          {loading ? "Routing…" : "Re-route"}
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <SimulationControl
+            tripId={trip.trip_id}
+            onReset={() => setTrailRefetchKey((k) => k + 1)}
+          />
+          <button
+            onClick={load}
+            disabled={loading}
+            className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-neutral-500 ring-1 ring-neutral-200 hover:text-neutral-900 disabled:opacity-50"
+          >
+            <IconRoute className="h-3.5 w-3.5" />
+            {loading ? "Routing…" : "Re-route"}
+          </button>
+        </div>
       </div>
 
       <div className="h-[320px] w-full">
@@ -218,7 +246,29 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
           origin={origin}
           destination={destination}
           geometry={route?.geometry ?? null}
+          // Only meaningful once a reroute has actually replaced the plan —
+          // otherwise route.geometry IS the plan and there's nothing to compare.
+          plannedGeometry={route?.source === "rerouted" ? plannedGeometryForReroute : null}
           trail={trail.points.length >= 2 ? trail.points : null}
+          routeInfo={
+            route
+              ? {
+                  label: `${trip.origin_name ?? "Origin"} → ${trip.destination_name ?? "Destination"}`,
+                  distanceKm: route.distanceKm,
+                  durationH: route.durationH,
+                }
+              : null
+          }
+          truckInfo={{
+            regNo: trip.vehicle?.reg_no ?? null,
+            driverName: trip.driver?.name ?? null,
+            vehicleType: trip.vehicle?.type ?? null,
+            gvwTonnes: num(trip.vehicle?.gvw_tonnes),
+            heightM: num(trip.vehicle?.height_m),
+            widthM: num(trip.vehicle?.width_m),
+            speedKmh: trail.lastSpeedKmh,
+            lastPingAt: trail.lastPingAt,
+          }}
         />
       </div>
 

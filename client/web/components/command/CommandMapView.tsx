@@ -1,18 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Polyline, Circle, useMap } from "react-leaflet";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContextMenu } from "@/components/command/MapContextMenu";
 import { LogDisruptionDialog } from "@/components/command/LogDisruptionDialog";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { lineCoords, pointCoords, type Severity } from "@/lib/types/api";
+import { lineCoords, pointCoords, polygonCoords, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
 import { IconLayers, IconMinus, IconPlus, IconLocate, IconMaximize, IconMinimize } from "@/components/marketing/icons";
 import { useActiveTrips } from "@/components/command/useActiveTrips";
+import { useTripTrail } from "@/components/command/useTripTrail";
 import type { Trip } from "@/lib/types/api";
 
 // NER_CENTER replaces the old lib/network-nodes.ts hardcoded node list —
@@ -49,6 +50,44 @@ const DISPATCH_COLORS = [
   "#b45309", // amber-dark
   "#0369a1", // sky-dark
 ];
+
+/** The vehicle's last known live GPS position — same badge RouteMapView.tsx
+ * uses on the per-trip Dispatch panel, tinted to match this trip's dispatch
+ * colour so it's identifiable against the other active trips on one map. */
+function truckIcon(color: string) {
+  return L.divIcon({
+    html: `<div style="width:20px;height:20px;border-radius:999px;background:${color};border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;color:white;font-size:10px;font-weight:700">▲</div>`,
+    className: "",
+    iconSize: [20, 20],
+    iconAnchor: [10, 10],
+  });
+}
+
+/**
+ * Joins this trip's WebSocket room (via useTripTrail, same hook
+ * TripRoutePanel.tsx uses on Dispatch) and draws its live GPS trail +
+ * current-position marker. Without this, Command Center only ever showed
+ * each trip's planned ROUTE line — never where the truck actually is right
+ * now, which is why starting a simulation moved the truck on Dispatch but
+ * nothing visibly changed here.
+ */
+function LiveTruckLayer({ trip, color }: { trip: Trip; color: string }) {
+  const trail = useTripTrail(trip.trip_id);
+  if (trail.points.length === 0) return null;
+
+  const last = trail.points[trail.points.length - 1];
+  return (
+    <>
+      {trail.points.length >= 2 && (
+        <Polyline
+          positions={trail.points}
+          pathOptions={{ color, weight: 3, opacity: 0.9, dashArray: "5 4" }}
+        />
+      )}
+      <Marker position={last} icon={truckIcon(color)} zIndexOffset={500} />
+    </>
+  );
+}
 
 function endDot(color: string, label: string) {
   return L.divIcon({
@@ -130,13 +169,20 @@ function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
   );
 }
 
-/** Draws every active trip's planned route as a coloured polyline. */
+/** Draws every active trip's planned route as a coloured polyline, plus its
+ * live GPS trail + truck marker if it has any pings yet. */
 function DispatchRouteLayer({ trips }: { trips: Trip[] }) {
   return (
     <>
-      {trips.map((t, i) => (
-        <DispatchTripLine key={`dispatch-${t.trip_id}`} trip={t} color={DISPATCH_COLORS[i % DISPATCH_COLORS.length]} />
-      ))}
+      {trips.map((t, i) => {
+        const color = DISPATCH_COLORS[i % DISPATCH_COLORS.length];
+        return (
+          <Fragment key={`dispatch-${t.trip_id}`}>
+            <DispatchTripLine trip={t} color={color} />
+            <LiveTruckLayer trip={t} color={color} />
+          </Fragment>
+        );
+      })}
     </>
   );
 }
@@ -321,9 +367,27 @@ export function CommandMapView() {
   const handleZoom = useCallback((z: number) => setZoom(z), []);
   const handleSelectSegment = useCallback((id: string) => setSelectedSegment(id), []);
 
+  // geom is a Point for report-originated disruptions but a Polygon buffer
+  // for map-click/manual ones (incidents.repository.js#createWith1KmBuffer)
+  // — pointCoords(d.geom) returned null for every Polygon row, which is why
+  // no disruption pin ever rendered here before. geom_centroid is always a
+  // Point regardless of the source, so the marker always has somewhere to sit.
   const plottable = useMemo(
-    () => disruptions.map((d) => ({ d, coords: pointCoords(d.geom) })).filter((x) => x.coords),
+    () => disruptions.map((d) => ({ d, coords: pointCoords(d.geom_centroid) })).filter((x) => x.coords),
     [disruptions]
+  );
+
+  // The affected-area outline, drawn for every active disruption (not just
+  // while the log dialog is open) — a Polygon when geom is the real buffer
+  // shape, a Circle fallback for the rarer Point-only disruption (a report
+  // with no buffer computed yet).
+  const bufferShapes = useMemo(
+    () =>
+      disruptions
+        .filter((d) => d.status === "active")
+        .map((d) => ({ d, ring: polygonCoords(d.geom), point: pointCoords(d.geom_centroid) }))
+        .filter((x) => x.ring || x.point),
+    [disruptions],
   );
 
   const networkOn = active.has("roads") || active.has("risk");
@@ -381,6 +445,38 @@ export function CommandMapView() {
           onSelectSegment={handleSelectSegment}
           onStatus={handleStatus}
         />
+
+        {active.has("hazards") &&
+          bufferShapes.map(({ d, ring, point }) =>
+            ring ? (
+              <Polygon
+                key={`buffer-${d.disruption_id}`}
+                positions={ring}
+                pathOptions={{
+                  color: SEVERITY_COLOR[d.severity],
+                  fillColor: SEVERITY_COLOR[d.severity],
+                  fillOpacity: d.disruption_id === selectedId ? 0.28 : 0.14,
+                  weight: d.disruption_id === selectedId ? 2.5 : 1.5,
+                  dashArray: "5 5",
+                }}
+                eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
+              />
+            ) : (
+              <Circle
+                key={`buffer-${d.disruption_id}`}
+                center={[point!.lat, point!.lon]}
+                radius={1000}
+                pathOptions={{
+                  color: SEVERITY_COLOR[d.severity],
+                  fillColor: SEVERITY_COLOR[d.severity],
+                  fillOpacity: d.disruption_id === selectedId ? 0.28 : 0.14,
+                  weight: d.disruption_id === selectedId ? 2.5 : 1.5,
+                  dashArray: "5 5",
+                }}
+                eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
+              />
+            ),
+          )}
 
         {active.has("hazards") &&
           plottable.map(({ d, coords }) => (

@@ -14,6 +14,9 @@ const SECTIONS = [
   { href: "/reports", label: "Verification queue" },
   { href: "/dispatch", label: "Dispatch" },
   { href: "/routes", label: "Route planner" },
+  { href: "/fleet", label: "Fleet" },
+  { href: "/staff", label: "Staff" },
+  { href: "/shipments", label: "Shipments" },
 ];
 
 // The realtime link being up is the *expected* state — it shouldn't shout.
@@ -49,6 +52,56 @@ function ConnectionSignal({ status }: { status: ConnectionStatus }) {
   );
 }
 
+// One toast per finished reroute batch (ws.emitter.js#emitRerouteBatchComplete)
+// — logging a disruption or an auto-reroute no longer blocks on this, so
+// this is how an officer finds out it actually happened. Auto-dismisses;
+// summarizes rather than listing every truck, since the per-trip detail
+// already lives on that trip's route panel.
+function RerouteToasts() {
+  const toasts = useDashboardStore((s) => s.rerouteToasts);
+  const dismiss = useDashboardStore((s) => s.dismissRerouteToast);
+
+  useEffect(() => {
+    const timers = toasts.map((t) => setTimeout(() => dismiss(t.id), 8000));
+    return () => timers.forEach(clearTimeout);
+  }, [toasts, dismiss]);
+
+  if (toasts.length === 0) return null;
+
+  return (
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[3000] flex -translate-x-1/2 flex-col gap-2">
+      {toasts.map(({ id, result }) => {
+        const failed = result.rerouted_trucks.filter((t) => t.status === "failed");
+        return (
+          <div
+            key={id}
+            className="pointer-events-auto flex items-center gap-3 rounded-full bg-neutral-900/95 px-4 py-2.5 text-[12.5px] text-white shadow-xl backdrop-blur-xs"
+          >
+            <span>
+              Disruption #{result.disruption_id}:{" "}
+              <span className="font-semibold">
+                {result.rerouted_trucks_count} of {result.total_trucks_evaluated} truck
+                {result.total_trucks_evaluated === 1 ? "" : "s"}
+              </span>{" "}
+              rerouted
+              {failed.length > 0 && (
+                <span className="text-amber-300"> · {failed.length} failed</span>
+              )}
+            </span>
+            <button
+              onClick={() => dismiss(id)}
+              className="rounded-full p-0.5 text-neutral-400 hover:bg-white/10 hover:text-white"
+              aria-label="Dismiss"
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function CommandNav() {
   const status = useDashboardStore((s) => s.connectionStatus);
   const user = useAuthStore((s) => s.user);
@@ -77,6 +130,7 @@ export function CommandNav() {
 
   return (
     <header className="border-b border-neutral-200/70 bg-white/85 backdrop-blur-md">
+      <RerouteToasts />
       <div className="flex items-center justify-between px-6 py-3.5 lg:px-8">
         <div className="flex items-center gap-8">
           {/* Was Link href="/" — that sent people out of the console and onto

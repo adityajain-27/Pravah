@@ -40,13 +40,32 @@ export function lineCoords(geom: GeoJsonGeometry | null | undefined): [number, n
   return coords.map(([lon, lat]) => [lat, lon] as [number, number]);
 }
 
+/**
+ * Polygon → Leaflet's outer-ring [lat, lon][] — the disruption buffer shape
+ * created by incidents.repository.js#createWith1KmBuffer/createWith1KmBuffer.
+ * Only the outer ring is drawn (index 0); this schema has no holed polygons.
+ */
+export function polygonCoords(geom: GeoJsonGeometry | null | undefined): [number, number][] | null {
+  if (!geom || geom.type !== "Polygon") return null;
+  const rings = geom.coordinates as number[][][];
+  const outer = rings?.[0];
+  if (!Array.isArray(outer) || outer.length < 3) return null;
+  return outer.map(([lon, lat]) => [lat, lon] as [number, number]);
+}
+
 // GET/PATCH /disruptions — server/src/modules/incidents
 export type Disruption = {
   disruption_id: number;
   type: DisruptionOrReportType;
   severity: Severity;
   status: DisruptionStatus;
+  // The real shape — a Point for report-originated disruptions, a Polygon
+  // buffer for map-click/manual ones. Draw this as the affected-area
+  // outline; use geom_centroid for a clickable pin.
   geom: GeoJsonGeometry | null;
+  // Always a Point, server-computed via ST_Centroid(geom) — what
+  // pointCoords() should be called on, never geom directly.
+  geom_centroid: GeoJsonGeometry | null;
   zone_id: number | null;
   confidence: number | null; // 0.00 - 1.00
   confidence_breakdown?: Record<string, unknown>;
@@ -227,9 +246,22 @@ export type Trip = {
   origin: LatLng | null;
   destination: LatLng | null;
   distance_km: number | null;
+  // Distance of current_route_geom (the post-reroute path), not the
+  // original plan — null until incidents.service.js#updateTripReroute has
+  // actually rerouted this trip once.
+  current_distance_km: number | null;
   // deliveries.repository.js#TRIP_INCLUDE — `shipment: true` plus vehicle
-  // (with its current_driver) and the assigned driver.
-  vehicle?: { vehicle_id: number; reg_no: string; type: string; status?: string } | null;
+  // (with its current_driver) and the assigned driver. No `select` on the
+  // vehicle include, so every Vehicle scalar comes back, not just these.
+  vehicle?: {
+    vehicle_id: number;
+    reg_no: string;
+    type: string;
+    status?: string;
+    gvw_tonnes?: string | number | null;
+    height_m?: string | number | null;
+    width_m?: string | number | null;
+  } | null;
   shipment?: {
     shipment_id: number;
     commodity_type: CommodityType;

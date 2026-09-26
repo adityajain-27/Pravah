@@ -85,7 +85,7 @@ export function LogDisruptionDialog({
           <div>
             <h2 className="text-base font-semibold text-neutral-900">Log Disruption at Point</h2>
             <p className="text-xs text-neutral-500">
-              Draws a {bufferKm}km buffer, reduces speeds to 0.7%, and triggers 1-by-1 truck rerouting.
+              Draws a {bufferKm}km buffer and reduces speeds to 0.7%. Affected trucks reroute in the background.
             </p>
           </div>
           <button
@@ -102,7 +102,7 @@ export function LogDisruptionDialog({
             <div className="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
               <div className="flex items-center gap-2">
                 <span className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-600 text-white text-xs">✓</span>
-                <h3 className="text-sm font-semibold text-emerald-900">Disruption Logged & Trucks Rerouted</h3>
+                <h3 className="text-sm font-semibold text-emerald-900">Disruption Logged</h3>
               </div>
               <p className="mt-1 text-xs text-emerald-700">
                 Disruption #{successResult.disruption?.disruption_id} was created with a {successResult.buffer_km}km geodesic buffer.
@@ -117,8 +117,11 @@ export function LogDisruptionDialog({
               </div>
             )}
 
-            {/* Stats Grid */}
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
+            {/* Stats Grid — reroute count/list dropped: rerouting now runs in
+                the background (incidents.service.js), so it hasn't happened
+                yet at this point. Its result shows up later as a toast, not
+                blocking this dialog. */}
+            <div className="grid grid-cols-2 gap-2 text-center text-xs">
               <div className="rounded-xl bg-neutral-50 p-2.5 ring-1 ring-neutral-200">
                 <span className="block text-lg font-bold text-neutral-800">{successResult.impacted_segments_count}</span>
                 <span className="text-[11px] text-neutral-500">Segments slowed</span>
@@ -127,26 +130,12 @@ export function LogDisruptionDialog({
                 <span className="block text-lg font-bold text-neutral-800">{successResult.impacted_nodes_count}</span>
                 <span className="text-[11px] text-neutral-500">Impacted nodes</span>
               </div>
-              <div className="rounded-xl bg-neutral-50 p-2.5 ring-1 ring-neutral-200">
-                <span className="block text-lg font-bold text-neutral-800">{successResult.rerouted_trucks_count}</span>
-                <span className="text-[11px] text-neutral-500">Trucks rerouted</span>
-              </div>
             </div>
 
-            {/* Rerouted Trucks List */}
-            {successResult.rerouted_trucks?.length > 0 && (
-              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                <p className="text-xs font-medium text-neutral-500 uppercase tracking-wide">Rerouted Active Trucks</p>
-                {successResult.rerouted_trucks.map((truck) => (
-                  <div key={truck.trip_id} className="flex items-center justify-between rounded-lg bg-neutral-50 px-3 py-1.5 text-xs ring-1 ring-neutral-200">
-                    <span className="font-semibold text-neutral-800">Trip #{truck.trip_id} ({truck.reg_no || "Truck"})</span>
-                    <span className="text-neutral-500">
-                      {truck.status === "rerouted" ? `${truck.distance_km} km · ${truck.duration_minutes} min` : truck.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+            <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800 ring-1 ring-amber-200">
+              Rerouting affected trucks in the background — you can close this and keep working. A notification will
+              confirm which trucks moved.
+            </div>
 
             <button
               onClick={handleDone}
@@ -254,7 +243,7 @@ export function LogDisruptionDialog({
                 disabled={loading}
                 className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
               >
-                {loading ? "Logging & Re-routing..." : "Log Disruption & Re-route"}
+                {loading ? "Logging…" : "Log Disruption"}
               </button>
             </div>
           </form>

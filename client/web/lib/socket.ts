@@ -12,7 +12,9 @@
 // trip:<trip_id> is opt-in via the "trip:join" event below, for gps:update.
 //
 // Real events this client can receive: "alert:new", "notification:new",
-// "gps:update" (only for trips explicitly joined). There is no generic
+// "gps:update" (only for trips explicitly joined), "disruption:rerouted"
+// (ws.emitter.js#emitRerouteBatchComplete, statewide + zone, fired once
+// after a background truck-reroute batch finishes). There is no generic
 // "disruption:new" event on the server — a new disruption always produces
 // an alert, so refetching disruptions on "alert:new" is how the dashboard
 // stays current, not a made-up event name.

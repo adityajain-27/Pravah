@@ -49,6 +49,13 @@ export interface CreateDisruptionPayload {
   speed_factor?: number;
 }
 
+// Truck rerouting now runs in the BACKGROUND after this call returns
+// (incidents.service.js#createDisruptionAndRerouteTrucks) — the disruption
+// itself and the road-speed reduction are already committed by the time
+// this response lands, but no truck has necessarily rerouted yet.
+// rerouting is always "in_progress" here; completion (with per-truck
+// results) arrives later over the "disruption:rerouted" WS event, see
+// store/dashboardStore.ts.
 export interface CreateDisruptionResponse {
   disruption: any;
   snapped_road?: {
@@ -64,8 +71,26 @@ export interface CreateDisruptionResponse {
   impacted_nodes_count: number;
   impacted_segment_ids: string[];
   osrm_webhook: any;
+  rerouting: "in_progress";
+}
+
+// "disruption:rerouted" WS payload — emitted once by
+// ws.emitter.js#emitRerouteBatchComplete when the background reroute batch
+// for a disruption finishes, whether it ran off a manual map-click or an
+// auto-reroute (field report / SACHET / IMD crossing into "impassable").
+export interface RerouteBatchResult {
+  disruption_id: number;
   rerouted_trucks_count: number;
-  rerouted_trucks: any[];
+  total_trucks_evaluated: number;
+  rerouted_trucks: Array<{
+    trip_id: number;
+    vehicle_id: number | null;
+    reg_no?: string;
+    status: "rerouted" | "failed" | "skipped";
+    reason?: string;
+    distance_km?: number | null;
+    duration_minutes?: number | null;
+  }>;
 }
 
 export function createDisruption(payload: CreateDisruptionPayload): Promise<CreateDisruptionResponse> {
