@@ -25,3 +25,8 @@ export async function updateStatus(req, res) {
   const result = await service.updateTripStatus(req.params.id, req.user, req.body.status);
   res.json(ok(result));
 }
+
+export async function retryRoute(req, res) {
+  const result = await service.retryRoute(req.params.id, req.scope.districtId);
+  res.json(ok(result));
+}

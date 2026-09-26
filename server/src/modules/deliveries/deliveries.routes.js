@@ -53,4 +53,14 @@ r.patch(
   c.updateStatus,
 );
 
+// Same creators as trip assignment — retrying route computation is a
+// dispatch action, not something a driver or read-only viewer does.
+r.post(
+  "/:id/retry-route",
+  requireRole(...TRIP_CREATORS),
+  districtScope,
+  validate({ params: v.idParamSchema }),
+  c.retryRoute,
+);
+
 export default r;

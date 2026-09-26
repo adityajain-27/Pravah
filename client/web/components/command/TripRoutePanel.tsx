@@ -33,6 +33,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { fetchRoute } from "@/lib/api/router";
+import { retryTripRoute } from "@/lib/api/dispatch";
 import { lineCoords, type Trip } from "@/lib/types/api";
 import { useTripTrail } from "@/components/command/useTripTrail";
 import { SimulationControl } from "@/components/command/SimulationControl";
@@ -91,10 +92,20 @@ const fmtWhen = (iso: string | null) =>
       })
     : "Depart now";
 
-export function TripRoutePanel({ trip }: { trip: Trip }) {
+export function TripRoutePanel({
+  trip,
+  onRouteRetried,
+}: {
+  trip: Trip;
+  /** Called after a successful server-side retry — the parent's trip list
+   *  needs to re-fetch so this trip's planned_route_geom (now finally
+   *  persisted) actually reaches this component's props. */
+  onRouteRetried?: () => void;
+}) {
   const [route, setRoute] = useState<RouteState | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   // Where the truck actually is/was, from GPS pings + live socket appends.
   // Independent of the routing above: the plan can be perfect and the trail
@@ -207,6 +218,26 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
     return () => clearTimeout(t);
   }, [load]);
 
+  // Trip has no persisted route at all — router/ and the pgRouting fallback
+  // both failed at creation time (e.g. a network hiccup plus the fallback's
+  // own road_nodes import gap). The map still draws SOMETHING via the
+  // browser-side fetchRoute() fallback above, but nothing was ever written
+  // server-side, so Start sim / Re-route have no geometry to act on.
+  const hasNoStoredRoute = !trip.planned_route_geom && !trip.current_route_geom;
+
+  const retryRoute = async () => {
+    setRetrying(true);
+    setError(null);
+    try {
+      await retryTripRoute(trip.trip_id);
+      onRouteRetried?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Route retry failed.");
+    } finally {
+      setRetrying(false);
+    }
+  };
+
   return (
     <div className="glass-panel-light flex flex-col overflow-hidden rounded-2xl">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200/70 px-4 py-3">
@@ -230,6 +261,16 @@ export function TripRoutePanel({ trip }: { trip: Trip }) {
             tripId={trip.trip_id}
             onReset={() => setTrailRefetchKey((k) => k + 1)}
           />
+          {hasNoStoredRoute && (
+            <button
+              onClick={retryRoute}
+              disabled={retrying}
+              className="flex items-center gap-1.5 rounded-full bg-amber-600 px-3 py-1.5 text-[12px] font-medium text-white hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <IconRoute className="h-3.5 w-3.5" />
+              {retrying ? "Retrying…" : "Retry route"}
+            </button>
+          )}
           <button
             onClick={load}
             disabled={loading}

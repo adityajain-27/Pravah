@@ -64,6 +64,11 @@ async function loadRoute(trip_id) {
     driver_id: row.driver_id,
     coords: geom.coordinates,
     usingCurrentRoute: geom === currentGeom,
+    // Raw column value, not the parsed geometry — cheap identity check so
+    // tick() can tell "a NEW reroute landed" apart from "still on the same
+    // current_route_geom I already switched to", without diffing coordinate
+    // arrays every tick.
+    currentRouteRaw: row.current_route_geom,
   };
 }
 
@@ -73,19 +78,24 @@ async function tick(trip_id) {
 
   // Re-check for a mid-drive reroute before advancing — same reasoning as
   // the Python script's --reroute-check-every: incidents.service.js can
-  // rewrite current_route_geom at any point, and the simulated truck
-  // should visibly bend onto it instead of driving through the disruption.
-  if (!sim.usingCurrentRoute) {
-    const fresh = await loadRoute(trip_id).catch((err) => {
-      logger.error({ err, trip_id }, "simulation reroute check failed");
-      return null;
-    });
-    if (fresh?.usingCurrentRoute) {
-      sim.walk = buildWalk(fresh.coords, sim.params.speed_kmh, sim.params.interval_s);
-      sim.index = 0;
-      sim.usingCurrentRoute = true;
-      logger.info({ trip_id }, "simulation detected reroute — switched to current_route_geom");
-    }
+  // rewrite current_route_geom at any point, including a SECOND or THIRD
+  // time on a truck that's already been rerouted once. Comparing against
+  // sim.currentRouteRaw (not the one-time usingCurrentRoute flag this used
+  // to gate on) means every fresh current_route_geom gets picked up, not
+  // just the first — a truck driving through disruption #2 after already
+  // bending around disruption #1 previously kept walking the FIRST
+  // reroute's path forever, since usingCurrentRoute was already true and
+  // this check never ran again.
+  const fresh = await loadRoute(trip_id).catch((err) => {
+    logger.error({ err, trip_id }, "simulation reroute check failed");
+    return null;
+  });
+  if (fresh?.currentRouteRaw && fresh.currentRouteRaw !== sim.currentRouteRaw) {
+    sim.walk = buildWalk(fresh.coords, sim.params.speed_kmh, sim.params.interval_s);
+    sim.index = 0;
+    sim.usingCurrentRoute = true;
+    sim.currentRouteRaw = fresh.currentRouteRaw;
+    logger.info({ trip_id }, "simulation detected reroute — switched to latest current_route_geom");
   }
 
   const [lon, lat] = sim.walk[sim.index];
@@ -147,6 +157,7 @@ export async function startSimulation(trip_id, params) {
     vehicle_id: route.vehicle_id,
     driver_id: route.driver_id,
     usingCurrentRoute: route.usingCurrentRoute,
+    currentRouteRaw: route.currentRouteRaw,
     params,
   };
   sims.set(trip_id, sim);
