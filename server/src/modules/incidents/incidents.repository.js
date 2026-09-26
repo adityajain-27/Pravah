@@ -408,26 +408,38 @@ export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
 }
 
 /**
- * Queries all segments in the network where the speed coefficient is not 1 (current_speed < base_speed).
+ * Queries all segments in the network where the speed coefficient is not 1
+ * (current_speed < base_speed) — one row per REAL OSRM graph edge, not per
+ * road_segments row.
+ *
+ * A road_segments row's geom is usually a multi-point polyline (segment
+ * 513289, e.g., has 15 vertices), and OSRM's graph has one edge per
+ * consecutive pair of those vertices — source_node/target_node are only
+ * the two outer endpoints, which usually aren't a direct edge in OSRM's
+ * graph at all. Sending an endpoint-to-endpoint pair to --segment-speed-file
+ * silently matches nothing, so the disruption never actually slows OSRM's
+ * routing. segment_osm_nodes (segment_id, seq, osm_node_id) — populated by
+ * Suhani's segments.gpkg import — has every intermediate vertex in order;
+ * LAG() below walks it to emit one (from_node, to_node) pair per real edge.
  */
 export async function findAllNonUnitSpeedSegments(db = prisma) {
   const rows = await db.$queryRaw`
     SELECT s.segment_id::text AS segment_id,
-           s.source_node::text AS from_node,
-           s.target_node::text AS to_node,
+           LAG(n.osm_node_id) OVER (PARTITION BY n.segment_id ORDER BY n.seq)::text AS from_node,
+           n.osm_node_id::text AS to_node,
            s.base_speed::float8 AS base_speed,
            s.current_speed::float8 AS current_speed,
            ROUND((s.current_speed / NULLIF(s.base_speed, 0))::numeric, 4)::float8 AS speed_coefficient,
            GREATEST(1.0, ROUND(s.current_speed::numeric, 2))::float8 AS speed
       FROM road_segments s
+      JOIN segment_osm_nodes n ON n.segment_id = s.segment_id
      WHERE s.current_speed IS NOT NULL
        AND s.base_speed IS NOT NULL
        AND s.current_speed < s.base_speed
-       AND s.source_node IS NOT NULL
-       AND s.target_node IS NOT NULL
-     ORDER BY s.segment_id ASC;
   `;
-  return rows;
+  const edges = rows.filter((r) => r.from_node != null);
+  edges.sort((a, b) => Number(a.segment_id) - Number(b.segment_id));
+  return edges;
 }
 
 /**
