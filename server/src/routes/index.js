@@ -14,6 +14,7 @@ import incidentRoutes from "../modules/incidents/incidents.routes.js";
 import predictionRoutes from "../modules/predictions/prediction.routes.js";
 import situationalAwarenessRoutes from "../modules/situational-awareness/situational-awareness.routes.js";
 import routingRoutes from "../modules/routing/routing.routes.js";
+import simulationRoutes from "../modules/simulation/simulation.routes.js";
 import { internalDataIngestionRouter } from "../data_ingestion/routes.js";
 
 const router = Router();
@@ -44,6 +45,7 @@ router.use("/disruptions", incidentRoutes);
 router.use("/predictions", predictionRoutes);
 router.use("/situational-awareness", situationalAwarenessRoutes);
 router.use("/routes", routingRoutes);
+router.use("/simulation", simulationRoutes);
 
 // Not end-user facing — see middleware/internal-auth.middleware.js.
 // Deliberately its own top-level prefix (not nested under /alerts) so it's

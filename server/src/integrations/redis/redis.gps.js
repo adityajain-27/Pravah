@@ -36,6 +36,20 @@ export async function setLatestLocation(location) {
   }
 }
 
+// Used by simulation.service.js#reset — without this, a reset trip still
+// shows the vehicle's last simulated position via gps.service.js's Redis-
+// first read path (getLatestForVehicle), even after the durable pings and
+// the watermark's whole reason for existing (rejecting a replay with an
+// older ts) would otherwise block a fresh sim run from starting over.
+export async function clearLatestLocation(vehicleId) {
+  if (!redisClient.isReady) return;
+  try {
+    await redisClient.del([LOCATION_KEY(vehicleId), WATERMARK_KEY(vehicleId)]);
+  } catch (err) {
+    logger.error({ err, vehicle_id: vehicleId }, "GPS Redis clear failed");
+  }
+}
+
 export async function getLatestLocation(vehicleId) {
   if (!redisClient.isReady) return null;
 

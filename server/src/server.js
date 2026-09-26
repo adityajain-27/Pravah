@@ -8,6 +8,7 @@ import { connectRedis, disconnectRedis } from "./integrations/redis/redis.client
 import { startDispatchLoop, stopDispatchLoop } from "./modules/notifications/dispatch.worker.js";
 import { startGovernmentAlertPoller, stopGovernmentAlertPoller } from "./modules/alerts/government-alert.poller.js";
 import { startImdPoller, stopImdPoller } from "./data_ingestion/poller.js";
+import { stopAllSimulations } from "./modules/simulation/simulation.engine.js";
 
 const server = http.createServer(app);
 
@@ -29,6 +30,7 @@ async function shutdown(signal) {
   stopDispatchLoop();
   stopGovernmentAlertPoller();
   stopImdPoller();
+  stopAllSimulations();
   server.close(async () => {
     await disconnectDatabase();
     await disconnectRedis();
