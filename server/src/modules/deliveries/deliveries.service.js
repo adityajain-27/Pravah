@@ -32,6 +32,10 @@ function present(trip, routeRow, endpointRow) {
     // Straight from ST_Length on the planned route — null until a route
     // has actually been computed (pgRouting fallback writes no geometry).
     distance_km: routeRow?.distance_km != null ? Number(routeRow.distance_km.toFixed(1)) : null,
+    // Distance of current_route_geom, NOT the original plan — stays null
+    // until a reroute has actually happened, same "explicit key, not
+    // missing" convention as current_route_geom itself.
+    current_distance_km: routeRow?.current_distance_km != null ? Number(routeRow.current_distance_km.toFixed(1)) : null,
     planned_route_geom: routeRow?.planned_route_geom ? JSON.parse(routeRow.planned_route_geom) : null,
     // current_route_geom is written by incidents.service.js#updateTripReroute
     // when a disruption reroutes this truck's live position to its

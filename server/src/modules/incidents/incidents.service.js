@@ -6,17 +6,21 @@ import { computeConfidence } from "./incidents.confidence.js";
 import * as repo from "./incidents.repository.js";
 import * as osrmClient from "../../integrations/osrm/osrm.client.js";
 import { getLatestLocation } from "../../integrations/redis/redis.gps.js";
-import { emitToUser } from "../../integrations/websocket/ws.emitter.js";
+import { emitToUser, emitRerouteBatchComplete } from "../../integrations/websocket/ws.emitter.js";
 
 // repo rows carry geom as a GeoJSON string and affected_segment_ids as
 // BigInt[] — reshape both for the API boundary, same convention as
 // deliveries.service.js#present / shipment.service.js#present.
 function present(row) {
   if (!row) return row;
-  const { geom, affected_segment_ids, ...rest } = row;
+  const { geom, geom_centroid, affected_segment_ids, ...rest } = row;
   return {
     ...rest,
     geom: geom ? JSON.parse(geom) : null,
+    // Point for a marker to sit on, regardless of whether geom itself is a
+    // Point (report-originated) or a Polygon buffer (map-click/manual) —
+    // client/web/lib/types/api.ts#pointCoords only understands Point.
+    geom_centroid: geom_centroid ? JSON.parse(geom_centroid) : null,
     affected_segment_ids: affected_segment_ids?.map((n) => n.toString()) ?? [],
   };
 }
@@ -37,16 +41,82 @@ function ladderStatusFor(disruption) {
   return status;
 }
 
+// disruptions.geom_centroid arrives as a GeoJSON Point string regardless of
+// whether the underlying geom is itself a Point (report-originated) or a
+// Polygon buffer (map-click/manual) — same shape applyLadder needs to hand
+// a reroute search a single (lon, lat) to search around.
+function centroidLonLat(geomCentroidJson) {
+  if (!geomCentroidJson) return null;
+  const g = typeof geomCentroidJson === "string" ? JSON.parse(geomCentroidJson) : geomCentroidJson;
+  const [lon, lat] = g?.coordinates ?? [];
+  return lon != null && lat != null ? { lon, lat } : null;
+}
+
 // docs/SERVER_PLAN.md §8.4.3 — the ONLY function in the codebase allowed
 // to write segment_state.status. Called only from the evidence-backed
 // disruption path below; never from predictions (§8.9 writes only
 // predicted_risk_24h). Do not add another caller without re-reading that
 // section — this is a reviewed structural rule, not a convention.
+//
+// Returns which segments just crossed INTO "impassable" (empty if none),
+// so callers can trigger a reroute AFTER their transaction commits —
+// rerouteTrucksNearDisruption() calls OSRM over the network, and doing
+// that inside this tx would hold Postgres locks for the round-trip, the
+// same reason createDisruptionAndRerouteTrucks reroutes only after its own
+// transaction returns.
 async function applyLadder(tx, disruption) {
   const status = ladderStatusFor(disruption);
+  const priorStatuses = await repo.findSegmentStatuses(tx, disruption.affected_segment_ids);
+
   for (const segId of disruption.affected_segment_ids) {
     await repo.upsertSegmentState(tx, segId, { status, confidence: disruption.confidence });
   }
+
+  if (status !== "impassable") return { status, newlyImpassableSegmentIds: [] };
+
+  const newlyImpassableSegmentIds = disruption.affected_segment_ids.filter(
+    (segId) => priorStatuses.get(segId.toString()) !== "impassable",
+  );
+  return { status, newlyImpassableSegmentIds };
+}
+
+// Auto-reroute, called after a transaction that ran applyLadder() commits:
+// whichever source (field report, SACHET/IMD, manual evidence) pushed a
+// segment's status to "impassable" for the first time should move trucks
+// off it, the same way the map-click "log disruption" flow already does —
+// a government flood warning that raises confidence past 0.80 but leaves
+// routing untouched is exactly the gap PLAN_RECONCILIATION.md flagged for
+// rescoreDisruption(). Only called when applyLadder reports a genuine
+// open->impassable transition, so re-adding evidence to a disruption
+// that's already rerouted trucks doesn't hit OSRM again for no reason.
+//
+// Deliberately NOT awaited by its callers (ingestReport/rescoreDisruption/
+// addEvidence) — this loop calls OSRM once per affected truck sequentially,
+// and a field officer submitting a report shouldn't sit there waiting on
+// however many trucks happen to be nearby. The report/evidence/rescore is
+// already fully committed by the time this runs; rerouting is a
+// consequence that finishes on its own and announces itself over
+// "disruption:rerouted" (emitRerouteBatchComplete), same as the manual
+// map-click flow in createDisruptionAndRerouteTrucks.
+function maybeAutoReroute(disruption_id, newlyImpassableSegmentIds) {
+  if (!newlyImpassableSegmentIds.length) return;
+
+  repo
+    .findById(disruption_id)
+    .then((disruption) => {
+      const point = centroidLonLat(disruption?.geom_centroid);
+      if (!point) return;
+      return rerouteTrucksNearDisruption(disruption_id, {
+        ...point,
+        segmentIds: newlyImpassableSegmentIds,
+      }).then((result) => {
+        logger.info({ disruption_id, ...result }, "Auto-reroute triggered: disruption crossed into impassable");
+        emitRerouteBatchComplete(disruption_id, result, disruption.zone_id);
+      });
+    })
+    .catch((err) => {
+      logger.error({ err, disruption_id }, "Auto-reroute after ladder escalation failed");
+    });
 }
 
 // Persists affected_segment_ids so "which trips are affected" is a cheap
@@ -81,7 +151,7 @@ async function recomputeConfidence(tx, disruption_id, type) {
 // `report` is the field_reports row (already present()-shaped: lon/lat,
 // type, severity, captured_at, reporter_id).
 export async function ingestReport(report) {
-  return prisma.$transaction(async (tx) => {
+  const { disruption_id, newlyImpassableSegmentIds } = await prisma.$transaction(async (tx) => {
     const nearby = await repo.findNearbyActive(tx, {
       lon: report.lon,
       lat: report.lat,
@@ -112,10 +182,13 @@ export async function ingestReport(report) {
     const { confidence } = await recomputeConfidence(tx, disruption.disruption_id, report.type);
     await repo.recordFieldReportSource(tx, disruption.disruption_id, report);
     const affected_segment_ids = await recomputeImpact(tx, disruption.disruption_id);
-    await applyLadder(tx, { type: report.type, confidence, affected_segment_ids });
+    const { newlyImpassableSegmentIds } = await applyLadder(tx, { type: report.type, confidence, affected_segment_ids });
 
-    return disruption.disruption_id;
+    return { disruption_id: disruption.disruption_id, newlyImpassableSegmentIds };
   });
+
+  maybeAutoReroute(disruption_id, newlyImpassableSegmentIds);
+  return disruption_id;
 }
 
 // Re-score a disruption that already exists and already has its evidence
@@ -136,18 +209,24 @@ export async function rescoreDisruption(disruption_id) {
   const disruption = await repo.findById(disruption_id);
   if (!disruption) throw AppError.notFound("Disruption not found");
 
-  return prisma.$transaction(async (tx) => {
+  const { result, newlyImpassableSegmentIds } = await prisma.$transaction(async (tx) => {
     const { confidence, breakdown } = await recomputeConfidence(tx, disruption_id, disruption.type);
     const affected_segment_ids = await recomputeImpact(tx, disruption_id);
-    await applyLadder(tx, { type: disruption.type, confidence, affected_segment_ids });
+    const ladder = await applyLadder(tx, { type: disruption.type, confidence, affected_segment_ids });
     return {
-      disruption_id,
-      confidence,
-      breakdown,
-      status: ladderStatusFor({ type: disruption.type, confidence }),
-      affected_segment_count: affected_segment_ids.length,
+      result: {
+        disruption_id,
+        confidence,
+        breakdown,
+        status: ladder.status,
+        affected_segment_count: affected_segment_ids.length,
+      },
+      newlyImpassableSegmentIds: ladder.newlyImpassableSegmentIds,
     };
   });
+
+  maybeAutoReroute(disruption_id, newlyImpassableSegmentIds);
+  return result;
 }
 
 export async function listDisruptions({ page, limit, zone_id, type, status, min_confidence }) {
@@ -195,7 +274,7 @@ export async function addEvidence(disruption_id, dto, requester) {
 
   const reporter_id = dto.source_type === "field_report" ? requester.id : null;
 
-  const { confidence, breakdown } = await prisma.$transaction(async (tx) => {
+  const { confidence, breakdown, newlyImpassableSegmentIds } = await prisma.$transaction(async (tx) => {
     await repo.appendEvidence(tx, disruption_id, {
       source_type: dto.source_type,
       reporter_id,
@@ -206,10 +285,11 @@ export async function addEvidence(disruption_id, dto, requester) {
 
     const result = await recomputeConfidence(tx, disruption_id, disruption.type);
     const affected_segment_ids = await recomputeImpact(tx, disruption_id);
-    await applyLadder(tx, { type: disruption.type, confidence: result.confidence, affected_segment_ids });
-    return result;
+    const ladder = await applyLadder(tx, { type: disruption.type, confidence: result.confidence, affected_segment_ids });
+    return { ...result, newlyImpassableSegmentIds: ladder.newlyImpassableSegmentIds };
   });
 
+  maybeAutoReroute(disruption_id, newlyImpassableSegmentIds);
   return { disruption_id, confidence, breakdown };
 }
 
@@ -240,6 +320,185 @@ export async function getImpact(disruption_id) {
     disruption_id,
     affected_segment_ids: segmentIds.map((n) => n.toString()),
     affected_trips: trips,
+  };
+}
+
+/**
+ * Finds every active/in-transit truck near a disruption and reroutes each
+ * one, 1 by 1, via OSRM — extracted from createDisruptionAndRerouteTrucks
+ * (the map-click flow) so applyLadder()/maybeAutoReroute() above can reuse
+ * the exact same logic for a disruption that reached "impassable" through
+ * a field report or a SACHET/IMD alert instead of a manual click. Always
+ * called AFTER the caller's transaction has committed — this makes network
+ * calls to OSRM per truck and must not hold a DB transaction open for them.
+ *
+ * segmentIds, when passed (the auto-reroute path), narrows the truck
+ * search to only the segments that just became impassable — bufferM falls
+ * back to IMPACT_BUFFER_M, the same "what counts as affected" the
+ * confidence engine's own recomputeImpact() uses, so a report-triggered
+ * reroute and the impact panel agree on which trucks are "near" this
+ * disruption.
+ */
+export async function rerouteTrucksNearDisruption(disruption_id, { lon, lat, bufferM = IMPACT_BUFFER_M, segmentIds = [] }) {
+  const affectedTrips = await repo.findTrucksOnSegments(prisma, segmentIds, { lon, lat, bufferM });
+  logger.info({ disruption_id, affectedTrucksCount: affectedTrips.length }, "Found trucks near disruption for reroute");
+
+  const reroutedTrucks = [];
+
+  for (const trip of affectedTrips) {
+    let currentLoc = null;
+
+    // A) Try Redis live GPS location
+    if (trip.vehicle_id) {
+      try {
+        const redisLoc = await getLatestLocation(trip.vehicle_id);
+        if (redisLoc?.lat != null && (redisLoc.lng != null || redisLoc.lon != null)) {
+          currentLoc = { lat: Number(redisLoc.lat), lng: Number(redisLoc.lng ?? redisLoc.lon) };
+        }
+      } catch {
+        // Fall through to DB
+      }
+    }
+
+    // B) Try latest gps_ping in DB
+    if (!currentLoc && trip.vehicle_id) {
+      try {
+        const ping = await prisma.$queryRaw`
+          SELECT ST_X(geom) AS lng, ST_Y(geom) AS lat
+            FROM gps_pings
+           WHERE vehicle_id = ${trip.vehicle_id} OR trip_id = ${trip.trip_id}
+           ORDER BY ts DESC
+           LIMIT 1;
+        `;
+        if (ping[0]?.lat != null && ping[0]?.lng != null) {
+          currentLoc = { lat: Number(ping[0].lat), lng: Number(ping[0].lng) };
+        }
+      } catch {
+        // Fall through to shipment origin
+      }
+    }
+
+    // C) Fallback to shipment origin or start of planned route
+    if (!currentLoc) {
+      if (trip.origin_lat != null && trip.origin_lng != null) {
+        currentLoc = { lat: Number(trip.origin_lat), lng: Number(trip.origin_lng) };
+      } else if (trip.planned_route_geom) {
+        try {
+          const plannedGeom =
+            typeof trip.planned_route_geom === "string"
+              ? JSON.parse(trip.planned_route_geom)
+              : trip.planned_route_geom;
+          if (plannedGeom?.coordinates?.[0]) {
+            currentLoc = { lng: Number(plannedGeom.coordinates[0][0]), lat: Number(plannedGeom.coordinates[0][1]) };
+          }
+        } catch {
+          // Ignore parse error
+        }
+      }
+    }
+
+    // Destination
+    let destLoc = null;
+    if (trip.dest_lat != null && trip.dest_lng != null) {
+      destLoc = { lat: Number(trip.dest_lat), lng: Number(trip.dest_lng) };
+    } else if (trip.planned_route_geom) {
+      try {
+        const plannedGeom =
+          typeof trip.planned_route_geom === "string"
+            ? JSON.parse(trip.planned_route_geom)
+            : trip.planned_route_geom;
+        const coords = plannedGeom?.coordinates;
+        if (coords && coords.length > 0) {
+          const lastPt = coords[coords.length - 1];
+          destLoc = { lng: Number(lastPt[0]), lat: Number(lastPt[1]) };
+        }
+      } catch {
+        // Ignore parse error
+      }
+    }
+
+    if (!currentLoc || !destLoc) {
+      logger.warn({ trip_id: trip.trip_id }, "Skipping truck re-route: missing origin/destination");
+      reroutedTrucks.push({
+        trip_id: trip.trip_id,
+        vehicle_id: trip.vehicle_id,
+        status: "skipped",
+        reason: "Missing current location or destination coordinates",
+      });
+      continue;
+    }
+
+    // Re-route 1 by 1 via OSRM
+    try {
+      logger.info(
+        { trip_id: trip.trip_id, vehicle_id: trip.vehicle_id, from: currentLoc, to: destLoc },
+        "Requesting OSRM reroute for truck (1-by-1)"
+      );
+
+      const osrmRouteResult = await osrmClient.route({ origin: currentLoc, destination: destLoc });
+      const bestRoute = osrmRouteResult?.routes?.[0];
+
+      if (bestRoute) {
+        const nodeIds = (bestRoute.legs ?? []).flatMap((leg) => leg.annotation?.nodes ?? []);
+        const newSegmentIds = await repo.matchOsmNodesToSegments(prisma, nodeIds);
+
+        const rerouteRecord = await repo.updateTripReroute(prisma, trip.trip_id, {
+          geometry: bestRoute.geometry,
+          segmentIds: newSegmentIds,
+          duration_s: bestRoute.duration != null ? Math.round(bestRoute.duration) : null,
+        });
+
+        // Notify driver / dashboard
+        if (trip.driver_id) {
+          try {
+            emitToUser(trip.driver_id, "TRIP_REROUTED", {
+              trip_id: trip.trip_id,
+              eta: rerouteRecord.eta,
+              disruption_id,
+              reason: "Disruption detected on previous route. New path assigned.",
+            });
+          } catch {
+            // WS emit is optional
+          }
+        }
+
+        reroutedTrucks.push({
+          trip_id: trip.trip_id,
+          vehicle_id: trip.vehicle_id,
+          reg_no: trip.reg_no,
+          driver_id: trip.driver_id,
+          current_location: currentLoc,
+          destination: destLoc,
+          previous_segments_count: trip.planned_segment_ids?.length || 0,
+          new_segments_count: newSegmentIds.length,
+          distance_km: bestRoute.distance != null ? +(bestRoute.distance / 1000).toFixed(2) : null,
+          duration_minutes: bestRoute.duration != null ? +(bestRoute.duration / 60).toFixed(1) : null,
+          eta: rerouteRecord.eta,
+          status: "rerouted",
+        });
+      } else {
+        reroutedTrucks.push({
+          trip_id: trip.trip_id,
+          vehicle_id: trip.vehicle_id,
+          status: "failed",
+          reason: "No route returned by OSRM",
+        });
+      }
+    } catch (err) {
+      logger.error({ trip_id: trip.trip_id, err: err.message }, "OSRM truck reroute failed");
+      reroutedTrucks.push({
+        trip_id: trip.trip_id,
+        vehicle_id: trip.vehicle_id,
+        status: "failed",
+        reason: err.message,
+      });
+    }
+  }
+
+  return {
+    rerouted_trucks_count: reroutedTrucks.filter((t) => t.status === "rerouted").length,
+    total_trucks_evaluated: affectedTrips.length,
+    rerouted_trucks: reroutedTrucks,
   };
 }
 
@@ -394,167 +653,31 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
 
   const webhookRes = await osrmClient.sendDisruptionWebhook(webhookPayload);
 
-  // 5. Find all trucks which were using those segments
+  // 5 & 6. Find trucks near the disruption and reroute each one via OSRM —
+  // same logic ladder-triggered auto-reroute uses (see
+  // rerouteTrucksNearDisruption above). Fired in the BACKGROUND, not
+  // awaited: this loop calls OSRM once per affected truck, sequentially,
+  // and awaiting it here made the whole request (and the dashboard's
+  // "logging disruption" spinner) hang until every truck was done — for a
+  // handful of trucks that's several seconds of a frozen screen for
+  // something the officer doesn't need to watch happen. The disruption is
+  // already fully created and the roads already slowed by this point;
+  // rerouting is a consequence that can finish after the response, same as
+  // the WS notification per truck already does. emitRerouteBatchComplete
+  // tells the dashboard when it's actually done.
   const centerPoint = snappedInfo.snapped ? snappedInfo.snapped_point : { lon, lat };
-  const affectedTrips = await repo.findTrucksOnSegments(prisma, impactedSegmentIds, {
+  rerouteTrucksNearDisruption(disruption.disruption_id, {
     lon: centerPoint.lon,
     lat: centerPoint.lat,
     bufferM,
-  });
-  logger.info({ affectedTrucksCount: affectedTrips.length }, "Found trucks using impacted segments");
-
-  // 6. Send each truck 1 by 1 (1 truck at a time) to OSRM for re-routing
-  const reroutedTrucks = [];
-
-  for (const trip of affectedTrips) {
-    let currentLoc = null;
-
-    // A) Try Redis live GPS location
-    if (trip.vehicle_id) {
-      try {
-        const redisLoc = await getLatestLocation(trip.vehicle_id);
-        if (redisLoc?.lat != null && (redisLoc.lng != null || redisLoc.lon != null)) {
-          currentLoc = { lat: Number(redisLoc.lat), lng: Number(redisLoc.lng ?? redisLoc.lon) };
-        }
-      } catch {
-        // Fall through to DB
-      }
-    }
-
-    // B) Try latest gps_ping in DB
-    if (!currentLoc && trip.vehicle_id) {
-      try {
-        const ping = await prisma.$queryRaw`
-          SELECT ST_X(geom) AS lng, ST_Y(geom) AS lat
-            FROM gps_pings
-           WHERE vehicle_id = ${trip.vehicle_id} OR trip_id = ${trip.trip_id}
-           ORDER BY ts DESC
-           LIMIT 1;
-        `;
-        if (ping[0]?.lat != null && ping[0]?.lng != null) {
-          currentLoc = { lat: Number(ping[0].lat), lng: Number(ping[0].lng) };
-        }
-      } catch {
-        // Fall through to shipment origin
-      }
-    }
-
-    // C) Fallback to shipment origin or start of planned route
-    if (!currentLoc) {
-      if (trip.origin_lat != null && trip.origin_lng != null) {
-        currentLoc = { lat: Number(trip.origin_lat), lng: Number(trip.origin_lng) };
-      } else if (trip.planned_route_geom) {
-        try {
-          const plannedGeom =
-            typeof trip.planned_route_geom === "string"
-              ? JSON.parse(trip.planned_route_geom)
-              : trip.planned_route_geom;
-          if (plannedGeom?.coordinates?.[0]) {
-            currentLoc = { lng: Number(plannedGeom.coordinates[0][0]), lat: Number(plannedGeom.coordinates[0][1]) };
-          }
-        } catch {
-          // Ignore parse error
-        }
-      }
-    }
-
-    // Destination
-    let destLoc = null;
-    if (trip.dest_lat != null && trip.dest_lng != null) {
-      destLoc = { lat: Number(trip.dest_lat), lng: Number(trip.dest_lng) };
-    } else if (trip.planned_route_geom) {
-      try {
-        const plannedGeom =
-          typeof trip.planned_route_geom === "string"
-            ? JSON.parse(trip.planned_route_geom)
-            : trip.planned_route_geom;
-        const coords = plannedGeom?.coordinates;
-        if (coords && coords.length > 0) {
-          const lastPt = coords[coords.length - 1];
-          destLoc = { lng: Number(lastPt[0]), lat: Number(lastPt[1]) };
-        }
-      } catch {
-        // Ignore parse error
-      }
-    }
-
-    if (!currentLoc || !destLoc) {
-      logger.warn({ trip_id: trip.trip_id }, "Skipping truck re-route: missing origin/destination");
-      reroutedTrucks.push({
-        trip_id: trip.trip_id,
-        vehicle_id: trip.vehicle_id,
-        status: "skipped",
-        reason: "Missing current location or destination coordinates",
-      });
-      continue;
-    }
-
-    // Re-route 1 by 1 via OSRM
-    try {
-      logger.info(
-        { trip_id: trip.trip_id, vehicle_id: trip.vehicle_id, from: currentLoc, to: destLoc },
-        "Requesting OSRM reroute for truck (1-by-1)"
-      );
-
-      const osrmRouteResult = await osrmClient.route({ origin: currentLoc, destination: destLoc });
-      const bestRoute = osrmRouteResult?.routes?.[0];
-
-      if (bestRoute) {
-        const nodeIds = (bestRoute.legs ?? []).flatMap((leg) => leg.annotation?.nodes ?? []);
-        const newSegmentIds = await repo.matchOsmNodesToSegments(prisma, nodeIds);
-
-        const rerouteRecord = await repo.updateTripReroute(prisma, trip.trip_id, {
-          geometry: bestRoute.geometry,
-          segmentIds: newSegmentIds,
-          duration_s: bestRoute.duration != null ? Math.round(bestRoute.duration) : null,
-        });
-
-        // Notify driver / dashboard
-        if (trip.driver_id) {
-          try {
-            emitToUser(trip.driver_id, "TRIP_REROUTED", {
-              trip_id: trip.trip_id,
-              eta: rerouteRecord.eta,
-              disruption_id: disruption.disruption_id,
-              reason: "Disruption detected on previous route. New path assigned.",
-            });
-          } catch {
-            // WS emit is optional
-          }
-        }
-
-        reroutedTrucks.push({
-          trip_id: trip.trip_id,
-          vehicle_id: trip.vehicle_id,
-          reg_no: trip.reg_no,
-          driver_id: trip.driver_id,
-          current_location: currentLoc,
-          destination: destLoc,
-          previous_segments_count: trip.planned_segment_ids?.length || 0,
-          new_segments_count: newSegmentIds.length,
-          distance_km: bestRoute.distance != null ? +(bestRoute.distance / 1000).toFixed(2) : null,
-          duration_minutes: bestRoute.duration != null ? +(bestRoute.duration / 60).toFixed(1) : null,
-          eta: rerouteRecord.eta,
-          status: "rerouted",
-        });
-      } else {
-        reroutedTrucks.push({
-          trip_id: trip.trip_id,
-          vehicle_id: trip.vehicle_id,
-          status: "failed",
-          reason: "No route returned by OSRM",
-        });
-      }
-    } catch (err) {
-      logger.error({ trip_id: trip.trip_id, err: err.message }, "OSRM truck reroute failed");
-      reroutedTrucks.push({
-        trip_id: trip.trip_id,
-        vehicle_id: trip.vehicle_id,
-        status: "failed",
-        reason: err.message,
-      });
-    }
-  }
+    segmentIds: impactedSegmentIds,
+  })
+    .then((result) => {
+      emitRerouteBatchComplete(disruption.disruption_id, result, disruption.zone_id);
+    })
+    .catch((err) => {
+      logger.error({ err, disruption_id: disruption.disruption_id }, "Background truck reroute failed");
+    });
 
   return {
     disruption: present(disruption),
@@ -573,8 +696,8 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
       synced_segments_count: nonUnitSegments.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
-    rerouted_trucks_count: reroutedTrucks.filter((t) => t.status === "rerouted").length,
-    total_trucks_evaluated: affectedTrips.length,
-    rerouted_trucks: reroutedTrucks,
+    // Rerouting hasn't run yet at response time — the dashboard finds out
+    // it's done via the "disruption:rerouted" WS event below, not this field.
+    rerouting: "in_progress",
   };
 }

@@ -47,3 +47,18 @@ export function emitToTrip(trip_id, event, payload) {
 export function emitGpsUpdate(ping) {
   if (ping.trip_id != null) emitToTrip(ping.trip_id, "gps:update", ping);
 }
+
+// Fired once the background truck-reroute batch for a disruption finishes
+// (incidents.service.js#createDisruptionAndRerouteTrucks /
+// #maybeAutoReroute) — the create/report/evidence call itself already
+// returned long before this, so the dashboard needs its own signal to know
+// rerouting is done rather than assuming it happened synchronously.
+// Same statewide + zone fan-out as emitAlertCreated: an officer watching
+// the disruption they just logged needs this regardless of role, and
+// isn't necessarily in any affected trip's room. zone_id is passed
+// through when the disruption has one; most manual/map-click disruptions
+// don't (createWith1KmBuffer defaults it to whatever the dto carried).
+export function emitRerouteBatchComplete(disruption_id, result, zone_id) {
+  emitToStatewide("disruption:rerouted", { disruption_id, ...result });
+  if (zone_id != null) emitToZone(zone_id, "disruption:rerouted", { disruption_id, ...result });
+}

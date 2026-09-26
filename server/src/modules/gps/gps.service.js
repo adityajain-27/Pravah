@@ -73,10 +73,14 @@ export async function recordPing(dto, requester) {
   const row = await repo.insertPing(dto);
   const ping = present(row);
   // Fire-and-forget: a dropped realtime frame shouldn't fail the ingest —
-  // the row is already durably written above.
+  // the row is already durably written above. The WebSocket broadcast is
+  // independent of the Redis cache write below — gating it on `accepted`
+  // meant a down/misconfigured Redis (e.g. no local Redis in dev) silently
+  // killed every live map update while pings kept landing in Postgres
+  // fine, which looked like "the truck never moves without a page reload."
   if (ping) {
-    const accepted = await cacheLocation({ ...ping, ...dto, id: ping.id, geom: ping.geom }, requester);
-    if (accepted) emitGpsUpdate(ping);
+    await cacheLocation({ ...ping, ...dto, id: ping.id, geom: ping.geom }, requester);
+    emitGpsUpdate(ping);
   }
   return ping;
 }
@@ -98,8 +102,8 @@ export async function recordPings(pings, requester) {
     const input = pings.find((candidate) =>
       candidate.vehicle_id === ping.vehicle_id
       && new Date(candidate.ts).getTime() === new Date(ping.ts).getTime());
-    const accepted = await cacheLocation(input ? { ...ping, ...input, id: ping.id, geom: ping.geom } : ping, requester);
-    if (accepted) emitGpsUpdate(ping);
+    await cacheLocation(input ? { ...ping, ...input, id: ping.id, geom: ping.geom } : ping, requester);
+    emitGpsUpdate(ping);
   }
   return presented;
 }

@@ -4,12 +4,18 @@ import prisma from "../../config/database.js";
 // disruptions.geom is Unsupported() in schema.prisma — every read/write
 // goes through $queryRaw/$executeRaw, per prisma/RAW_SQL_NOTES.md §4.
 
+// geom is a Point for some sources and a Polygon (buffer) for others — the
+// map needs both: a single pin to click, and the buffer outline to draw as
+// the affected-area circle. pointCoords() on the frontend only understands
+// GeoJSON Point, so geom_centroid is what markers position on; geom stays
+// the real shape (Point or Polygon) for drawing the buffer.
 const SELECT_COLUMNS = Prisma.sql`
   d.disruption_id,
   d.type,
   d.severity,
   d.status,
   ST_AsGeoJSON(d.geom) AS geom,
+  ST_AsGeoJSON(ST_Centroid(d.geom)) AS geom_centroid,
   d.zone_id,
   d.confidence::float8 AS confidence,
   d.confidence_breakdown,
@@ -52,6 +58,7 @@ export async function create(tx, { type, severity, lon, lat, zone_id, started_at
       ${started_at}
     )
     RETURNING disruption_id, type, severity, status, ST_AsGeoJSON(geom) AS geom,
+              ST_AsGeoJSON(ST_Centroid(geom)) AS geom_centroid,
               zone_id, confidence::float8 AS confidence, confidence_breakdown,
               affected_segment_ids, started_at, expected_clear_at, resolved_at
   `;
@@ -134,6 +141,7 @@ export async function updateStatus(disruption_id, status) {
            resolved_at = ${resolvedAt}
      WHERE disruption_id = ${disruption_id}
     RETURNING disruption_id, type, severity, status, ST_AsGeoJSON(geom) AS geom,
+              ST_AsGeoJSON(ST_Centroid(geom)) AS geom_centroid,
               zone_id, confidence::float8 AS confidence, confidence_breakdown,
               affected_segment_ids, started_at, expected_clear_at, resolved_at
   `;
@@ -186,6 +194,21 @@ export async function findEvidenceForDisruption(db, disruption_id) {
 }
 
 // --- segment_state (applyLadder) -----------------------------------------
+
+// incidents.service.js#applyLadder reads this BEFORE upserting the new
+// status, to tell which segments are crossing INTO "impassable" for the
+// first time versus already there — a segment with no row yet has no
+// prior status at all (map has no entry for it, not "open").
+export async function findSegmentStatuses(tx, segmentIds) {
+  if (!segmentIds || !segmentIds.length) return new Map();
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+  const rows = await tx.$queryRaw`
+    SELECT segment_id::text AS segment_id, status
+      FROM segment_state
+     WHERE segment_id = ANY(${segBigInts}::bigint[])
+  `;
+  return new Map(rows.map((r) => [r.segment_id, r.status]));
+}
 
 // The ONLY place segment_state.status is written — docs/SERVER_PLAN.md
 // §8.4.3's hard rule: ML output (predictions module) never sets `status`,
@@ -338,6 +361,7 @@ export async function createWith1KmBuffer(tx, {
       ${expected_clear_at}
     FROM buf
     RETURNING disruption_id, type, severity, status, ST_AsGeoJSON(geom) AS geom,
+              ST_AsGeoJSON(ST_Centroid(geom)) AS geom_centroid,
               zone_id, confidence::float8 AS confidence, confidence_breakdown,
               affected_segment_ids, started_at, expected_clear_at, resolved_at;
   `;
@@ -438,6 +462,22 @@ export async function findTrucksOnSegments(db = prisma, segmentIds, { lon, lat, 
            t.planned_route_geom IS NOT NULL
            AND ST_Intersects(
              t.planned_route_geom,
+             ST_Buffer(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${bufferM})::geometry
+           )
+         )
+         -- A trip that's already been rerouted once has current_route_geom
+         -- set and planned_segment_ids left empty (updateTripReroute only
+         -- writes segment_ids for the segment-overlap branch above when
+         -- there IS a fresh matchOsmNodesToSegments result — a truck on its
+         -- SECOND reroute otherwise falls through both branches above,
+         -- since the original planned_route_geom is now stale road the
+         -- truck isn't even driving anymore). Checking current_route_geom
+         -- too means a new disruption on the truck's ACTUAL current path
+         -- gets picked up, not just one on its original dispatch-time plan.
+         OR (
+           t.current_route_geom IS NOT NULL
+           AND ST_Intersects(
+             t.current_route_geom,
              ST_Buffer(ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326)::geography, ${bufferM})::geometry
            )
          )

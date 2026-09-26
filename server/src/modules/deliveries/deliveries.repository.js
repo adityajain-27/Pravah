@@ -371,7 +371,12 @@ export async function findPlannedRoutes(tripIds) {
     SELECT trip_id,
            ST_AsGeoJSON(planned_route_geom) AS planned_route_geom,
            ST_AsGeoJSON(current_route_geom) AS current_route_geom,
-           ST_Length(planned_route_geom::geography) / 1000 AS distance_km
+           ST_Length(planned_route_geom::geography) / 1000 AS distance_km,
+           -- current_route_geom only gets written when incidents.service.js
+           -- reroutes the trip — distance_km above is ST_Length of the
+           -- ORIGINAL plan, which reads stale (still the pre-disruption
+           -- distance) once a reroute has actually changed the path.
+           ST_Length(current_route_geom::geography) / 1000 AS current_distance_km
       FROM trips
      WHERE trip_id = ANY(${tripIds}::int[])
   `;
