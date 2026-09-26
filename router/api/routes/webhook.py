@@ -27,6 +27,14 @@ router = APIRouter(tags=["webhook"])
 log = logging.getLogger("router.webhook")
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+# Must be a real host-shared mount, not a path inside this container's own
+# throwaway filesystem — trigger_customize.py hands this same file to
+# `docker compose run osrm-customize-weights`, a SIBLING container spawned
+# against the host's Docker daemon (see that file's ROUTER_HOST_ROOT
+# comment). Writing to data/processed/ only means something if that
+# directory is bind-mounted from the host — same volume osrm-routed already
+# uses (osrm/docker-compose.yml's `../data/processed:/processed`) — which is
+# why the container run command mounts ROUTER_HOST_ROOT/data at REPO_ROOT/data.
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 WEIGHTS_CSV_PATH = PROCESSED_DIR / "segment_weights.csv"
 OSRM_MIN_SPEED = 1.0  # km/h; minimum valid speed for OSRM graph

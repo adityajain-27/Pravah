@@ -46,15 +46,44 @@ if sys.stderr.encoding and sys.stderr.encoding.lower() not in ("utf-8", "utf8"):
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", line_buffering=True)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_WEIGHTS_CSV = REPO_ROOT / "data" / "derived" / "segment_weights.csv"
+
+# This script (running inside pravah-risk-api) invokes `docker compose`,
+# which talks to the HOST's Docker daemon via the mounted socket — but any
+# volume path in osrm/docker-compose.yml (e.g. "../data/processed:/processed")
+# is resolved by the daemon against the HOST filesystem, relative to wherever
+# -f points. If this container's own view of the repo (REPO_ROOT, derived
+# from __file__ inside the container) isn't the exact same absolute path as
+# on the host, the customize/datastore containers mount the wrong — or an
+# empty — directory. Silently: `docker compose run` has no way to know the
+# command came from inside another container.
+#
+# The fix deployed alongside this: pravah-risk-api is started with
+# `-v /home/ubuntu/Pravah/router:/home/ubuntu/Pravah/router` (identical
+# source and target paths) rather than the usual `-v host:/app` remap, so
+# REPO_ROOT inside this container IS the real host path, and every relative
+# volume in docker-compose.yml resolves the same way for both the CLI
+# (running here) and the daemon (running on the host). See router/README's
+# "risk-api container" deploy note.
+COMPOSE_ROOT = REPO_ROOT
+
+# data/processed/, not data/derived/ — that's where webhook.py and
+# sync_disruptions.py both actually write segment_weights.csv.
+# data/derived/ holds a *different* file (risk_scores.csv, edge_to_way.pkl —
+# see route.py/inject_static_risk.py), so pointing here silently found
+# nothing and step_copy_weights exited 1 on every real disruption webhook.
+DEFAULT_WEIGHTS_CSV = REPO_ROOT / "data" / "processed" / "segment_weights.csv"
 # Path inside the container — must match the volume mount in docker-compose.yml
 CONTAINER_DATA_DIR  = "/data"
 CONTAINER_WEIGHTS   = "/data/segment_weights.csv"
 OSRM_FILE           = "/data/ner_tagged.osrm"
 
-# Docker Compose project / service names
-COMPOSE_FILE = REPO_ROOT / "osrm" / "docker-compose.yml"
+# Docker Compose project / service names.
+COMPOSE_FILE = COMPOSE_ROOT / "osrm" / "docker-compose.yml"
 OSRM_SERVICE = "osrm-routed"
+# osrm-customize (no flags) only rebuilds baseline weights from the profile —
+# osrm-customize-weights is the service that actually applies
+# --segment-speed-file, which is the entire point of this script running.
+OSRM_CUSTOMIZE_SERVICE = "osrm-customize-weights"
 
 
 def setup_logging(verbose: bool) -> logging.Logger:
@@ -125,7 +154,15 @@ def step_copy_weights(src: Path, log: logging.Logger, dry_run: bool) -> None:
             log.error("  ✗ Weights CSV not found: %s", src)
             log.error("    Run compute_seasonal_weights.py first.")
             sys.exit(1)
-        shutil.copy2(src, dest)
+        # webhook.py/sync_disruptions.py both already write straight to
+        # data/processed/ — the default --weights-csv now points there too,
+        # so the common case is src == dest. shutil.copy2 raises
+        # SameFileError on that, and it's a no-op anyway (the file this
+        # step exists to produce is already in place).
+        if src.resolve() != dest.resolve():
+            shutil.copy2(src, dest)
+        else:
+            log.info("  ✓ Already at destination — skipping copy")
         log.info("  ✓ Copied (%.1f KB)", dest.stat().st_size / 1024)
     else:
         log.info("  [DRY-RUN] — not copied")
@@ -136,14 +173,17 @@ def step_run_customize(log: logging.Logger, dry_run: bool) -> None:
     Run osrm-customize inside Docker with --segment-speed-file.
     Uses docker compose run (one-shot) against the customize service.
     """
-    log.info("━━━ STEP 2: osrm-customize ━━━")
-    # docker compose run --rm osrm-customize runs the customize stage
-    # The service in docker-compose.yml is named 'osrm-customize'
+    log.info("━━━ STEP 2: osrm-customize (with segment-speed-file) ━━━")
+    # NOT the 'osrm-customize' service — that one runs bare osrm-customize
+    # with no --segment-speed-file flag, so it would silently rebuild with
+    # baseline weights only and this whole pipeline would have no effect on
+    # routing. 'osrm-customize-weights' is the service that actually passes
+    # --segment-speed-file /processed/segment_weights.csv.
     cmd = [
         "docker", "compose",
         "-f", str(COMPOSE_FILE),
         "run", "--rm",
-        "osrm-customize",
+        OSRM_CUSTOMIZE_SERVICE,
     ]
     run_cmd(cmd, log, dry_run)
 
