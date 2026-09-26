@@ -80,6 +80,7 @@ services:
       - ../data/processed:/processed
     command: >
       osrm-routed
+        --shared-memory=1
         --algorithm mld
         --port 5000
         /processed/ner_tagged.osrm
