@@ -1,0 +1,71 @@
+name: pravaah
+description: PRAVAH — disaster-resilient logistics, field companion app.
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.5.0 <4.0.0"
+  flutter: ">=3.27.0" # Color.withValues() needs this; run `flutter --version` to confirm
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.6
+
+  # state management
+  flutter_riverpod: ^2.5.1
+
+  # navigation
+  go_router: ^14.2.0
+
+  # networking
+  dio: ^5.4.3+1
+
+  # realtime — same server PRAVAH's web app already talks to
+  socket_io_client: ^2.0.3+1
+
+  # maps — flutter_map (OSM tiles) + OSRM polyline decode, no Google billing
+  flutter_map: ^7.0.2
+  latlong2: ^0.9.1
+  flutter_map_marker_cluster: ^1.3.6
+  geolocator: ^12.0.0
+
+  # local/offline storage — plain JSON files (no codegen / native SQLite
+  # build step needed), see core/storage/offline_queue.dart
+  path_provider: ^2.1.3
+  path: ^1.9.0
+  shared_preferences: ^2.3.2
+
+  # auth token storage
+  flutter_secure_storage: ^9.2.2
+
+  # push (best-effort — no-ops gracefully if Firebase isn't configured
+  # for this build, see core/push/push_service.dart)
+  firebase_core: ^2.31.0
+  firebase_messaging: ^14.9.4
+
+  # media / camera + geocoding for field reports
+  image_picker: ^1.1.2
+  geocoding: ^3.0.0
+
+  # client-generated idempotency keys (field-report client_report_id)
+  uuid: ^4.5.1
+
+  # design polish
+  google_fonts: ^6.2.1
+  flutter_svg: ^2.0.10+1
+  flutter_animate: ^4.5.0
+  shimmer: ^3.0.0
+
+  # utils
+  intl: ^0.19.0
+  connectivity_plus: ^6.0.3
+  equatable: ^2.0.5
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
