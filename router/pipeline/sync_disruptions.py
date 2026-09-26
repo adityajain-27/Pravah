@@ -148,10 +148,11 @@ def write_speed_csv(rows: List[Tuple[int, int, float]],
     """
     Write ``from_node,to_node,speed`` CSV that osrm-customize reads.
 
-    If ``rows`` is empty, the file is written with headers only (zero data
-    rows).  osrm-customize with an empty speed file performs a clean
-    baseline-only customize, which is the correct behaviour when no
-    disruptions are currently active.
+    Headerless — osrm-customize's --segment-speed-file parser rejects a
+    header row as malformed. If ``rows`` is empty, the file is written
+    completely empty (zero rows, zero header). osrm-customize with an empty
+    speed file performs a clean baseline-only customize, which is the
+    correct behaviour when no disruptions are currently active.
     """
     log.info("━━━ STEP 2: Write segment_weights.csv ━━━")
 
@@ -172,7 +173,9 @@ def write_speed_csv(rows: List[Tuple[int, int, float]],
         return
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(out_path, index=False)
+    # header=False — see webhook.py's identical fix: osrm-customize's
+    # --segment-speed-file parser rejects a header row as malformed.
+    df.to_csv(out_path, index=False, header=False)
     log.info("  ✓ Written: %s  (%d rows)", out_path, len(df))
 
     if len(rows) == 0:

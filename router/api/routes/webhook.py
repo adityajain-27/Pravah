@@ -82,7 +82,12 @@ async def receive_disruption_webhook(payload: DisruptionWebhookPayload) -> dict:
             })
 
         df = pd.DataFrame(rows, columns=["from_node", "to_node", "speed"])
-        df.to_csv(WEIGHTS_CSV_PATH, index=False)
+        # header=False — osrm-customize's --segment-speed-file parser
+        # (csv_file_parser.hpp) expects bare from_node,to_node,speed rows and
+        # rejects a header row as "malformed on line 1", which failed
+        # osrm-customize on every real disruption webhook once the Docker
+        # access/path issues above were fixed.
+        df.to_csv(WEIGHTS_CSV_PATH, index=False, header=False)
         log.info("Written %d segment speeds to %s", len(df), WEIGHTS_CSV_PATH)
 
         # Trigger OSRM customization script if available
