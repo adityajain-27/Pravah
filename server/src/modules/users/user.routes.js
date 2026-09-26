@@ -15,6 +15,14 @@ r.get(
   c.list,
 );
 
+r.post(
+  "/",
+  requireAuth,
+  requireRole("admin"),
+  validate({ body: v.createSchema }),
+  c.create,
+);
+
 r.get(
   "/:id",
   requireAuth,

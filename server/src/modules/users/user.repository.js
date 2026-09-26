@@ -39,6 +39,16 @@ export function findById(userId) {
   return prisma.user.findUnique({ where: { user_id: userId }, select: PUBLIC_SELECT });
 }
 
+// Unscoped by design — phone/email are globally unique, so this checks
+// across all districts, same as auth.repository's version for register().
+export function findByPhoneOrEmail(identifier) {
+  return prisma.user.findFirst({ where: { OR: [{ phone: identifier }, { email: identifier }] } });
+}
+
+export function create(data) {
+  return prisma.user.create({ data, select: PUBLIC_SELECT });
+}
+
 export function update(userId, data) {
   return prisma.user.update({ where: { user_id: userId }, data, select: PUBLIC_SELECT });
 }

@@ -6,6 +6,11 @@ export async function list(req, res) {
   res.json(paginated(rows, { ...req.validatedQuery, total }));
 }
 
+export async function create(req, res) {
+  const user = await service.create(req.body);
+  res.status(201).json(ok(user));
+}
+
 export async function getById(req, res) {
   const user = await service.getById(req.params.id, req.user, req.scope);
   res.json(ok(user));

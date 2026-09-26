@@ -6,8 +6,12 @@ import { requireAuth, requireRole, districtScope } from "../../middleware/auth.m
 
 const r = Router();
 
-// Create/manage (write) is deliberately narrow — dispatch decisions.
-const SHIPMENT_MANAGERS = ["logistician", "district_officer"];
+// Create/manage (write) is deliberately narrow — dispatch decisions. admin
+// is included as the blanket override this codebase uses everywhere else
+// (vehicles, users, etc.) — the Central Authority console's own /shipments
+// page is admin-only otherwise, so without this an admin can view every
+// shipment but never create one there.
+const SHIPMENT_MANAGERS = ["logistician", "district_officer", "admin"];
 
 // Read is the wider set of roles who need visibility into supply
 // movement, scoped to their district via districtScope below (admin /

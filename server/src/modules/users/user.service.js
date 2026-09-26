@@ -1,6 +1,10 @@
+import argon2 from "argon2";
+
 import { AppError } from "../../shared/errors/app.error.js";
 import { logger } from "../../config/logger.js";
 import * as repo from "./user.repository.js";
+
+const ARGON2_OPTS = { type: argon2.argon2id };
 
 // Only these roles can look at someone else's profile at all. A citizen or
 // driver querying another user's id is refused outright, not just scoped —
@@ -33,6 +37,30 @@ export async function getById(targetUserId, requester, scope) {
     throw AppError.forbidden("Not permitted to view this user");
   }
   return user;
+}
+
+// Admin-only creation of driver / district_officer accounts — the only two
+// roles that have no self-registration path (POST /auth/register hardcodes
+// "citizen"). Mirrors auth.service.js#register's conflict check and hashing.
+export async function create(dto) {
+  if (dto.phone) {
+    const existing = await repo.findByPhoneOrEmail(dto.phone);
+    if (existing) throw AppError.conflict("Phone already registered");
+  }
+  if (dto.email) {
+    const existing = await repo.findByPhoneOrEmail(dto.email);
+    if (existing) throw AppError.conflict("Email already registered");
+  }
+
+  const password_hash = await argon2.hash(dto.password, ARGON2_OPTS);
+  return repo.create({
+    name: dto.name,
+    phone: dto.phone,
+    email: dto.email,
+    password_hash,
+    role: dto.role,
+    district_id: dto.district_id,
+  });
 }
 
 export async function updateProfile(targetUserId, data, requester) {
