@@ -88,7 +88,14 @@ services:
     ipc: host           # shared memory with osrm-datastore
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:5000/nearest/v1/driving/92.0,24.0"]
+      # ghcr.io/project-osrm/osrm-backend has neither curl nor wget — a
+      # curl-based check can never execute here (docker inspect showed
+      # "exec: curl: executable file not found in $PATH" on every single
+      # tick), which reported this container as permanently unhealthy even
+      # while osrm-routed itself was serving real 200s the whole time.
+      # bash IS present, and its /dev/tcp pseudo-device is enough to prove
+      # the port is actually listening.
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/5000"]
       interval: 30s
       timeout: 5s
       retries: 3
