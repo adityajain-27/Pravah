@@ -11,14 +11,20 @@ const SELECT_COLUMNS = Prisma.sql`
   f.client_report_id,
   f.reporter_id,
   ST_AsGeoJSON(f.geom) AS geom,
-  f.snapped_segment_id::text AS snapped_segment_id,
   f.gps_accuracy_m::float8 AS gps_accuracy_m,
-  f.snap_distance_m::float8 AS snap_distance_m,
   f.type,
   f.severity,
+  f.incident_type,
   f.photo_keys,
+  f.description,
+  f.ai_caption,
+  f.highway_ref,
+  f.landmark_a,
+  f.landmark_b,
+  f.quality_score,
+  f.credibility_score,
+  f.confidence_score,
   f.captured_at,
-  f.status,
   f.created_at
 `;
 
@@ -29,14 +35,20 @@ const RETURNING_COLUMNS = Prisma.sql`
   client_report_id,
   reporter_id,
   ST_AsGeoJSON(geom) AS geom,
-  snapped_segment_id::text AS snapped_segment_id,
   gps_accuracy_m::float8 AS gps_accuracy_m,
-  snap_distance_m::float8 AS snap_distance_m,
   type,
   severity,
+  incident_type,
   photo_keys,
+  description,
+  ai_caption,
+  highway_ref,
+  landmark_a,
+  landmark_b,
+  quality_score,
+  credibility_score,
+  confidence_score,
   captured_at,
-  status,
   created_at
 `;
 
@@ -66,13 +78,12 @@ export async function findByClientId(client_report_id) {
 
 // Insert + set geometry in one statement — a report row with no geometry
 // would look valid to every downstream query and silently participate in
-// nothing spatial (docs/SERVER_PLAN.md §8.3.2). Caller wraps this and the
-// snap update in the same transaction.
-export async function create(tx, { client_report_id, reporter_id, lon, lat, gps_accuracy_m, type, severity, photo_keys, captured_at }) {
+// nothing spatial (docs/SERVER_PLAN.md §8.3.2). Caller wraps this in a transaction.
+export async function create(tx, { client_report_id, reporter_id, lon, lat, gps_accuracy_m, type, severity, photo_keys, note, captured_at }) {
   const rows = await tx.$queryRaw`
     INSERT INTO field_reports (
       client_report_id, reporter_id, geom, gps_accuracy_m,
-      type, severity, photo_keys, captured_at, status
+      type, severity, photo_keys, description, captured_at
     )
     VALUES (
       ${client_report_id}::uuid,
@@ -82,16 +93,15 @@ export async function create(tx, { client_report_id, reporter_id, lon, lat, gps_
       ${type}::"DisruptionOrReportType",
       ${severity}::"Severity",
       ${photo_keys}::text[],
-      ${captured_at},
-      'pending'::"FieldReportStatus"
+      ${note ?? null},
+      ${captured_at}
     )
     RETURNING ${RETURNING_COLUMNS}
   `;
   return rows[0];
 }
 
-// findCandidateSegments and setSnap both take `tx` so they run inside the
-// same transaction as create() — see field-report.service.js#submitReport.
+// Kept for backward compatibility or direct segment lookups
 export async function findCandidateSegments(tx, { lon, lat, radiusM }) {
   return tx.$queryRaw`
     WITH p AS (SELECT ST_SetSRID(ST_MakePoint(${lon}, ${lat}), 4326) AS pt)
@@ -105,19 +115,14 @@ export async function findCandidateSegments(tx, { lon, lat, radiusM }) {
 }
 
 export async function setSnap(tx, report_id, { segment_id, dist_m }) {
-  const rows = await tx.$queryRaw`
-    UPDATE field_reports
-       SET snapped_segment_id = ${segment_id},
-           snap_distance_m = ${dist_m}
-     WHERE report_id = ${report_id}
-    RETURNING ${RETURNING_COLUMNS}
-  `;
-  return rows[0];
+  // snapped_segment_id column is deprecated in next-gen FRP; no-op return
+  void segment_id;
+  void dist_m;
+  return findById(report_id);
 }
 
 export async function list({ where, districtId, skip, take }) {
   const conditions = [districtFilter(districtId)];
-  if (where.status) conditions.push(Prisma.sql`f.status = ${where.status}::"FieldReportStatus"`);
   if (where.type) conditions.push(Prisma.sql`f.type = ${where.type}::"DisruptionOrReportType"`);
 
   const whereClause = Prisma.join(conditions, " AND ");
@@ -133,7 +138,6 @@ export async function list({ where, districtId, skip, take }) {
 
 export async function count({ where, districtId }) {
   const conditions = [districtFilter(districtId)];
-  if (where.status) conditions.push(Prisma.sql`f.status = ${where.status}::"FieldReportStatus"`);
   if (where.type) conditions.push(Prisma.sql`f.type = ${where.type}::"DisruptionOrReportType"`);
 
   const whereClause = Prisma.join(conditions, " AND ");
@@ -158,13 +162,9 @@ export async function findById(report_id, districtId = undefined) {
 }
 
 export async function updateStatus(report_id, status) {
-  const rows = await prisma.$queryRaw`
-    UPDATE field_reports
-       SET status = ${status}::"FieldReportStatus"
-     WHERE report_id = ${report_id}
-    RETURNING ${RETURNING_COLUMNS}
-  `;
-  return rows[0] ?? null;
+  // Status column is removed from field_reports in favor of credibility_score & votes; no-op return
+  void status;
+  return findById(report_id);
 }
 
 export function findReporterById(reporter_id) {
