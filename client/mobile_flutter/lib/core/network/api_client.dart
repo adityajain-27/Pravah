@@ -1,24 +1,37 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import '../config/env.dart';
 import '../storage/secure_storage.dart';
 import 'api_exception.dart';
 
 /// Single Dio instance for every /api/v1 call. Attaches the access token,
-/// and on a 401 (excluding calls to /auth/* themselves — a failed login
-/// attempt is not a token problem) tries exactly one silent refresh before
-/// giving up and clearing the session. Mirrors server/src/modules/auth's
-/// rotating-refresh-token contract: POST /auth/refresh returns a new
-/// {access_token, refresh_token} pair every time, and the old refresh
-/// token is now dead (rotation, not reuse) — so the new pair must be
-/// persisted immediately or the next refresh fails.
+/// and on a 401 tries exactly one silent refresh before giving up.
+///
+/// Security notes:
+/// - Env.apiBaseUrl is asserted https:// (or an explicit localhost dev
+///   override) below — a plaintext base URL would send the bearer token
+///   over the wire in the clear on every request.
+/// - Concurrent 401s (e.g. three widgets each fire a request right as the
+///   access token expires) share one in-flight refresh via `_refreshLock`
+///   instead of each racing the rotating refresh token — losing that race
+///   is exactly what auth.service.js#refresh's reuse-detection treats as
+///   theft, which would log the user out for no real reason.
+/// - Nothing here ever logs the token values themselves (no
+///   LogInterceptor with request/response body dumps wired in) —
+///   see README for how to turn on verbose logging locally if needed.
 class ApiClient {
   ApiClient._internal() {
+    assert(
+      Env.apiBaseUrl.startsWith('https://') || Env.apiBaseUrl.contains('localhost') || Env.apiBaseUrl.contains('127.0.0.1'),
+      'Refusing to send auth tokens over a non-HTTPS API_BASE_URL',
+    );
+
     _dio = Dio(
       BaseOptions(
         baseUrl: Env.apiBaseUrl,
-        connectTimeout: const Duration(seconds: 15),
-        receiveTimeout: const Duration(seconds: 15),
-        sendTimeout: const Duration(seconds: 30), // photo-upload-url + submit can be slower on weak signal
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 12),
         headers: {'Content-Type': 'application/json'},
       ),
     );
@@ -56,27 +69,32 @@ class ApiClient {
   static final ApiClient instance = ApiClient._internal();
   late final Dio _dio;
 
+  /// Set by AuthController so a forced logout (refresh token dead/reused)
+  /// updates app state instead of just failing the one in-flight request.
+  void Function()? _onSessionExpired;
+  set onSessionExpired(void Function() cb) => _onSessionExpired = cb;
+
+  /// Set by the socket lifecycle wiring (see socket_providers.dart) so a
+  /// silent token refresh also reconnects the live socket with the new
+  /// token — see SocketService's class doc for why that's the safe way
+  /// to keep it fresh rather than trusting an in-flight socket's auth data.
+  void Function(String accessToken)? _onTokenRefreshed;
+  set onTokenRefreshed(void Function(String accessToken) cb) => _onTokenRefreshed = cb;
+
   Dio get dio => _dio;
 
-  /// Set once by the auth layer so a dead session (refresh failed) can push
-  /// the router back to /login instead of every screen silently failing.
-  void Function()? _onSessionExpired;
-  void onSessionExpired(void Function() callback) => _onSessionExpired = callback;
+  Completer<bool>? _refreshLock;
 
-  bool _refreshing = false;
-  Future<bool>? _refreshFuture;
-
-  /// Concurrent 401s (e.g. two widgets fetching at once) must not each fire
-  /// their own /auth/refresh — the server's refresh-token rotation revokes
-  /// the OLD token the instant one refresh succeeds, so a second concurrent
-  /// refresh call using that same (now-dead) token would look like reuse
-  /// and nuke every session (auth.service.js#refresh's reuse-detection).
-  /// Coalescing into one in-flight future avoids that entirely.
   Future<bool> _tryRefresh() {
-    if (_refreshing) return _refreshFuture!;
-    _refreshing = true;
-    _refreshFuture = _doRefresh().whenComplete(() => _refreshing = false);
-    return _refreshFuture!;
+    final existing = _refreshLock;
+    if (existing != null) return existing.future;
+
+    final lock = Completer<bool>();
+    _refreshLock = lock;
+    _doRefresh().then(lock.complete).catchError((_) => lock.complete(false)).whenComplete(() {
+      _refreshLock = null;
+    });
+    return lock.future;
   }
 
   Future<bool> _doRefresh() async {
@@ -88,10 +106,12 @@ class ApiClient {
         data: {'refresh_token': refreshToken},
       );
       final data = res.data['data'] as Map<String, dynamic>;
+      final newAccessToken = data['access_token'] as String;
       await SecureStorage.updateTokens(
-        accessToken: data['access_token'] as String,
-        refreshToken: (data['refresh_token'] as String?) ?? refreshToken,
+        accessToken: newAccessToken,
+        refreshToken: data['refresh_token'] as String? ?? refreshToken,
       );
+      _onTokenRefreshed?.call(newAccessToken);
       return true;
     } catch (_) {
       return false;
@@ -103,7 +123,6 @@ class ApiClient {
     final options = Options(
       method: requestOptions.method,
       headers: {...requestOptions.headers, 'Authorization': 'Bearer $token'},
-      responseType: requestOptions.responseType,
     );
     return _dio.request<dynamic>(
       requestOptions.path,
@@ -112,55 +131,15 @@ class ApiClient {
       options: options,
     );
   }
+}
 
-  // ---- typed helpers -------------------------------------------------
-  // Every screen goes through these rather than touching `dio` directly,
-  // so every failure surfaces as one consistent ApiException type instead
-  // of each repository re-parsing DioException by hand.
-
-  Future<T> get<T>(
-    String path, {
-    Map<String, dynamic>? query,
-    required T Function(dynamic data) parse,
-  }) => _wrap(() async {
-        final res = await _dio.get(path, queryParameters: query);
-        return parse(res.data['data']);
-      });
-
-  /// Same as [get] but also returns the `meta` block (pagination), for
-  /// list endpoints (paginated() on the server side).
-  Future<Envelope<T>> getPaginated<T>(
-    String path, {
-    Map<String, dynamic>? query,
-    required T Function(dynamic data) parse,
-  }) => _wrap(() async {
-        final res = await _dio.get(path, queryParameters: query);
-        return Envelope<T>.fromResponse(res.data as Map<String, dynamic>, parse);
-      });
-
-  Future<T> post<T>(
-    String path, {
-    Object? data,
-    required T Function(dynamic data) parse,
-  }) => _wrap(() async {
-        final res = await _dio.post(path, data: data);
-        return parse(res.data['data']);
-      });
-
-  Future<T> patch<T>(
-    String path, {
-    Object? data,
-    required T Function(dynamic data) parse,
-  }) => _wrap(() async {
-        final res = await _dio.patch(path, data: data);
-        return parse(res.data['data']);
-      });
-
-  Future<T> _wrap<T>(Future<T> Function() run) async {
-    try {
-      return await run();
-    } on DioException catch (e) {
-      throw ApiException.fromDioException(e);
-    }
+/// Every repository call should go through this instead of touching Dio
+/// directly, so a raw DioException never leaks into UI code — it always
+/// arrives as an [ApiException] with the server's real code/message.
+Future<T> apiCall<T>(Future<T> Function() request) async {
+  try {
+    return await request();
+  } on DioException catch (e) {
+    throw ApiException.fromDioError(e);
   }
 }

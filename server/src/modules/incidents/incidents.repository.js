@@ -14,6 +14,8 @@ const SELECT_COLUMNS = Prisma.sql`
   d.type,
   d.severity,
   d.status,
+  d.title,
+  d.description,
   ST_AsGeoJSON(d.geom) AS geom,
   ST_AsGeoJSON(ST_Centroid(d.geom)) AS geom_centroid,
   d.zone_id,
@@ -469,6 +471,8 @@ export async function findTrucksOnSegments(db = prisma, segmentIds, { lon, lat, 
            v.type AS vehicle_type,
            ST_AsGeoJSON(t.planned_route_geom) AS planned_route_geom,
            ST_AsGeoJSON(t.current_route_geom) AS current_route_geom,
+           ST_Length(t.planned_route_geom::geography) / 1000 AS distance_km,
+           ST_Length(t.current_route_geom::geography) / 1000 AS current_distance_km,
            ST_X(s.origin_geom) AS origin_lng,
            ST_Y(s.origin_geom) AS origin_lat,
            ST_X(s.dest_geom)   AS dest_lng,
@@ -556,4 +560,106 @@ export async function updateTripReroute(tx = prisma, trip_id, { geometry, segmen
   }
 
   return { trip_id, eta, eta_p90 };
+}
+
+// --- reroute history (trip_reroutes) --------------------------------------
+
+/**
+ * Appends one row to the reroute ledger for a trip — the previous path/
+ * distance/duration alongside the new one, so a SECOND reroute doesn't
+ * lose the truth of what the truck was actually driving right before it
+ * (current_route_geom alone gets overwritten in place on every reroute).
+ */
+export async function createRerouteHistory(
+  db = prisma,
+  {
+    trip_id,
+    disruption_id,
+    previousGeometry,
+    previousDistanceKm,
+    previousDurationS,
+    newGeometry,
+    newDistanceKm,
+    newDurationS,
+    reason,
+  },
+) {
+  const rows = previousGeometry
+    ? await db.$queryRaw`
+        INSERT INTO trip_reroutes (
+          trip_id, disruption_id, previous_route_geom, new_route_geom,
+          previous_distance_km, new_distance_km, previous_duration_s, new_duration_s, reason
+        )
+        VALUES (
+          ${trip_id},
+          ${disruption_id ?? null},
+          ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(previousGeometry)}), 4326),
+          ${newGeometry ? Prisma.sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(newGeometry)}), 4326)` : Prisma.sql`NULL`},
+          ${previousDistanceKm ?? null},
+          ${newDistanceKm ?? null},
+          ${previousDurationS ?? null},
+          ${newDurationS ?? null},
+          ${reason ?? null}
+        )
+        RETURNING reroute_id, trip_id, disruption_id, created_at
+      `
+    : await db.$queryRaw`
+        INSERT INTO trip_reroutes (
+          trip_id, disruption_id, new_route_geom,
+          previous_distance_km, new_distance_km, previous_duration_s, new_duration_s, reason
+        )
+        VALUES (
+          ${trip_id},
+          ${disruption_id ?? null},
+          ${newGeometry ? Prisma.sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(newGeometry)}), 4326)` : Prisma.sql`NULL`},
+          ${previousDistanceKm ?? null},
+          ${newDistanceKm ?? null},
+          ${previousDurationS ?? null},
+          ${newDurationS ?? null},
+          ${reason ?? null}
+        )
+        RETURNING reroute_id, trip_id, disruption_id, created_at
+      `;
+  return rows[0];
+}
+
+/**
+ * The trip's most recent reroute row, if any — used to chain
+ * previous_duration_s across sequential reroutes (the Nth reroute's
+ * "previous leg" duration is the (N-1)th reroute's new_duration_s; nothing
+ * upstream of the FIRST reroute ever stored a real duration for the
+ * original dispatch-time plan, only eta).
+ */
+export async function findLatestRerouteForTrip(db = prisma, trip_id) {
+  const rows = await db.$queryRaw`
+    SELECT reroute_id, new_duration_s, new_distance_km::float8 AS new_distance_km
+      FROM trip_reroutes
+     WHERE trip_id = ${trip_id}
+     ORDER BY created_at DESC
+     LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
+/**
+ * Full reroute history for a trip, most recent first — the read side for
+ * GET /deliveries/:id/reroutes and for TripRoutePanel/CommandMapView to
+ * find the true immediately-prior path instead of always falling back to
+ * the original planned_route_geom.
+ */
+export async function findReroutesForTrip(trip_id) {
+  return prisma.$queryRaw`
+    SELECT reroute_id, trip_id, disruption_id,
+           ST_AsGeoJSON(previous_route_geom) AS previous_route_geom,
+           ST_AsGeoJSON(new_route_geom) AS new_route_geom,
+           previous_distance_km::float8 AS previous_distance_km,
+           new_distance_km::float8 AS new_distance_km,
+           previous_duration_s,
+           new_duration_s,
+           reason,
+           created_at
+      FROM trip_reroutes
+     WHERE trip_id = ${trip_id}
+     ORDER BY created_at DESC
+  `;
 }

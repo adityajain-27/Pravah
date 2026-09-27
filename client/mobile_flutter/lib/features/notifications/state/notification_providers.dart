@@ -1,43 +1,52 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/network/socket_service.dart';
 import '../../../shared/models/notification_item.dart';
-import '../../../shared/models/alert.dart';
-import '../data/notification_repository.dart';
+import '../data/notifications_repository.dart';
 
-final notificationRepositoryProvider = Provider((ref) => NotificationRepository());
-final alertRepositoryProvider = Provider((ref) => AlertRepository());
+final notificationsRepositoryProvider = Provider((ref) => NotificationsRepository());
 
-/// Personal notifications — re-fetches on a live "notification:new" push
-/// (ws.emitter.js) so a newly dispatched trip or a nearby alert shows up
-/// without waiting for a manual refresh.
-final myNotificationsProvider = FutureProvider.autoDispose<List<NotificationItem>>((ref) async {
-  final socket = ref.watch(socketServiceProvider);
-  final sub = socket.onNotification.listen((_) => ref.invalidateSelf());
-  ref.onDispose(sub.cancel);
-  return ref.watch(notificationRepositoryProvider).listMine();
-});
+/// Owns the list so mark-read can update it optimistically in place
+/// (matching the swipe-to-dismiss gesture the UI already had) instead of
+/// re-fetching the whole page after every tap.
+class NotificationsController extends StateNotifier<AsyncValue<List<NotificationItem>>> {
+  NotificationsController(this._repo) : super(const AsyncLoading()) {
+    refresh();
+  }
 
-final unreadNotificationCountProvider = Provider.autoDispose<AsyncValue<int>>((ref) {
-  final notifications = ref.watch(myNotificationsProvider);
-  return notifications.whenData((list) => list.where((n) => !n.isRead).length);
-});
+  final NotificationsRepository _repo;
 
-/// Regional/system alert feed for the Alerts tab's second section.
-final regionalAlertsProvider = FutureProvider.autoDispose<List<AppAlert>>((ref) async {
-  final socket = ref.watch(socketServiceProvider);
-  final sub = socket.onAlert.listen((_) => ref.invalidateSelf());
-  ref.onDispose(sub.cancel);
-  return ref.watch(alertRepositoryProvider).list();
-});
-
-class NotificationActions {
-  final Ref ref;
-  NotificationActions(this.ref);
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    try {
+      final result = await _repo.listMine(limit: 50);
+      state = AsyncData(result.items);
+    } catch (err, st) {
+      state = AsyncError(err, st);
+    }
+  }
 
   Future<void> markRead(int id) async {
-    await ref.read(notificationRepositoryProvider).markRead(id);
-    ref.invalidate(myNotificationsProvider);
+    final current = state.valueOrNull;
+    if (current == null) return;
+    // Optimistic update — the swipe gesture should feel instant; a
+    // failure just gets silently corrected on the next refresh.
+    state = AsyncData([
+      for (final n in current)
+        if (n.id == id) n.copyWith(readAt: DateTime.now()) else n,
+    ]);
+    try {
+      await _repo.markRead(id);
+    } catch (_) {
+      // best-effort — next pull-to-refresh will reconcile
+    }
   }
 }
 
-final notificationActionsProvider = Provider((ref) => NotificationActions(ref));
+final notificationsControllerProvider =
+    StateNotifierProvider.autoDispose<NotificationsController, AsyncValue<List<NotificationItem>>>((ref) {
+  return NotificationsController(ref.watch(notificationsRepositoryProvider));
+});
+
+final unreadNotificationCountProvider = Provider.autoDispose<int>((ref) {
+  final items = ref.watch(notificationsControllerProvider).valueOrNull ?? const [];
+  return items.where((n) => !n.isRead).length;
+});

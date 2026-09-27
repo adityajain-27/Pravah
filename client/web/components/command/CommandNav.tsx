@@ -105,27 +105,19 @@ function RerouteToasts() {
 export function CommandNav() {
   const status = useDashboardStore((s) => s.connectionStatus);
   const user = useAuthStore((s) => s.user);
-  const authStatus = useAuthStore((s) => s.status);
-  const bootstrap = useAuthStore((s) => s.bootstrap);
   const logout = useAuthStore((s) => s.logout);
   const pathname = usePathname();
   const router = useRouter();
 
-  // authStore never restores the session on its own — bootstrap() exists
-  // precisely for this (it re-derives user + access token from the
-  // httpOnly refresh cookie, per the comment in store/authStore.ts) but
-  // nothing in the app was calling it. Without this, `user` stayed null
-  // after every hard refresh/direct nav, which is why the avatar showed
-  // the "?" fallback and Sign out had no real session to act on.
-  useEffect(() => {
-    if (authStatus === "idle") {
-      bootstrap();
-    }
-  }, [authStatus, bootstrap]);
-
   const handleLogout = async () => {
     await logout();
+    // router.replace ensures the login page replaces the current history entry
+    // so the Back button can't navigate back to the dashboard.
+    // router.refresh() flushes Next.js's client-side route cache so middleware
+    // re-evaluates on the next navigation (belt-and-suspenders alongside the
+    // httpOnly cookie that was just cleared server-side).
     router.replace("/login");
+    router.refresh();
   };
 
   return (

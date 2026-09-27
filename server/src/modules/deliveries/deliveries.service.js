@@ -3,6 +3,7 @@ import { AppError } from "../../shared/errors/app.error.js";
 import * as osrmClient from "../../integrations/osrm/osrm.client.js";
 import { emitToUser } from "../../integrations/websocket/ws.emitter.js";
 import { sendPush } from "../../integrations/push/fcm.client.js";
+import { getTripReroutes } from "../incidents/incidents.service.js";
 import * as repo from "./deliveries.repository.js";
 
 // planned_segment_ids is BigInt[] in Postgres/Prisma — BigInt doesn't
@@ -288,6 +289,20 @@ export async function getTripForUser(trip_id, requester, scope) {
   };
 }
 
+
+// Same "own trip only" gate as getTripForUser above — the reroute history
+// endpoint carries the same driver-visibility concern GET /:id already
+// enforces, so this can't just call incidents.service.js#getTripReroutes
+// unguarded.
+export async function getReroutesForUser(trip_id, requester, scope) {
+  const isDriver = requester.role === "driver";
+  const trip = await repo.findById(trip_id, isDriver ? undefined : scope.districtId);
+  if (!trip) throw AppError.notFound("Trip not found");
+  if (isDriver && trip.driver_id !== requester.id) {
+    throw AppError.notFound("Trip not found");
+  }
+  return getTripReroutes(trip_id);
+}
 
 export async function updateTripStatus(trip_id, requester, status) {
   const trip = await repo.findById(trip_id);

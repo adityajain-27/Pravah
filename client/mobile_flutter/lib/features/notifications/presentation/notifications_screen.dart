@@ -1,94 +1,168 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/models/notification_item.dart';
+import '../../../shared/widgets/skeleton.dart';
+import '../state/notification_providers.dart';
 
-class _NotificationItem {
-  final String title;
-  final String subtitle;
-  final String time;
-  final IconData icon;
-  const _NotificationItem(this.title, this.subtitle, this.time, this.icon);
-}
-
-final _items = [
-  const _NotificationItem('New task assigned', 'Deliver medical kits — Bomdila PHC', '5m', Icons.assignment_rounded),
-  const _NotificationItem('Disruption confirmed', 'Landslide on NH-13 near your route', '22m', Icons.warning_rounded),
-  const _NotificationItem('Route updated', 'Alternate path suggested for Tawang leg', '1h', Icons.alt_route_rounded),
-  const _NotificationItem('Report verified', 'Your field report earned +1 confidence', '3h', Icons.verified_rounded),
-];
-
-class NotificationsScreen extends StatefulWidget {
+class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
   @override
-  State<NotificationsScreen> createState() => _NotificationsScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final itemsAsync = ref.watch(notificationsControllerProvider);
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Alerts')),
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(notificationsControllerProvider.notifier).refresh(),
+        child: itemsAsync.when(
+          loading: () => ListView(
+            padding: const EdgeInsets.all(20),
+            children: const [SkeletonList(count: 5)],
+          ),
+          error: (err, _) => ListView(
+            children: [
+              const SizedBox(height: 120),
+              Center(
+                child: Column(
+                  children: [
+                    Text(err.toString(), style: const TextStyle(color: AppColors.neutral600, fontSize: 12.5)),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () => ref.read(notificationsControllerProvider.notifier).refresh(),
+                      child: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          data: (items) => items.isEmpty
+              ? ListView(
+                  children: const [
+                    SizedBox(height: 160),
+                    Center(child: Text("You're all caught up", style: TextStyle(color: AppColors.neutral400))),
+                  ],
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 110),
+                  itemCount: items.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  itemBuilder: (context, i) {
+                    final item = items[i];
+                    return Dismissible(
+                      key: ValueKey(item.id),
+                      direction: DismissDirection.endToStart,
+                      confirmDismiss: (_) async {
+                        if (!item.isRead) {
+                          ref.read(notificationsControllerProvider.notifier).markRead(item.id);
+                        }
+                        return false; // stays in the list, styled as read — matches "mark read", not delete
+                      },
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        decoration: BoxDecoration(
+                          color: AppColors.teal600.withValues(alpha: 0.9),
+                          borderRadius: BorderRadius.circular(AppRadius.lg),
+                        ),
+                        child: const Icon(Icons.done_rounded, color: Colors.white),
+                      ),
+                      child: _NotificationTile(item: item),
+                    );
+                  },
+                ),
+        ),
+      ),
+    );
+  }
 }
 
-class _NotificationsScreenState extends State<NotificationsScreen> {
-  late final List<_NotificationItem> _visible = List.of(_items);
+class _NotificationTile extends StatelessWidget {
+  final NotificationItem item;
+  const _NotificationTile({required this.item});
+
+  IconData get _icon {
+    switch (item.alert?.type) {
+      case 'blocked_road':
+        return Icons.block_rounded;
+      case 'high_risk':
+        return Icons.warning_rounded;
+      case 'delay':
+        return Icons.schedule_rounded;
+      case 'district_cutoff':
+        return Icons.signal_wifi_off_rounded;
+      default:
+        return Icons.notifications_rounded;
+    }
+  }
+
+  Color get _severityColor {
+    switch (item.alert?.severity) {
+      case 'emergency':
+        return AppColors.confirmed;
+      case 'critical':
+        return AppColors.confirmed;
+      case 'warning':
+        return AppColors.predicted;
+      default:
+        return AppColors.monitoring;
+    }
+  }
+
+  String get _title => alertTypeLabel(item.alert?.type ?? 'notification');
+
+  String get _timeAgo {
+    final diff = DateTime.now().difference(item.createdAt);
+    if (diff.inMinutes < 1) return 'now';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m';
+    if (diff.inHours < 24) return '${diff.inHours}h';
+    return '${diff.inDays}d';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Alerts')),
-      body: _visible.isEmpty
-          ? const Center(
-              child: Text("You're all caught up", style: TextStyle(color: AppColors.neutral400)),
-            )
-          : ListView.separated(
-              padding: const EdgeInsets.all(20),
-              itemCount: _visible.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 10),
-              itemBuilder: (context, i) {
-                final item = _visible[i];
-                return Dismissible(
-                  key: ValueKey(item.title + item.time),
-                  direction: DismissDirection.endToStart,
-                  onDismissed: (_) => setState(() => _visible.removeAt(i)),
-                  background: Container(
-                    alignment: Alignment.centerRight,
-                    padding: const EdgeInsets.only(right: 20),
-                    decoration: BoxDecoration(
-                      color: AppColors.confirmed.withValues(alpha: 0.9),
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                    ),
-                    child: const Icon(Icons.delete_outline_rounded, color: Colors.white),
-                  ),
-                  child: Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(AppRadius.lg),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 14, offset: const Offset(0, 5)),
-                      ],
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 38,
-                          height: 38,
-                          decoration: BoxDecoration(color: AppColors.teal50, borderRadius: BorderRadius.circular(11)),
-                          child: Icon(item.icon, color: AppColors.teal600, size: 18),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                              const SizedBox(height: 2),
-                              Text(item.subtitle, style: const TextStyle(color: AppColors.neutral600, fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                        Text(item.time, style: const TextStyle(color: AppColors.neutral400, fontSize: 11)),
-                      ],
-                    ),
-                  ),
-                );
-              },
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: item.isRead ? Colors.white : AppColors.teal50,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.04), blurRadius: 14, offset: const Offset(0, 5))],
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(color: _severityColor.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(11)),
+            child: Icon(_icon, color: _severityColor, size: 18),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(_title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                const SizedBox(height: 2),
+                Text(
+                  '${item.channel.toUpperCase()} · ${item.status}',
+                  style: const TextStyle(color: AppColors.neutral600, fontSize: 12),
+                ),
+              ],
             ),
+          ),
+          if (!item.isRead)
+            Container(
+              width: 8,
+              height: 8,
+              margin: const EdgeInsets.only(right: 8),
+              decoration: const BoxDecoration(color: AppColors.teal600, shape: BoxShape.circle),
+            ),
+          Text(_timeAgo, style: const TextStyle(color: AppColors.neutral400, fontSize: 11)),
+        ],
+      ),
     );
   }
 }
