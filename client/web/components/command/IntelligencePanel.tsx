@@ -32,13 +32,25 @@ export function IntelligencePanel() {
           {alerts.length === 0 && (
             <li className="px-2 py-3 text-center text-[11.5px] text-neutral-400">No alerts right now.</li>
           )}
-          {alerts.slice(0, 8).map((a) => (
-            <li key={a.alert_id} className="rounded-lg bg-neutral-50/60 px-2.5 py-2 text-[11.5px] text-neutral-600">
-              <span className="font-medium capitalize text-neutral-800">{a.type.replace(/_/g, " ")}</span>
-              <span className="ml-1.5 text-neutral-400">· {a.severity}</span>
-              {a.zone_id != null && <span className="ml-1.5 text-neutral-400">· zone {a.zone_id}</span>}
-            </li>
-          ))}
+          {alerts.slice(0, 8).map((a) => {
+            // disruption_type is the real hazard (landslide/flood/road_damage/...);
+            // a.type is the coarse routing bucket (high_risk/blocked_road/delay/
+            // district_cutoff) and only shown when there's no linked disruption
+            // to describe it better — otherwise every hazard in that bucket
+            // reads identically.
+            const label = a.disruption_type ?? a.type;
+            return (
+              <li key={a.alert_id} className="rounded-lg bg-neutral-50/60 px-2.5 py-2 text-[11.5px] text-neutral-600">
+                <span className="font-medium capitalize text-neutral-800">{label.replace(/_/g, " ")}</span>
+                <span className="ml-1.5 text-neutral-400">· {a.severity}</span>
+                {a.zone_name != null ? (
+                  <span className="ml-1.5 text-neutral-400">· {a.zone_name}</span>
+                ) : (
+                  a.zone_id != null && <span className="ml-1.5 text-neutral-400">· zone {a.zone_id}</span>
+                )}
+              </li>
+            );
+          })}
         </ul>
 
         <div className="border-y border-neutral-100 px-4 py-3.5">
