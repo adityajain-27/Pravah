@@ -464,6 +464,16 @@ def seed(db_url: str):
             print(f"-> Seeded SACHET alert #{s_alert_id} ({sa['cap_id']})")
 
         # Supply Gaps for Dashboard
+        #
+        # ON CONFLICT targets the (zone_id, commodity_type) unique constraint
+        # added in migration 20260929010000_supply_gap_unique_zone_commodity.
+        # Without naming that target explicitly, "ON CONFLICT DO NOTHING" is
+        # a no-op against any constraint that doesn't match the inserted
+        # columns exactly, and every re-run of this script inserted a fresh
+        # set of duplicate rows instead of leaving the existing ones alone
+        # (this is what produced 3x identical cards on the dashboard).
+        # DO UPDATE also means re-seeding refreshes the demo numbers instead
+        # of silently being skipped once the rows already exist.
         cur.execute("""
             INSERT INTO supply_gaps (
                 zone_id, commodity_type, priority, demand_qty, stock_days_remaining, is_cut_off, severity
@@ -471,9 +481,14 @@ def seed(db_url: str):
                 (%s, 'medicine', 'emergency', 1500.0, 1.5, true, 'critical'),
                 (%s, 'fuel', 'essential', 4200.0, 2.0, false, 'shortage'),
                 (%s, 'essential_food', 'general', 8000.0, 4.0, false, 'watch')
-            ON CONFLICT DO NOTHING;
+            ON CONFLICT (zone_id, commodity_type) DO UPDATE SET
+                priority             = EXCLUDED.priority,
+                demand_qty           = EXCLUDED.demand_qty,
+                stock_days_remaining = EXCLUDED.stock_days_remaining,
+                is_cut_off           = EXCLUDED.is_cut_off,
+                severity             = EXCLUDED.severity;
         """, (zone_id, zone_id, zone_id))
-        print("-> Seeded fallback supply gap indicators")
+        print("-> Seeded fallback supply gap indicators (upserted, no duplicates)")
 
         # Commit all changes
         conn.commit()
