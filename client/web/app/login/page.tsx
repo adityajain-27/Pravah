@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuthStore } from "@/store/authStore";
 import { homePathForRole } from "@/lib/roles";
@@ -25,6 +25,15 @@ function LoginForm() {
   const verifyOtp = useAuthStore((s) => s.verifyOtp);
   const authError = useAuthStore((s) => s.error);
   const status = useAuthStore((s) => s.status);
+  const user = useAuthStore((s) => s.user);
+
+  // If the user is already authenticated (e.g. they pressed Back after login),
+  // send them to their dashboard immediately — no need to log in again.
+  useEffect(() => {
+    if (status === "authenticated" && user) {
+      router.replace(next || homePathForRole(user.role));
+    }
+  }, [status, user, next, router]);
 
   const [mode, setMode] = useState<Mode>("password");
   const [identifier, setIdentifier] = useState("");
@@ -34,6 +43,8 @@ function LoginForm() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // After successful login, use replace() so the login page is removed from
+  // the history stack — pressing Back from the dashboard won't return here.
   const goHome = (role: string) => router.replace(next || homePathForRole(role));
 
   const submitPassword = async (e: FormEvent) => {
