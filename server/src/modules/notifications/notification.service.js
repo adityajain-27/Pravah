@@ -84,13 +84,32 @@ export async function fanOutForAlert(alert) {
   return { notified: result.count };
 }
 
+// Flattens the nested disruption/zone selects from
+// notification.repository.js#ALERT_SELECT into disruption_type/zone_name,
+// matching the flat shape /alerts and /disruptions already return (see
+// alerts.repository.js, incidents.repository.js) — one consistent field
+// name across every endpoint instead of a nested shape here and a flat one
+// everywhere else.
+function presentRow(row) {
+  if (!row.alert) return row;
+  const { disruption, zone, ...alert } = row.alert;
+  return {
+    ...row,
+    alert: {
+      ...alert,
+      disruption_type: disruption?.type ?? null,
+      zone_name: zone?.name ?? null,
+    },
+  };
+}
+
 export async function listMyNotifications(user_id, { page, limit }) {
   const skip = (page - 1) * limit;
   const [rows, total] = await Promise.all([
     repo.listForUser(user_id, { skip, take: limit }),
     repo.countForUser(user_id),
   ]);
-  return { rows, page, limit, total };
+  return { rows: rows.map(presentRow), page, limit, total };
 }
 
 export async function markNotificationRead(notification_id, user_id) {

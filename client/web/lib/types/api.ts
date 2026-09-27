@@ -476,8 +476,12 @@ export type NotificationRow = {
     type: AlertType;
     severity: AlertSeverity;
     disruption_id: number | null;
+    // Flattened server-side from the joined disruption/zone — see
+    // notification.service.js#presentRow. Same meaning as on Alert.
+    disruption_type: DisruptionOrReportType | null;
     trip_id: number | null;
     zone_id: number | null;
+    zone_name: string | null;
     created_at: string;
   } | null;
 };
