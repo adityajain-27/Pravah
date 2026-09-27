@@ -7,13 +7,21 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/disruption.dart';
 import '../../../shared/widgets/status_pill.dart';
+import '../../trips/state/trip_providers.dart';
 import '../state/disruption_providers.dart';
+import '../state/route_providers.dart';
 
 const _nerCenter = LatLng(26.2, 92.9); // roughly central Assam — starting viewport only
 
-/// Real GET /disruptions feed (public — no auth) rendered as map pins.
-/// Colour/status comes from DisruptionApiStatusX.pillStatus, a documented
-/// 3→5 mapping, never invented per-pin data.
+/// Real GET /disruptions feed (public — no auth) rendered as map pins, PLUS
+/// — the part that was entirely missing before — the driver's active trip
+/// route as a polyline with origin/destination markers.
+///
+/// Colour/status for disruption pins comes from
+/// DisruptionApiStatusX.pillStatus, a documented 3→5 mapping, never
+/// invented per-pin data. The route line comes from
+/// activeTripRouteProvider (server-stored planned_route_geom first, a live
+/// OSRM call second, a straight line last resort — see route_providers.dart).
 class LiveMapScreen extends ConsumerStatefulWidget {
   const LiveMapScreen({super.key});
 
@@ -24,6 +32,7 @@ class LiveMapScreen extends ConsumerStatefulWidget {
 class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
   final _mapController = MapController();
   Disruption? _selected;
+  bool _framedRoute = false;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +40,24 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
     final pins = (disruptionsAsync.valueOrNull ?? const [])
         .where((d) => d.lat != null && d.lon != null)
         .toList();
+
+    final trip = ref.watch(activeTripProvider);
+    final routeAsync = ref.watch(activeTripRouteProvider);
+    final routePoints = routeAsync.valueOrNull ?? const [];
+
+    // Frame the route the first time it arrives for this trip, instead of
+    // leaving the driver staring at the fixed NER-wide starting viewport
+    // (or having to pinch-zoom to find their own corridor).
+    if (routePoints.length > 1 && !_framedRoute) {
+      _framedRoute = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _mapController.fitCamera(
+          CameraFit.coordinates(coordinates: routePoints, padding: const EdgeInsets.fromLTRB(40, 120, 40, 220)),
+        );
+      });
+    }
+    if (trip == null) _framedRoute = false;
 
     return Scaffold(
       body: Stack(
@@ -48,6 +75,30 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
                 urlTemplate: Env.tileUrlTemplate,
                 userAgentPackageName: 'com.developeradi001.pravah',
               ),
+              if (routePoints.length > 1)
+                PolylineLayer(
+                  polylines: [
+                    Polyline(points: routePoints, strokeWidth: 5, color: AppColors.teal600),
+                  ],
+                ),
+              if (trip?.origin != null)
+                MarkerLayer(markers: [
+                  Marker(
+                    point: LatLng(trip!.origin!.lat, trip.origin!.lng),
+                    width: 34,
+                    height: 34,
+                    child: const _EndpointPin(color: AppColors.resolved, icon: Icons.trip_origin_rounded),
+                  ),
+                ]),
+              if (trip?.destination != null)
+                MarkerLayer(markers: [
+                  Marker(
+                    point: LatLng(trip!.destination!.lat, trip.destination!.lng),
+                    width: 34,
+                    height: 34,
+                    child: const _EndpointPin(color: AppColors.confirmed, icon: Icons.flag_rounded),
+                  ),
+                ]),
               MarkerLayer(
                 markers: pins
                     .map(
@@ -86,18 +137,36 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> {
             top: 52,
             left: 20,
             right: 20,
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Live map', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                const Spacer(),
-                if (disruptionsAsync.isLoading)
-                  const SizedBox(
-                    height: 18,
-                    width: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                  )
-                else
-                  _RoundIconButton(icon: Icons.refresh_rounded, onTap: () => ref.invalidate(disruptionsListProvider)),
+                Row(
+                  children: [
+                    const Text('Live map', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    if (disruptionsAsync.isLoading || routeAsync.isLoading)
+                      const SizedBox(
+                        height: 18,
+                        width: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    else
+                      _RoundIconButton(
+                        icon: Icons.refresh_rounded,
+                        onTap: () {
+                          ref.invalidate(disruptionsListProvider);
+                          ref.invalidate(activeTripRouteProvider);
+                        },
+                      ),
+                  ],
+                ),
+                if (trip != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    trip.label,
+                    style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ],
               ],
             ),
           ),
@@ -161,6 +230,27 @@ class _RoundIconButton extends StatelessWidget {
           child: Icon(icon, size: 20, color: filled ? Colors.white : AppColors.neutral900),
         ),
       ),
+    );
+  }
+}
+
+/// A simple origin/destination flag pin — deliberately still (no pulse),
+/// so it reads as a fixed endpoint rather than a live disruption.
+class _EndpointPin extends StatelessWidget {
+  final Color color;
+  final IconData icon;
+  const _EndpointPin({required this.color, required this.icon});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 2.5),
+        boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.25), blurRadius: 6, offset: const Offset(0, 2))],
+      ),
+      child: Icon(icon, color: Colors.white, size: 16),
     );
   }
 }
