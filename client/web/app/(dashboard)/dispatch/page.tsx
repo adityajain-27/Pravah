@@ -381,7 +381,7 @@ export default function DispatchPage() {
                     </span>
                   </button>
 
-                  {open && <TripRoutePanel trip={t} />}
+                  {open && <TripRoutePanel trip={t} onRouteRetried={load} />}
                 </div>
               );
             })}

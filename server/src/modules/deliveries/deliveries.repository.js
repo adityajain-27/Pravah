@@ -260,6 +260,15 @@ export async function matchOsmNodesToSegments(nodeIds) {
 export async function checkViolations(segmentIds, vehicle) {
   if (!segmentIds.length) return [];
 
+  // vehicle.height_m/gvw_tonnes are Prisma Decimal objects, not plain
+  // numbers (schema.prisma's usual gotcha — "Number(x) first," per
+  // CLAUDE.md) — $queryRaw can't bind a Decimal instance as a parameter
+  // ("Could not convert from JSON decimal value to PrismaValue"), which
+  // made this throw on every vehicle that actually HAD dimensions set
+  // (the null-dimension test vehicles never hit this path at all).
+  const heightM = vehicle?.height_m != null ? Number(vehicle.height_m) : null;
+  const gvwTonnes = vehicle?.gvw_tonnes != null ? Number(vehicle.gvw_tonnes) : null;
+
   const rows = await prisma.$queryRaw`
     SELECT s.segment_id::text AS segment_id, s.name, st.status
       FROM road_segments s
@@ -267,9 +276,9 @@ export async function checkViolations(segmentIds, vehicle) {
      WHERE s.segment_id = ANY(${segmentIds}::bigint[])
        AND (
          st.status = 'impassable'
-         OR (${vehicle?.height_m ?? null}::numeric IS NOT NULL AND s.max_height_m IS NOT NULL AND s.max_height_m < ${vehicle?.height_m ?? null})
-         OR (${vehicle?.gvw_tonnes ?? null}::numeric IS NOT NULL AND s.max_weight_t IS NOT NULL AND s.max_weight_t < ${vehicle?.gvw_tonnes ?? null})
-         OR (${vehicle?.gvw_tonnes ?? null}::numeric IS NOT NULL AND s.bridge_load_rating_t IS NOT NULL AND s.bridge_load_rating_t < ${vehicle?.gvw_tonnes ?? null})
+         OR (${heightM}::numeric IS NOT NULL AND s.max_height_m IS NOT NULL AND s.max_height_m < ${heightM})
+         OR (${gvwTonnes}::numeric IS NOT NULL AND s.max_weight_t IS NOT NULL AND s.max_weight_t < ${gvwTonnes})
+         OR (${gvwTonnes}::numeric IS NOT NULL AND s.bridge_load_rating_t IS NOT NULL AND s.bridge_load_rating_t < ${gvwTonnes})
        )
   `;
   return rows;

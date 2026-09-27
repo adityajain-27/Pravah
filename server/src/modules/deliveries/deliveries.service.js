@@ -112,6 +112,33 @@ function presentGpsPing(ping) {
   return { ...ping, id: ping.id.toString() };
 }
 
+async function presentTripWithRoute(trip_id, districtId = undefined) {
+  const trip = await repo.findById(trip_id, districtId);
+  const [routeRow, endpointRow] = await Promise.all([
+    repo.findPlannedRoutes([trip_id]).then((m) => m.get(trip_id)),
+    repo.findTripEndpoints([trip_id]).then((m) => m.get(trip_id)),
+  ]);
+  return present(trip, routeRow, endpointRow);
+}
+
+// Manual retry for a trip whose route never got persisted at creation —
+// both engines can fail in the same narrow window (router/ down or the
+// circuit breaker open from a flaky connection, pgRouting blocked by an
+// incomplete road_nodes import) and computeAndPersistRoute swallows that
+// per Plan.md §7.2's "degrade gracefully" stance, leaving the trip
+// permanently routeless with no way to recover short of a DB write. This
+// re-runs the exact same computation against the trip's already-committed
+// shipment/vehicle — nothing about the trip itself changes, only whether
+// planned_route_geom finally gets populated.
+export async function retryRoute(trip_id, districtId) {
+  const trip = await repo.findById(trip_id, districtId);
+  if (!trip) throw AppError.notFound("Trip not found");
+
+  await computeAndPersistRoute(trip.trip_id, trip.shipment_id, trip.vehicle, trip.scheduled_departure_at);
+
+  return presentTripWithRoute(trip.trip_id, districtId);
+}
+
 export async function createTrip({ shipment_id, vehicle_id, driver_id, scheduled_departure_at }) {
   const shipment = await repo.findPendingShipment(shipment_id);
   if (!shipment) throw AppError.notFound("Shipment not found");
@@ -147,12 +174,7 @@ export async function createTrip({ shipment_id, vehicle_id, driver_id, scheduled
     logger.error({ err, trip_id: trip.trip_id }, "route computation failed — trip still created without a planned route");
   }
 
-  const withRoute = await repo.findById(trip.trip_id);
-  const [routeRow, endpointRow] = await Promise.all([
-    repo.findPlannedRoutes([trip.trip_id]).then((m) => m.get(trip.trip_id)),
-    repo.findTripEndpoints([trip.trip_id]).then((m) => m.get(trip.trip_id)),
-  ]);
-  const result = present(withRoute, routeRow, endpointRow);
+  const result = await presentTripWithRoute(trip.trip_id);
 
   // Tell the driver, best-effort — a failed notification must not fail an
   // otherwise-committed assignment, same stance as route computation above.

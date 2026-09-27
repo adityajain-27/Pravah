@@ -12,7 +12,7 @@ export async function stop(req, res) {
 }
 
 export async function reset(req, res) {
-  const result = service.reset(req.params.tripId);
+  const result = await service.reset(req.params.tripId);
   res.json(ok(result));
 }
 

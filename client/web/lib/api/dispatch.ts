@@ -51,3 +51,11 @@ export type AssignTripInput = {
 export function assignTrip(input: AssignTripInput): Promise<Trip> {
   return http.post<Trip>("/deliveries", input);
 }
+
+// For a trip whose planned_route_geom never got persisted — both router/
+// and the pgRouting fallback can fail in the same window (network hiccup,
+// or the fallback's own road_nodes import gap), leaving the trip stuck
+// with no route until this re-runs the same computation server-side.
+export function retryTripRoute(tripId: number): Promise<Trip> {
+  return http.post<Trip>(`/deliveries/${tripId}/retry-route`);
+}
