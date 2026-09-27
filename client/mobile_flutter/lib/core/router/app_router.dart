@@ -1,98 +1,118 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
+import '../../features/auth/presentation/forgot_password_screen.dart';
 import '../../features/auth/presentation/login_screen.dart';
 import '../../features/auth/presentation/splash_screen.dart';
 import '../../features/auth/state/auth_controller.dart';
-import '../../features/home/presentation/home_shell.dart';
 import '../../features/home/presentation/home_screen.dart';
+import '../../features/home/presentation/home_shell.dart';
 import '../../features/map/presentation/live_map_screen.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
+import '../../features/reports/presentation/report_detail_screen.dart';
 import '../../features/reports/presentation/report_disruption_screen.dart';
-import '../../features/trips/presentation/trip_list_screen.dart';
-import '../../features/trips/presentation/trip_detail_screen.dart';
-
-/// Bridges AuthController's Riverpod state into something GoRouter's
-/// `refreshListenable` understands, so a login/logout re-evaluates
-/// `redirect` immediately instead of waiting for the next navigation.
-class _AuthRefreshNotifier extends ChangeNotifier {
-  _AuthRefreshNotifier(Ref ref) {
-    ref.listen<AuthState>(authControllerProvider, (_, __) => notifyListeners());
-  }
-}
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
-final _shellNavigatorKey = GlobalKey<NavigatorState>();
+
+/// A smooth fade+slide-up transition (the same family used by
+/// Instagram/WhatsApp for pushed screens) instead of go_router's default
+/// platform transition, applied to the stack-pushed screens below. The
+/// bottom-nav tabs deliberately do NOT get this — StatefulShellRoute's
+/// IndexedStack swap is instant by design, matching how every major app
+/// switches bottom-tab content (no slide between Home/Map/Alerts/Profile).
+CustomTransitionPage<void> _fadeSlidePage(Widget child) {
+  return CustomTransitionPage<void>(
+    child: child,
+    transitionDuration: const Duration(milliseconds: 320),
+    reverseTransitionDuration: const Duration(milliseconds: 260),
+    transitionsBuilder: (context, animation, secondaryAnimation, child) {
+      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
+      return FadeTransition(
+        opacity: curved,
+        child: SlideTransition(
+          position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
 
 final routerProvider = Provider<GoRouter>((ref) {
-  final refreshNotifier = _AuthRefreshNotifier(ref);
-  ref.onDispose(refreshNotifier.dispose);
+  // read (not watch) — the GoRouter instance itself must stay stable across
+  // auth changes, or every login/logout would rebuild the whole router and
+  // drop the navigation stack. refreshListenable below is what makes
+  // `redirect` re-run on each auth change; it just reads the fresh value
+  // via ref.read each time rather than the provider rebuilding.
+  final authListenable = _AuthListenable(ref);
+  ref.onDispose(authListenable.dispose);
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
-    initialLocation: '/splash',
-    refreshListenable: refreshNotifier,
+    initialLocation: '/login',
+    refreshListenable: authListenable,
     redirect: (context, state) {
       final authState = ref.read(authControllerProvider);
-      final isGoingToLogin = state.matchedLocation == '/login';
-      final isSplash = state.matchedLocation == '/splash';
+      final loggedIn = authState is AuthLoggedIn;
+      final loading = authState is AuthLoading;
+      final loc = state.matchedLocation;
+      final atAuthRoute = loc == '/login' || loc == '/forgot-password';
 
-      switch (authState) {
-        case AuthInitial():
-        case AuthLoading():
-          return isSplash ? null : '/splash';
-        case AuthUnauthenticated():
-        case AuthError():
-        case AuthRoleUnsupported():
-          return isGoingToLogin ? null : '/login';
-        case AuthAuthenticated():
-          if (isGoingToLogin || isSplash) return '/home';
-          return null;
+      if (loading) return '/splash';
+      if (!loggedIn && !atAuthRoute) return '/login';
+      if (loggedIn && (loc == '/login' || loc == '/splash')) return '/home';
+
+      // /report and /report/:id are Field-Officer-only (drivers report
+      // through dispatch, not this app — see the implementation plan).
+      // A driver hitting either URL directly (deep link, restored tab
+      // state) gets bounced to /home rather than a 403-shaped screen.
+      if (authState is AuthLoggedIn && loc.startsWith('/report') && !authState.user.role.isFieldOfficer) {
+        return '/home';
       }
+      return null;
     },
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
-      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
-
-      // Trip detail and the full trip list open full-screen above the
-      // bottom-nav shell, not as a tab — a driver drills into one trip from
-      // Home, they don't live on a permanent "Trips" tab.
+      GoRoute(path: '/login', pageBuilder: (context, state) => _fadeSlidePage(const LoginScreen())),
       GoRoute(
-        path: '/trips',
-        parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => const TripListScreen(),
+        path: '/forgot-password',
+        pageBuilder: (context, state) => _fadeSlidePage(const ForgotPasswordScreen()),
       ),
       GoRoute(
-        path: '/trips/:id',
+        path: '/report/:id',
         parentNavigatorKey: _rootNavigatorKey,
-        builder: (context, state) => TripDetailScreen(tripId: int.parse(state.pathParameters['id']!)),
+        pageBuilder: (context, state) =>
+            _fadeSlidePage(ReportDetailScreen(reportId: int.parse(state.pathParameters['id']!))),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => HomeShell(navigationShell: navigationShell),
         branches: [
-          StatefulShellBranch(
-            navigatorKey: _shellNavigatorKey,
-            routes: [GoRoute(path: '/home', builder: (context, state) => const HomeScreen())],
-          ),
-          StatefulShellBranch(
-            routes: [GoRoute(path: '/map', builder: (context, state) => const LiveMapScreen())],
-          ),
-          StatefulShellBranch(
-            routes: [GoRoute(path: '/report', builder: (context, state) => const ReportDisruptionScreen())],
-          ),
-          StatefulShellBranch(
-            routes: [GoRoute(path: '/alerts', builder: (context, state) => const NotificationsScreen())],
-          ),
-          StatefulShellBranch(
-            routes: [GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen())],
-          ),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/map', builder: (context, state) => const LiveMapScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/report', builder: (context, state) => const ReportDisruptionScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/alerts', builder: (context, state) => const NotificationsScreen()),
+          ]),
+          StatefulShellBranch(routes: [
+            GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen()),
+          ]),
         ],
       ),
     ],
-    errorBuilder: (context, state) => Scaffold(
-      body: Center(child: Text('Route not found: ${state.uri}')),
-    ),
   );
 });
+
+/// Bridges Riverpod state changes into go_router's Listenable-based
+/// refresh mechanism so login/logout re-runs the redirect logic.
+class _AuthListenable extends ChangeNotifier {
+  _AuthListenable(Ref ref) {
+    ref.listen(authControllerProvider, (_, __) => notifyListeners());
+  }
+}
