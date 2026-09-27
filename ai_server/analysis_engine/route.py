@@ -89,3 +89,26 @@ async def run_district_connectivity(req: DistrictConnectivityRequest = DistrictC
         return result
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"District connectivity job failure: {str(exc)}")
+
+
+# ---------------------------------------------------------------------------
+# Decay sweep — manual trigger for admin / testing
+# The scheduler runs this automatically every 15 minutes in production.
+# ---------------------------------------------------------------------------
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+from field_report_processor.app.db import get_db
+from analysis_engine.decay_runner import run_decay_sweep
+
+
+@router.post("/decay/run", tags=["scheduled-jobs"])
+async def trigger_decay_sweep(db: AsyncSession = Depends(get_db)):
+    """
+    Manually trigger the disruption decay sweep.
+    Processes all active disruptions, applies temporal alpha decay, and
+    updates road_segments.current_speed and segment_state accordingly.
+    Disruptions that have fully recovered (alpha >= 0.99) are marked resolved.
+    """
+    return await run_decay_sweep(db)
+

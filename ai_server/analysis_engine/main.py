@@ -24,7 +24,10 @@ try:
 except ImportError:
     pass
 
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
+from field_report_processor.app.db import SessionLocal
+from analysis_engine.decay_runner import create_decay_scheduler
 
 try:
     from analysis_engine.route import router
@@ -34,10 +37,20 @@ except ImportError:
     except (ImportError, ValueError):
         from route import router
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    scheduler = create_decay_scheduler(SessionLocal)
+    scheduler.start()
+    yield
+    scheduler.shutdown()
+
+
 app = FastAPI(
     title="PRAVAAH Analysis Engine",
     version="1.0.0",
-    description="Flood risk prediction & district connectivity analysis service",
+    description="Flood risk prediction, district connectivity & disruption decay service",
+    lifespan=lifespan,
 )
 
 app.include_router(router)
