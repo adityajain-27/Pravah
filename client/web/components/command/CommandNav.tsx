@@ -129,7 +129,7 @@ export function CommandNav() {
   };
 
   return (
-    <header className="border-b border-neutral-200/70 bg-white/85 backdrop-blur-md">
+    <header className="relative z-50 border-b border-neutral-200/70 bg-white/85 backdrop-blur-md">
       <RerouteToasts />
       <div className="flex items-center justify-between px-6 py-3.5 lg:px-8">
         <div className="flex items-center gap-8">
