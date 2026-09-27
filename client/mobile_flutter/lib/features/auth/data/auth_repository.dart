@@ -3,75 +3,123 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/storage/secure_storage.dart';
 import '../../../shared/models/user.dart';
 
-/// Result of login/register/otp-verify — the raw token pair plus the user,
-/// so the caller can enforce the mobile role-gate before ever persisting
-/// tokens (see auth_controller.dart).
-class AuthResult {
-  final String accessToken;
-  final String refreshToken;
-  final AppUser user;
-  const AuthResult(this.accessToken, this.refreshToken, this.user);
+class UnsupportedRoleException implements Exception {
+  final UserRole role;
 
-  factory AuthResult.fromLoginData(Map<String, dynamic> data) => AuthResult(
-        data['access_token'] as String,
-        data['refresh_token'] as String,
-        AppUser.fromJson(data['user'] as Map<String, dynamic>),
-      );
+  const UnsupportedRoleException(this.role);
+
+  @override
+  String toString() => '${role.label} accounts aren\'t supported in this app.';
 }
 
-/// Talks to POST/GET /auth/* exactly as auth.routes.js defines them.
-class AuthRepository {
-  final _api = ApiClient.instance;
+class PersonaMismatchException implements Exception {
+  final MobilePersona expected;
+  final UserRole actual;
 
-  Future<AuthResult> login({required String identifier, required String password}) {
-    return _api.post<AuthResult>(
-      '/auth/login',
-      data: {'identifier': identifier, 'password': password},
-      parse: (data) => AuthResult.fromLoginData(data as Map<String, dynamic>),
+  const PersonaMismatchException({
+    required this.expected,
+    required this.actual,
+  });
+
+  @override
+  String toString() =>
+      'This account is a ${actual.label}, not a ${expected.label}. Switch tabs and try again.';
+}
+
+class AuthRepository {
+  final _dio = ApiClient.instance.dio;
+
+  Future<AppUser> _finishLogin(
+    Map<String, dynamic> data, {
+    MobilePersona? expectedPersona,
+  }) async {
+    final user = AppUser.fromJson(
+      data['user'] as Map<String, dynamic>,
     );
+
+    if (!user.role.isMobileRole) {
+      throw UnsupportedRoleException(user.role);
+    }
+
+    if (expectedPersona != null &&
+        !expectedPersona.matches(user.role)) {
+      throw PersonaMismatchException(
+        expected: expectedPersona,
+        actual: user.role,
+      );
+    }
+
+    await SecureStorage.saveSession(
+      accessToken: data['access_token'] as String,
+      refreshToken: data['refresh_token'] as String,
+      role: user.role.apiValue,
+    );
+
+    return user;
   }
 
-  /// Self-registration always lands as role="citizen" server-side
-  /// (auth.validation.js's comment: "no role field... forced to citizen").
-  /// This is exactly the Field Officer signup path — there's no separate
-  /// endpoint, and no way to self-register as a driver (driver accounts are
-  /// admin-provisioned from the Command Center).
-  Future<AuthResult> register({
-    required String name,
-    String? phone,
-    String? email,
+  Future<AppUser> login({
+    required String identifier,
     required String password,
-    PreferredLanguage preferredLanguage = PreferredLanguage.en,
-    int? districtId,
+    required MobilePersona persona,
   }) {
-    return _api.post<AuthResult>(
-      '/auth/register',
-      data: {
-        'name': name,
-        if (phone != null && phone.isNotEmpty) 'phone': phone,
-        if (email != null && email.isNotEmpty) 'email': email,
-        'password': password,
-        'preferred_language': preferredLanguage.apiValue,
-        if (districtId != null) 'district_id': districtId,
-      },
-      parse: (data) => AuthResult.fromLoginData(data as Map<String, dynamic>),
-    );
+    return apiCall(() async {
+      final res = await _dio.post(
+        '/auth/login',
+        data: {
+          'identifier': identifier,
+          'password': password,
+        },
+      );
+
+      return _finishLogin(
+        res.data['data'] as Map<String, dynamic>,
+        expectedPersona: persona,
+      );
+    });
   }
 
   Future<void> requestOtp(String identifier) {
-    return _api.post<void>('/auth/otp/request', data: {'identifier': identifier}, parse: (_) {});
+    return apiCall(() async {
+      await _dio.post(
+        '/auth/otp/request',
+        data: {
+          'identifier': identifier,
+        },
+      );
+    });
   }
 
-  Future<AuthResult> verifyOtp({required String identifier, required String otp}) {
-    return _api.post<AuthResult>(
-      '/auth/otp/verify',
-      data: {'identifier': identifier, 'otp': otp},
-      parse: (data) => AuthResult.fromLoginData(data as Map<String, dynamic>),
-    );
+  Future<AppUser> verifyOtp({
+    required String identifier,
+    required String otp,
+    required MobilePersona persona,
+  }) {
+    return apiCall(() async {
+      final res = await _dio.post(
+        '/auth/otp/verify',
+        data: {
+          'identifier': identifier,
+          'otp': otp,
+        },
+      );
+
+      return _finishLogin(
+        res.data['data'] as Map<String, dynamic>,
+        expectedPersona: persona,
+      );
+    });
   }
 
-  Future<void> forgotPassword(String identifier) {
-    return _api.post<void>('/auth/password/forgot', data: {'identifier': identifier}, parse: (_) {});
+  Future<void> requestPasswordReset(String identifier) {
+    return apiCall(() async {
+      await _dio.post(
+        '/auth/password/forgot',
+        data: {
+          'identifier': identifier,
+        },
+      );
+    });
   }
 
   Future<void> resetPassword({
@@ -79,29 +127,81 @@ class AuthRepository {
     required String otp,
     required String newPassword,
   }) {
-    return _api.post<void>(
-      '/auth/password/reset',
-      data: {'identifier': identifier, 'otp': otp, 'new_password': newPassword},
-      parse: (_) {},
-    );
+    return apiCall(() async {
+      await _dio.post(
+        '/auth/password/reset',
+        data: {
+          'identifier': identifier,
+          'otp': otp,
+          'new_password': newPassword,
+        },
+      );
+    });
   }
 
-  Future<AppUser> me() {
-    return _api.get<AppUser>('/auth/me', parse: (data) => AppUser.fromJson(data as Map<String, dynamic>));
+  Future<AppUser?> restoreSession() async {
+    final token = await SecureStorage.accessToken;
+
+    // No saved session -> show login screen.
+    if (token == null || token.isEmpty) {
+      return null;
+    }
+
+    try {
+      // IMPORTANT:
+      // Wrap the request inside apiCall() so DioException
+      // gets converted into ApiException.
+      final res = await apiCall(
+        () => _dio.get('/auth/me'),
+      );
+
+      final user = AppUser.fromJson(
+        res.data['data'] as Map<String, dynamic>,
+      );
+
+      // Web/admin accounts must not be allowed into mobile app.
+      if (!user.role.isMobileRole) {
+        await SecureStorage.clear();
+        return null;
+      }
+
+      return user;
+    } on ApiException {
+      // Invalid/expired access token or any API failure.
+      // Clear the stale session and continue to login screen.
+      await SecureStorage.clear();
+      return null;
+    } catch (_) {
+      // Extra safety so startup can NEVER remain stuck
+      // on the loading screen because of an unexpected error.
+      await SecureStorage.clear();
+      return null;
+    }
   }
 
   Future<void> logout() async {
     final refreshToken = await SecureStorage.refreshToken;
-    if (refreshToken == null) return;
+
     try {
-      await _api.post<void>('/auth/logout', data: {'refresh_token': refreshToken}, parse: (_) {});
-    } on ApiException {
-      // Best-effort — local session is cleared by the caller regardless,
-      // so a dead/expired refresh token here must never block logout.
+      if (refreshToken != null && refreshToken.isNotEmpty) {
+        await _dio.post(
+          '/auth/logout',
+          data: {
+            'refresh_token': refreshToken,
+          },
+        );
+      }
+    } catch (_) {
+      // Even if API logout fails, clear local session.
     }
+
+    await SecureStorage.clear();
   }
 
-  Future<void> logoutAllDevices() async {
-    await _api.post<void>('/auth/logout-all', parse: (_) {});
+  Future<void> logoutAllDevices() {
+    return apiCall(() async {
+      await _dio.post('/auth/logout-all');
+      await SecureStorage.clear();
+    });
   }
 }

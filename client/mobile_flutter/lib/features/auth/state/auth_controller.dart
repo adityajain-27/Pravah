@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
-import '../../../core/network/socket_service.dart';
-import '../../../core/push/push_service.dart';
-import '../../../core/storage/secure_storage.dart';
 import '../../../shared/models/user.dart';
 import '../data/auth_repository.dart';
 
@@ -11,159 +9,180 @@ sealed class AuthState {
   const AuthState();
 }
 
-class AuthInitial extends AuthState {
-  const AuthInitial();
-}
-
 class AuthLoading extends AuthState {
   const AuthLoading();
 }
 
-class AuthAuthenticated extends AuthState {
+class AuthLoggedOut extends AuthState {
+  final String? error;
+
+  const AuthLoggedOut({
+    this.error,
+  });
+}
+
+class AuthLoggedIn extends AuthState {
   final AppUser user;
-  const AuthAuthenticated(this.user);
-}
 
-class AuthUnauthenticated extends AuthState {
-  const AuthUnauthenticated();
-}
-
-/// The mobile role-gate lands here: a real, valid PRAVAH account that isn't
-/// a driver or citizen (e.g. a district officer typing their web console
-/// credentials into this app by habit) authenticates fine at the API level
-/// — the backend has no concept of "this token is web-only" — but this app
-/// refuses to hand them a dashboard, since none of the officer/admin screens
-/// exist here by design (see UserRole.isSupportedOnMobile).
-class AuthRoleUnsupported extends AuthState {
-  final AppUser user;
-  const AuthRoleUnsupported(this.user);
-}
-
-class AuthError extends AuthState {
-  final String message;
-  const AuthError(this.message);
+  const AuthLoggedIn(this.user);
 }
 
 class AuthController extends StateNotifier<AuthState> {
+  AuthController(this._repo) : super(const AuthLoading()) {
+    ApiClient.instance.onSessionExpired = () {
+      if (state is AuthLoggedIn) {
+        state = const AuthLoggedOut(
+          error: 'Your session ended. Please sign in again.',
+        );
+      }
+    };
+
+    _restore();
+  }
+
   final AuthRepository _repo;
-  final SocketService _socket;
 
-  AuthController(this._repo, this._socket) : super(const AuthInitial()) {
-    _restoreSession();
+  String _friendlyError(Object err) {
+    if (err is UnsupportedRoleException) {
+      return err.toString();
+    }
+
+    if (err is PersonaMismatchException) {
+      return err.toString();
+    }
+
+    if (err is ApiException) {
+      return err.message;
+    }
+
+    return 'Something went wrong. Please try again.';
   }
 
-  Future<void> _restoreSession() async {
-    final token = await SecureStorage.accessToken;
-    if (token == null) {
-      state = const AuthUnauthenticated();
-      return;
-    }
-    state = const AuthLoading();
+  Future<void> _restore() async {
     try {
-      final user = await _repo.me();
-      _afterAuthenticated(user, token);
-    } on ApiException {
-      await SecureStorage.clear();
-      state = const AuthUnauthenticated();
+      final user = await _repo.restoreSession();
+
+      if (user != null) {
+        state = AuthLoggedIn(user);
+      } else {
+        state = const AuthLoggedOut();
+      }
+    } catch (err) {
+      // Startup auth must never leave the app stuck
+      // on AuthLoading.
+      state = AuthLoggedOut(
+        error: _friendlyError(err),
+      );
     }
   }
 
-  void _afterAuthenticated(AppUser user, String accessToken) {
-    if (!user.role.isSupportedOnMobile) {
-      state = AuthRoleUnsupported(user);
-      return;
-    }
-    _socket.connect(accessToken);
-    PushService.registerTokenForUser(user.id);
-    state = AuthAuthenticated(user);
-  }
-
-  Future<void> login({required String identifier, required String password}) async {
+  Future<void> login(
+    String identifier,
+    String password,
+    MobilePersona persona,
+  ) async {
     state = const AuthLoading();
+
     try {
-      final result = await _repo.login(identifier: identifier, password: password);
-      await _persistAndEnter(result);
-    } on ApiException catch (e) {
-      state = AuthError(e.message);
+      final user = await _repo.login(
+        identifier: identifier,
+        password: password,
+        persona: persona,
+      );
+
+      state = AuthLoggedIn(user);
+    } catch (err) {
+      state = AuthLoggedOut(
+        error: _friendlyError(err),
+      );
     }
   }
 
-  Future<void> loginWithOtp({required String identifier, required String otp}) async {
-    state = const AuthLoading();
+  Future<bool> requestOtp(String identifier) async {
     try {
-      final result = await _repo.verifyOtp(identifier: identifier, otp: otp);
-      await _persistAndEnter(result);
-    } on ApiException catch (e) {
-      state = AuthError(e.message);
+      await _repo.requestOtp(identifier);
+      return true;
+    } catch (_) {
+      return false;
     }
   }
 
-  /// Field Officer self-registration — role is forced to citizen server-side
-  /// regardless of anything sent here (auth.validation.js).
-  Future<void> register({
-    required String name,
-    String? phone,
-    String? email,
-    required String password,
-    PreferredLanguage preferredLanguage = PreferredLanguage.en,
-    int? districtId,
+  Future<void> verifyOtp({
+    required String identifier,
+    required String otp,
+    required MobilePersona persona,
   }) async {
     state = const AuthLoading();
+
     try {
-      final result = await _repo.register(
-        name: name,
-        phone: phone,
-        email: email,
-        password: password,
-        preferredLanguage: preferredLanguage,
-        districtId: districtId,
+      final user = await _repo.verifyOtp(
+        identifier: identifier,
+        otp: otp,
+        persona: persona,
       );
-      await _persistAndEnter(result);
-    } on ApiException catch (e) {
-      state = AuthError(e.message);
+
+      state = AuthLoggedIn(user);
+    } catch (err) {
+      state = AuthLoggedOut(
+        error: _friendlyError(err),
+      );
     }
   }
 
-  Future<void> _persistAndEnter(AuthResult result) async {
-    // Persist tokens only for supported roles — an unsupported role
-    // shouldn't leave a live session sitting in secure storage that
-    // silently re-authenticates next launch.
-    if (!result.user.role.isSupportedOnMobile) {
-      state = AuthRoleUnsupported(result.user);
-      return;
+  Future<bool> requestPasswordReset(String identifier) async {
+    try {
+      await _repo.requestPasswordReset(identifier);
+      return true;
+    } catch (_) {
+      return false;
     }
-    await SecureStorage.saveSession(
-      accessToken: result.accessToken,
-      refreshToken: result.refreshToken,
-      role: result.user.role.apiValue,
-      userId: result.user.id,
-    );
-    _afterAuthenticated(result.user, result.accessToken);
+  }
+
+  Future<String?> resetPassword({
+    required String identifier,
+    required String otp,
+    required String newPassword,
+  }) async {
+    try {
+      await _repo.resetPassword(
+        identifier: identifier,
+        otp: otp,
+        newPassword: newPassword,
+      );
+
+      return null;
+    } catch (err) {
+      return _friendlyError(err);
+    }
+  }
+
+  void setUser(AppUser user) {
+    if (state is AuthLoggedIn) {
+      state = AuthLoggedIn(user);
+    }
   }
 
   Future<void> logout() async {
     await _repo.logout();
-    await SecureStorage.clear();
-    _socket.disconnect();
-    state = const AuthUnauthenticated();
+    state = const AuthLoggedOut();
   }
 
-  /// Used after AuthRoleUnsupported — clears whatever the failed attempt
-  /// left behind and returns to the login screen.
-  Future<void> discardUnsupportedSession() async {
-    await SecureStorage.clear();
-    state = const AuthUnauthenticated();
-  }
+  Future<void> logoutAllDevices() async {
+    try {
+      await _repo.logoutAllDevices();
+    } catch (_) {}
 
-  void clearError() {
-    if (state is AuthError) state = const AuthUnauthenticated();
+    state = const AuthLoggedOut();
   }
 }
 
-final authRepositoryProvider = Provider<AuthRepository>((ref) => AuthRepository());
+final authRepositoryProvider = Provider<AuthRepository>(
+  (ref) => AuthRepository(),
+);
 
-final authControllerProvider = StateNotifierProvider<AuthController, AuthState>((ref) {
-  final controller = AuthController(ref.watch(authRepositoryProvider), ref.watch(socketServiceProvider));
-  ApiClient.instance.onSessionExpired(() => controller.logout());
-  return controller;
+final authControllerProvider =
+    StateNotifierProvider<AuthController, AuthState>((ref) {
+  return AuthController(
+    ref.read(authRepositoryProvider),
+  );
 });
