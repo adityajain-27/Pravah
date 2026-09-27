@@ -1,229 +1,203 @@
 import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:uuid/uuid.dart';
-import '../../../core/network/api_exception.dart';
-import '../../../core/storage/offline_queue.dart';
+import '../../../core/database/app_database.dart';
+import '../../../core/services/connectivity_service.dart';
 import '../../../shared/models/field_report.dart';
-import '../data/field_report_repository.dart';
-import '../data/my_reports_store.dart';
+import '../data/field_reports_repository.dart';
+import '../data/offline_report_queue.dart';
 
-final fieldReportRepositoryProvider = Provider((ref) => FieldReportRepository());
-final myReportsStoreProvider = Provider((ref) => MyReportsStore());
-final _fieldReportQueueProvider = Provider((ref) => OfflineQueue('field_reports'));
+final fieldReportsRepositoryProvider = Provider((ref) => FieldReportsRepository());
+final offlineReportQueueProvider = Provider((ref) => OfflineReportQueue(ref.watch(fieldReportsRepositoryProvider)));
 
-const _uuid = Uuid();
+/// Field Officer's verification queue — pending reports only, newest
+/// first (server default ordering). REPORT_VERIFIERS-gated server-side;
+/// only ever watched from officer screens.
+final pendingReportsProvider = FutureProvider.autoDispose<List<FieldReport>>((ref) async {
+  final repo = ref.watch(fieldReportsRepositoryProvider);
+  final result = await repo.list(status: 'pending', limit: 50);
+  return result.reports;
+});
 
-sealed class SubmitState {
-  const SubmitState();
+/// Live count of reports still sitting in the local offline queue —
+/// drives the "N reports waiting to sync" banner on the report screen.
+final queuedReportCountProvider = StreamProvider<int>((ref) {
+  return AppDatabase.instance.watchQueuedReportCount();
+});
+
+/// Instantiated once from PravaahApp: whenever connectivity returns,
+/// attempt to flush the whole offline report queue, then refresh
+/// whatever's currently watching pendingReportsProvider so a newly-synced
+/// report shows up in the officer's queue without a manual pull-to-refresh.
+final reportQueueFlusherProvider = Provider<void>((ref) {
+  final queue = ref.watch(offlineReportQueueProvider);
+  final sub = ConnectivityService.onStatusChange.listen((online) async {
+    if (!online) return;
+    final sent = await queue.flush();
+    if (sent > 0) ref.invalidate(pendingReportsProvider);
+  });
+  ref.onDispose(sub.cancel);
+});
+
+class ReportActionController extends StateNotifier<AsyncValue<void>> {
+  ReportActionController(this._repo) : super(const AsyncData(null));
+  final FieldReportsRepository _repo;
+
+  Future<FieldReport?> setStatus(int id, String status) async {
+    state = const AsyncLoading();
+    try {
+      final updated = await _repo.updateStatus(id, status);
+      state = const AsyncData(null);
+      return updated;
+    } catch (err, st) {
+      state = AsyncError(err, st);
+      return null;
+    }
+  }
 }
-class SubmitIdle extends SubmitState { const SubmitIdle(); }
-class SubmitInProgress extends SubmitState {
-  final String stage;
-  const SubmitInProgress(this.stage);
+
+final reportActionControllerProvider =
+    StateNotifierProvider.autoDispose<ReportActionController, AsyncValue<void>>((ref) {
+  return ReportActionController(ref.watch(fieldReportsRepositoryProvider));
+});
+
+/// Drives the report-submission screen's state machine: idle → (optional)
+/// uploading photo → submitting → done/queued-offline/error. Kept as one
+/// controller so the screen only ever renders one state instead of
+/// juggling several separate futures.
+sealed class SubmitReportState {
+  const SubmitReportState();
 }
-class SubmitSucceeded extends SubmitState {
+
+class SubmitIdle extends SubmitReportState {
+  const SubmitIdle();
+}
+
+class SubmitUploadingPhoto extends SubmitReportState {
+  const SubmitUploadingPhoto();
+}
+
+class SubmitInFlight extends SubmitReportState {
+  const SubmitInFlight();
+}
+
+class SubmitSuccess extends SubmitReportState {
   final FieldReport report;
-  const SubmitSucceeded(this.report);
+  final bool wasDuplicate;
+  const SubmitSuccess(this.report, this.wasDuplicate);
 }
-class SubmitQueuedOffline extends SubmitState {
+
+/// The device had no connectivity (checked up front) or the request
+/// itself failed mid-flight — either way the report is now durably saved
+/// in the local Drift queue and will go out automatically once
+/// connectivity returns (see reportQueueFlusherProvider), or the person
+/// can trigger it manually from the queue banner.
+class SubmitQueuedOffline extends SubmitReportState {
   const SubmitQueuedOffline();
 }
-class SubmitFailed extends SubmitState {
+
+class SubmitFailure extends SubmitReportState {
   final String message;
-  const SubmitFailed(this.message);
+  const SubmitFailure(this.message);
 }
 
-/// Owns the full submit pipeline: get a GPS fix -> (optionally) upload a
-/// photo -> POST /field-reports, with an offline fallback that queues the
-/// submission (never the photo bytes themselves — only an already-uploaded
-/// key, or no photo, since a multi-MB photo sitting in a JSON queue file
-/// isn't reasonable) for automatic retry once connectivity returns.
-class ReportSubmissionController extends StateNotifier<SubmitState> {
-  final FieldReportRepository _repo;
-  final MyReportsStore _store;
-  final OfflineQueue _queue;
+class SubmitReportController extends StateNotifier<SubmitReportState> {
+  SubmitReportController(this._repo, this._offlineQueue) : super(const SubmitIdle());
+  final FieldReportsRepository _repo;
+  final OfflineReportQueue _offlineQueue;
+  static const _uuid = Uuid();
 
-  ReportSubmissionController(this._repo, this._store, this._queue) : super(const SubmitIdle());
+  /// One client_report_id per submission attempt — generated once and
+  /// reused across retries so a retried submit after a dropped connection
+  /// is idempotent server-side (field-report.service.js#submitReport
+  /// dedupes on this exact field).
+  String? _clientReportId;
+  String get clientReportId => _clientReportId ??= _uuid.v4();
 
-  Future<Position> _capturePosition() async {
-    var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-    }
-    if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
-      throw const ApiException(
-        code: 'LOCATION_PERMISSION_DENIED',
-        message: 'Location access is required to attach an accurate position to this report.',
-      );
-    }
-    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
-    if (!serviceEnabled) {
-      throw const ApiException(code: 'LOCATION_DISABLED', message: 'Turn on device location to submit a report.');
-    }
-    return Geolocator.getCurrentPosition(
-      desiredAccuracy: LocationAccuracy.high,
-      timeLimit: const Duration(seconds: 20),
-    );
+  void reset() {
+    _clientReportId = null;
+    state = const SubmitIdle();
   }
 
   Future<void> submit({
-    required FieldReportType type,
-    required ReportSeverity severity,
-    File? photoFile,
-    String? photoContentType,
+    required double lon,
+    required double lat,
+    required String type,
+    required String severity,
+    File? photo,
+    double? gpsAccuracyM,
     String? note,
   }) async {
-    state = const SubmitInProgress('Getting your location…');
-    final capturedAt = DateTime.now();
-    final clientReportId = _uuid.v4();
-
-    late final Position position;
-    try {
-      position = await _capturePosition();
-    } on ApiException catch (e) {
-      state = SubmitFailed(e.message);
-      return;
-    } catch (_) {
-      state = const SubmitFailed('Could not get a GPS fix. Move to an open area and try again.');
-      return;
-    }
-
-    var photoKeys = <String>[];
-    if (photoFile != null && photoContentType != null) {
-      state = const SubmitInProgress('Uploading photo…');
-      try {
-        final key = await _repo.uploadPhoto(photoFile, contentType: photoContentType);
-        photoKeys = [key];
-      } on ApiException catch (e) {
-        // A photo is a nice-to-have on a report, not a blocker — if the
-        // upload fails (usually no signal), continue and submit the report
-        // without it rather than losing the whole report.
-        if (!e.isNetworkError) rethrow;
-      }
-    }
-
-    await _store.add(LocalReportRecord(
-      clientReportId: clientReportId,
-      typeLabel: type.label,
-      severityLabel: severity.label,
-      createdAt: capturedAt,
-      queued: true,
-    ));
-
-    state = const SubmitInProgress('Sending report…');
-    try {
-      final report = await _repo.submit(
+    final online = await ConnectivityService.isOnline;
+    if (!online) {
+      await _offlineQueue.enqueue(
         clientReportId: clientReportId,
-        lon: position.longitude,
-        lat: position.latitude,
-        gpsAccuracyM: position.accuracy,
+        lon: lon,
+        lat: lat,
         type: type,
         severity: severity,
+        capturedAt: DateTime.now(),
+        gpsAccuracyM: gpsAccuracyM,
+        note: note,
+        photo: photo,
+      );
+      state = const SubmitQueuedOffline();
+      return;
+    }
+
+    try {
+      final photoKeys = <String>[];
+      if (photo != null) {
+        state = const SubmitUploadingPhoto();
+        final lower = photo.path.toLowerCase();
+        final contentType =
+            lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+        final key = await _repo.uploadPhoto(photo, contentType: contentType);
+        photoKeys.add(key);
+      }
+
+      state = const SubmitInFlight();
+      final result = await _repo.submit(
+        clientReportId: clientReportId,
+        lon: lon,
+        lat: lat,
+        type: type,
+        severity: severity,
+        capturedAt: DateTime.now(),
+        gpsAccuracyM: gpsAccuracyM,
         photoKeys: photoKeys,
         note: note,
-        capturedAt: capturedAt,
       );
-      await _store.updateByClientReportId(clientReportId, reportId: report.id, queued: false);
-      state = SubmitSucceeded(report);
-    } on ApiException catch (e) {
-      if (e.isNetworkError) {
-        await _queue.enqueue({
-          'client_report_id': clientReportId,
-          'lon': position.longitude,
-          'lat': position.latitude,
-          'gps_accuracy_m': position.accuracy,
-          'type': type.apiValue,
-          'severity': severity.apiValue,
-          'photo_keys': photoKeys,
-          if (note != null && note.isNotEmpty) 'note': note,
-          'captured_at': capturedAt.toUtc().toIso8601String(),
-        });
-        state = const SubmitQueuedOffline();
-      } else {
-        state = SubmitFailed(e.message);
-      }
-    }
-  }
-
-  void reset() => state = const SubmitIdle();
-
-  /// Attempts to send every queued report — call on app start and whenever
-  /// connectivity comes back (see main.dart's ConnectivityPlus listener).
-  Future<int> flushQueue() async {
-    final pending = await _queue.peekAll();
-    var sent = 0;
-    for (final item in pending) {
+      state = SubmitSuccess(result.report, result.wasDuplicate);
+    } catch (err) {
+      // The connectivity check up front passed, but the request itself
+      // still failed mid-flight (dropped signal, server hiccup) — queue
+      // it rather than losing the report the person already captured.
       try {
-        final report = await _repo.submit(
-          clientReportId: item['client_report_id'] as String,
-          lon: (item['lon'] as num).toDouble(),
-          lat: (item['lat'] as num).toDouble(),
-          gpsAccuracyM: (item['gps_accuracy_m'] as num?)?.toDouble(),
-          type: FieldReportType.fromApi(item['type'] as String),
-          severity: ReportSeverity.fromApi(item['severity'] as String?),
-          photoKeys: (item['photo_keys'] as List?)?.cast<String>() ?? const [],
-          note: item['note'] as String?,
-          capturedAt: DateTime.tryParse(item['captured_at'] as String? ?? '') ?? DateTime.now(),
+        await _offlineQueue.enqueue(
+          clientReportId: clientReportId,
+          lon: lon,
+          lat: lat,
+          type: type,
+          severity: severity,
+          capturedAt: DateTime.now(),
+          gpsAccuracyM: gpsAccuracyM,
+          note: note,
+          photo: photo,
         );
-        await _store.updateByClientReportId(item['client_report_id'] as String, reportId: report.id, queued: false);
-        await _queue.removeAll([item]);
-        sent++;
-      } on ApiException catch (e) {
-        if (!e.isNetworkError) {
-          // Server rejected it outright (e.g. captured_at now outside the
-          // 7-day window) — stop retrying this one forever; drop it rather
-          // than let it jam every future flush attempt.
-          await _queue.removeAll([item]);
-        }
-        // Network errors: leave queued, try again next flush.
+        state = const SubmitQueuedOffline();
+      } catch (_) {
+        state = SubmitFailure(err.toString());
       }
     }
-    return sent;
   }
 }
 
-final reportSubmissionControllerProvider =
-    StateNotifierProvider.autoDispose<ReportSubmissionController, SubmitState>((ref) {
-  return ReportSubmissionController(
-    ref.watch(fieldReportRepositoryProvider),
-    ref.watch(myReportsStoreProvider),
-    ref.watch(_fieldReportQueueProvider),
+final submitReportControllerProvider =
+    StateNotifierProvider.autoDispose<SubmitReportController, SubmitReportState>((ref) {
+  return SubmitReportController(
+    ref.watch(fieldReportsRepositoryProvider),
+    ref.watch(offlineReportQueueProvider),
   );
 });
-
-/// "My reports" list — local history, each entry re-fetched live for its
-/// current status (pending/confirmed/rejected) whenever this provider is
-/// (re)read.
-final myReportsProvider = FutureProvider.autoDispose<List<_MyReportView>>((ref) async {
-  final store = ref.watch(myReportsStoreProvider);
-  final repo = ref.watch(fieldReportRepositoryProvider);
-  final records = await store.all();
-  final views = <_MyReportView>[];
-  for (final record in records) {
-    if (record.queued || record.reportId == null) {
-      views.add(_MyReportView.local(record));
-      continue;
-    }
-    try {
-      final report = await repo.getById(record.reportId!);
-      views.add(_MyReportView.live(record, report));
-    } catch (_) {
-      views.add(_MyReportView.local(record));
-    }
-  }
-  return views;
-});
-
-class _MyReportView {
-  final LocalReportRecord record;
-  final FieldReport? live;
-  const _MyReportView.local(this.record) : live = null;
-  const _MyReportView.live(this.record, this.live);
-
-  bool get isQueued => record.queued;
-  String get typeLabel => live?.type.label ?? record.typeLabel;
-  String get severityLabel => live?.severity.label ?? record.severityLabel;
-  String get statusLabel => isQueued ? 'Waiting to send' : (live?.status.label ?? 'Submitted');
-  DateTime get createdAt => live?.createdAt ?? record.createdAt;
-}
