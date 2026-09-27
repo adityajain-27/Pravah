@@ -67,6 +67,9 @@ export type Disruption = {
   // pointCoords() should be called on, never geom directly.
   geom_centroid: GeoJsonGeometry | null;
   zone_id: number | null;
+  // Joined from administrative_zones — null when zone_id is null or the
+  // zone lookup never resolved one (see incidents.repository.js).
+  zone_name: string | null;
   confidence: number | null; // 0.00 - 1.00
   confidence_breakdown?: Record<string, unknown>;
   affected_segment_ids: string[];
@@ -135,11 +138,21 @@ export type DisruptionImpact = {
 // GET /alerts — server/src/modules/alerts
 export type Alert = {
   alert_id: number;
+  // Coarse routing/notification bucket (blocked_road/high_risk/delay/
+  // district_cutoff) — NOT the hazard description. Prefer disruption_type
+  // for display; fall back to this only when disruption_type is null
+  // (e.g. an ML-ingested alert with no linked Disruption yet).
   type: AlertType;
   severity: AlertSeverity;
   disruption_id: number | null;
+  // Joined from disruptions — the actual hazard (landslide/flood/
+  // road_damage/...). Null when disruption_id is null.
+  disruption_type: DisruptionOrReportType | null;
   trip_id: number | null;
   zone_id: number | null;
+  // Joined from administrative_zones — null when zone_id is null or
+  // unresolved at ingest time.
+  zone_name: string | null;
   geom: GeoJsonGeometry | null;
   created_at: string;
 };

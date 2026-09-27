@@ -17,12 +17,21 @@ const SELECT_COLUMNS = Prisma.sql`
   ST_AsGeoJSON(d.geom) AS geom,
   ST_AsGeoJSON(ST_Centroid(d.geom)) AS geom_centroid,
   d.zone_id,
+  z.name AS zone_name,
   d.confidence::float8 AS confidence,
   d.confidence_breakdown,
   d.affected_segment_ids,
   d.started_at,
   d.expected_clear_at,
   d.resolved_at
+`;
+
+// LEFT JOIN — zone_id is nullable on Disruption (zone lookup can fail at
+// ingest time), and a disruption with no resolved zone must still be
+// returned, just with zone_name null (frontend falls back to "Unzoned").
+const FROM_WITH_ZONE = Prisma.sql`
+  FROM disruptions d
+  LEFT JOIN administrative_zones z ON z.zone_id = d.zone_id
 `;
 
 // docs/SERVER_PLAN.md §8.4.1's dedupe query — is there already an ACTIVE
@@ -67,7 +76,7 @@ export async function create(tx, { type, severity, lon, lat, zone_id, started_at
 
 export async function findById(disruption_id) {
   const rows = await prisma.$queryRaw`
-    SELECT ${SELECT_COLUMNS} FROM disruptions d WHERE d.disruption_id = ${disruption_id} LIMIT 1
+    SELECT ${SELECT_COLUMNS} ${FROM_WITH_ZONE} WHERE d.disruption_id = ${disruption_id} LIMIT 1
   `;
   return rows[0] ?? null;
 }
@@ -85,7 +94,7 @@ export async function list({ where, skip, take }) {
   const whereClause = buildWhere(where);
   return prisma.$queryRaw`
     SELECT ${SELECT_COLUMNS}
-    FROM disruptions d
+    ${FROM_WITH_ZONE}
     WHERE ${whereClause}
     ORDER BY d.started_at DESC
     LIMIT ${take} OFFSET ${skip}

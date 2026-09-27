@@ -6,15 +6,33 @@ import prisma from "../../config/database.js";
 // read/write here goes through $queryRaw, per prisma/RAW_SQL_NOTES.md §4
 // (same pattern as modules/shipments/shipment.repository.js).
 
+// a.type/a.severity are the coarse routing taxonomy (AlertType has only
+// blocked_road/high_risk/delay/district_cutoff — see schema.prisma). The
+// actual hazard (landslide/flood/road_damage/...) lives on the linked
+// Disruption row, and a human-readable place name lives on
+// AdministrativeZone — neither was being joined in, so every list/detail
+// read returned the coarse fields only and the dashboard had nothing more
+// specific to show than "High Risk · warning" for every row. Both joins
+// are LEFT JOINs: disruption_id and zone_id are nullable on Alert (ML
+// ingest has no Disruption link yet; zone lookup can fail), and a null
+// disruption/zone must not drop the alert row itself.
 const SELECT_COLUMNS = Prisma.sql`
   a.alert_id,
   a.type,
   a.severity,
   a.disruption_id,
+  d.type AS disruption_type,
   a.trip_id,
   a.zone_id,
+  z.name AS zone_name,
   ST_AsGeoJSON(a.geom) AS geom,
   a.created_at
+`;
+
+const FROM_WITH_JOINS = Prisma.sql`
+  FROM alerts a
+  LEFT JOIN disruptions d ON d.disruption_id = a.disruption_id
+  LEFT JOIN administrative_zones z ON z.zone_id = a.zone_id
 `;
 
 // lat/lng are returned alongside geom because notification.service.js
@@ -119,7 +137,7 @@ export async function list({ where, skip, take }) {
   const whereClause = buildWhere(where);
   return prisma.$queryRaw`
     SELECT ${SELECT_COLUMNS}
-    FROM alerts a
+    ${FROM_WITH_JOINS}
     WHERE ${whereClause}
     ORDER BY a.created_at DESC
     LIMIT ${take} OFFSET ${skip}
@@ -136,7 +154,7 @@ export async function count(where) {
 
 export async function findById(alert_id) {
   const rows = await prisma.$queryRaw`
-    SELECT ${SELECT_COLUMNS} FROM alerts a WHERE a.alert_id = ${alert_id} LIMIT 1
+    SELECT ${SELECT_COLUMNS} ${FROM_WITH_JOINS} WHERE a.alert_id = ${alert_id} LIMIT 1
   `;
   return rows[0] ?? null;
 }
