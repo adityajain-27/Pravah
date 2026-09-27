@@ -81,4 +81,4 @@ jobs:
               --restart unless-stopped \
               $IMAGE:$IMAGE_TAG
 
-            sudo docker image prune -f
+            sudo docker image prune -af
