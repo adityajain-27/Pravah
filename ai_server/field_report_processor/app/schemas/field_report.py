@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
+
 class FieldReportCreate(BaseModel):
     report_id: str = Field(min_length=1, max_length=100)
     text: str | None = None
@@ -13,16 +14,22 @@ class FieldReportCreate(BaseModel):
     gps_accuracy_meters: float | None = Field(default=None, gt=0)
     timestamp: datetime | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+
     @model_validator(mode="before")
     @classmethod
     def normalise_client_input(cls, value):
-        if not isinstance(value, dict): return value
-        value = dict(value); location = value.get("location")
+        if not isinstance(value, dict):
+            return value
+        value = dict(value)
+        location = value.get("location")
         if location and value.get("latitude") is None:
             if isinstance(location, dict):
-                value["latitude"] = location.get("latitude", location.get("lat")); value["longitude"] = location.get("longitude", location.get("lon", location.get("lng")))
-            elif isinstance(location, (list, tuple)) and len(location) == 2: value["latitude"], value["longitude"] = location
+                value["latitude"] = location.get("latitude", location.get("lat"))
+                value["longitude"] = location.get("longitude", location.get("lon", location.get("lng")))
+            elif isinstance(location, (list, tuple)) and len(location) == 2:
+                value["latitude"], value["longitude"] = location
         return value
+
     @model_validator(mode="after")
     def has_evidence(self):
         if not any([self.text, self.image_path, self.image_url, self.latitude is not None, self.metadata]):
