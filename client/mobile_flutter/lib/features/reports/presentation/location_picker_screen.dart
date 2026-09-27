@@ -89,7 +89,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
             width: double.infinity,
             color: AppColors.teal50,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: const Text(
+            child: Text(
               "Drag the map so the pin sits on the incident's real location — it doesn't need to be where you're standing.",
               style: TextStyle(fontSize: 12, color: AppColors.teal700, fontWeight: FontWeight.w600),
             ),

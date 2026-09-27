@@ -158,7 +158,7 @@ class _NotificationTile extends StatelessWidget {
               width: 8,
               height: 8,
               margin: const EdgeInsets.only(right: 8),
-              decoration: const BoxDecoration(color: AppColors.teal600, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: AppColors.teal600, shape: BoxShape.circle),
             ),
           Text(_timeAgo, style: const TextStyle(color: AppColors.neutral400, fontSize: 11)),
         ],

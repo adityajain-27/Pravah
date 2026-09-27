@@ -20,7 +20,7 @@ class ProfileScreen extends ConsumerWidget {
           children: PreferredLanguage.values
               .map((l) => ListTile(
                     title: Text(l.label),
-                    trailing: l == user.preferredLanguage ? const Icon(Icons.check_rounded, color: AppColors.teal600) : null,
+                    trailing: l == user.preferredLanguage ?  Icon(Icons.check_rounded, color: AppColors.teal600) : null,
                     onTap: () => Navigator.pop(context, l),
                   ))
               .toList(),
@@ -112,7 +112,7 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                       ),
                       if (user.isVerified)
-                        const Icon(Icons.verified_rounded, color: AppColors.teal300, size: 20),
+                        Icon(Icons.verified_rounded, color: AppColors.teal300, size: 20),
                     ],
                   ),
                 ),
@@ -148,7 +148,7 @@ class ProfileScreen extends ConsumerWidget {
                             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.md)),
                             child: Row(
                               children: [
-                                const Icon(Icons.local_shipping_outlined, color: AppColors.teal600),
+                                Icon(Icons.local_shipping_outlined, color: AppColors.teal600),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
@@ -239,7 +239,7 @@ class _StatTile extends StatelessWidget {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.md)),
       child: Column(
         children: [
-          Text(value, style: const TextStyle(color: AppColors.teal600, fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(value, style: TextStyle(color: AppColors.teal600, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(label, style: const TextStyle(color: AppColors.neutral600, fontSize: 10.5)),
         ],

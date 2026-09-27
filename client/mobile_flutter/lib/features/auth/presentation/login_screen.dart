@@ -73,7 +73,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             children: [
               const SizedBox(height: 12),
               ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
+                shaderCallback: (bounds) => LinearGradient(
                   colors: [Colors.white, AppColors.teal300],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
@@ -281,7 +281,7 @@ class _DarkField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.teal400, width: 1.5),
+          borderSide: BorderSide(color: AppColors.teal400, width: 1.5),
         ),
       ),
     );
