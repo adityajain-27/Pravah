@@ -1,19 +1,20 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { MapContextMenu } from "@/components/command/MapContextMenu";
 import { LogDisruptionDialog } from "@/components/command/LogDisruptionDialog";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { lineCoords, pointCoords, polygonCoords, type Severity } from "@/lib/types/api";
+import { lineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
 import { IconLayers, IconMinus, IconPlus, IconLocate, IconMaximize, IconMinimize } from "@/components/marketing/icons";
 import { useActiveTrips } from "@/components/command/useActiveTrips";
 import { useTripTrail } from "@/components/command/useTripTrail";
+import { fetchTripReroutes } from "@/lib/api/dispatch";
 import type { Trip } from "@/lib/types/api";
 
 // NER_CENTER replaces the old lib/network-nodes.ts hardcoded node list —
@@ -98,16 +99,71 @@ function endDot(color: string, label: string) {
   });
 }
 
-function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
+/**
+ * A trip's live re-route history, fetched once per trip when it has a
+ * current_route_geom to compare against — the fleet map otherwise has no
+ * way to draw the "before" line, since Trip.current_route_geom itself only
+ * ever holds the LATEST reroute (overwritten in place on every reroute).
+ */
+function useLatestReroute(tripId: number, enabled: boolean) {
+  const [reroute, setReroute] = useState<{
+    previous_route_geom: GeoJsonGeometry | null;
+    previous_distance_km: number | null;
+    new_distance_km: number | null;
+    reason: string | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    fetchTripReroutes(tripId)
+      .then((rows) => {
+        if (alive) setReroute(rows[0] ?? null);
+      })
+      .catch(() => {
+        // Best-effort — the map still works with just the current route.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [tripId, enabled]);
+
+  // Derived rather than reset via a synchronous setState above — `enabled`
+  // flipping back to false (a trip's route reverting to non-rerouted on a
+  // refresh) should hide the stale previous-route data immediately without
+  // an extra render-triggering effect.
+  return enabled ? reroute : null;
+}
+
+function DispatchTripLine({
+  trip,
+  color,
+  onRouteReady,
+}: {
+  trip: Trip;
+  color: string;
+  onRouteReady?: (coords: [number, number][]) => void;
+}) {
   const [positions, setPositions] = useState<[number, number][] | null>(null);
   const [isDashed, setIsDashed] = useState(false);
+  const [isRerouted, setIsRerouted] = useState(false);
 
   useEffect(() => {
     let alive = true;
     async function load() {
+      // A live re-route always wins over the original plan — same
+      // precedence TripRoutePanel.tsx's load() uses. Without this, a
+      // rerouted truck's fleet-map line kept showing its stale original
+      // plan straight through the disruption that had just moved it.
+      const rerouted = lineCoords(trip.current_route_geom);
+      if (rerouted && rerouted.length >= 2) {
+        if (alive) { setPositions(rerouted); setIsDashed(false); setIsRerouted(true); onRouteReady?.(rerouted); }
+        return;
+      }
+
       const stored = lineCoords(trip.planned_route_geom);
       if (stored && stored.length >= 25) { // MIN_STORED_PTS
-        if (alive) { setPositions(stored); setIsDashed(false); }
+        if (alive) { setPositions(stored); setIsDashed(false); setIsRerouted(false); onRouteReady?.(stored); }
         return;
       }
 
@@ -122,7 +178,7 @@ function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
           ([lon, lat]: [number, number]) => [lat, lon] as [number, number]
         );
         if (coords && coords.length >= 2) {
-          if (alive) { setPositions(coords); setIsDashed(false); }
+          if (alive) { setPositions(coords); setIsDashed(false); setIsRerouted(false); onRouteReady?.(coords); }
           return;
         }
       } catch (e) {
@@ -130,18 +186,49 @@ function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
       }
 
       if (alive) {
-        setPositions([[trip.origin.lat, trip.origin.lng], [trip.destination.lat, trip.destination.lng]]);
+        const fallback: [number, number][] = [[trip.origin.lat, trip.origin.lng], [trip.destination.lat, trip.destination.lng]];
+        setPositions(fallback);
         setIsDashed(true);
+        setIsRerouted(false);
+        onRouteReady?.(fallback);
       }
     }
     load();
     return () => { alive = false; };
+    // onRouteReady is called imperatively above, not tracked reactively — it's
+    // recreated every parent render and isn't meant to re-trigger this fetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trip]);
+
+  // Only fetched once this trip's CURRENT line is actually the post-reroute
+  // path — a trip still on its original plan has nothing to compare against.
+  const reroute = useLatestReroute(trip.trip_id, isRerouted);
+  const previousPositions = reroute ? lineCoords(reroute.previous_route_geom) : null;
+  const showPrevious = previousPositions && previousPositions.length >= 2;
 
   const label = `TR-${trip.trip_id}`;
 
   return (
     <>
+      {/* The pre-reroute path, muted and dashed behind the current one —
+          same styling RouteMapView.tsx uses on the per-trip Dispatch panel,
+          kept visually consistent across both maps. */}
+      {showPrevious && (
+        <Polyline
+          positions={previousPositions!}
+          pathOptions={{ color: "#94a3b8", weight: 3, opacity: 0.7, dashArray: "2 6" }}
+        >
+          <Popup>
+            <div className="text-[12px]">
+              <p className="font-semibold text-neutral-900">{label} · previous route</p>
+              <p className="mt-1 text-neutral-600">
+                {reroute!.previous_distance_km != null ? `${reroute!.previous_distance_km} km` : "Distance unknown"}
+              </p>
+            </div>
+          </Popup>
+        </Polyline>
+      )}
+
       {positions && positions.length >= 2 && (
         <Polyline
           positions={positions}
@@ -151,7 +238,29 @@ function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
             opacity: 0.85,
             dashArray: isDashed ? "6 5" : undefined,
           }}
-        />
+        >
+          <Popup>
+            <div className="text-[12px]">
+              <p className="font-semibold text-neutral-900">{label}</p>
+              <p className="mt-1 text-neutral-600">
+                {trip.origin_name ?? "Origin"} → {trip.destination_name ?? "Destination"}
+              </p>
+              {isRerouted && reroute && (
+                <>
+                  {reroute.previous_distance_km != null && reroute.new_distance_km != null && (
+                    <p className="mt-1 text-neutral-600">
+                      {reroute.new_distance_km - reroute.previous_distance_km >= 0 ? "+" : ""}
+                      {Math.round((reroute.new_distance_km - reroute.previous_distance_km) * 10) / 10} km vs. previous route
+                    </p>
+                  )}
+                  {reroute.reason && (
+                    <p className="mt-1.5 border-t border-neutral-100 pt-1.5 text-neutral-500">{reroute.reason}</p>
+                  )}
+                </>
+              )}
+            </div>
+          </Popup>
+        </Polyline>
       )}
       {trip.origin && (
         <Marker
@@ -171,20 +280,59 @@ function DispatchTripLine({ trip, color }: { trip: Trip; color: string }) {
 
 /** Draws every active trip's planned route as a coloured polyline, plus its
  * live GPS trail + truck marker if it has any pings yet. */
-function DispatchRouteLayer({ trips }: { trips: Trip[] }) {
+function DispatchRouteLayer({
+  trips,
+  onRouteReady,
+}: {
+  trips: Trip[];
+  onRouteReady: (tripId: number, coords: [number, number][]) => void;
+}) {
   return (
     <>
       {trips.map((t, i) => {
         const color = DISPATCH_COLORS[i % DISPATCH_COLORS.length];
         return (
           <Fragment key={`dispatch-${t.trip_id}`}>
-            <DispatchTripLine trip={t} color={color} />
+            <DispatchTripLine trip={t} color={color} onRouteReady={(coords) => onRouteReady(t.trip_id, coords)} />
             <LiveTruckLayer trip={t} color={color} />
           </Fragment>
         );
       })}
     </>
   );
+}
+
+/** Flies the map to fit a trip's route (falling back to its origin point if
+ * the route hasn't resolved yet) when a dispatch list item is clicked. */
+function FlyToFocusedTrip({
+  focused,
+  trips,
+  routeCache,
+}: {
+  /** seq bumps on every click, even re-clicking the same trip — keyed by
+   *  object identity below so re-selecting the same trip still re-flies
+   *  instead of the effect bailing out on an unchanged tripId. */
+  focused: { tripId: number; seq: number } | null;
+  trips: Trip[];
+  routeCache: Record<number, [number, number][]>;
+}) {
+  const map = useMap();
+  useEffect(() => {
+    if (focused == null) return;
+    const coords = routeCache[focused.tripId];
+    if (coords && coords.length > 0) {
+      map.flyToBounds(L.latLngBounds(coords), { padding: [40, 40] });
+      return;
+    }
+    const trip = trips.find((t) => t.trip_id === focused.tripId);
+    if (trip?.origin) {
+      map.flyTo([trip.origin.lat, trip.origin.lng], 11);
+    }
+    // trips is re-fetched on a poll timer — re-running this on every poll tick
+    // would re-fly the map while the user is looking at something else.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focused, routeCache, map]);
+  return null;
 }
 
 const SEVERITY_COLOR: Record<Severity, string> = {
@@ -350,6 +498,19 @@ export function CommandMapView() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [zoomToast, setZoomToast] = useState<string | null>(null);
 
+  // Legend/list panels (road-status key, dispatch list) hidden via the
+  // layers icon, independent of whether their map layer is actually on —
+  // lets you keep dispatch routes drawn while collapsing the list to see more map.
+  const [panelsHidden, setPanelsHidden] = useState(false);
+  // seq bumps on every click, even re-clicking the same trip, so FlyToFocusedTrip's
+  // effect (keyed on this object identity) always re-fires instead of bailing out
+  // when tripId is unchanged from last time.
+  const [focused, setFocused] = useState<{ tripId: number; seq: number } | null>(null);
+  const [routeCache, setRouteCache] = useState<Record<number, [number, number][]>>({});
+  const handleRouteReady = useCallback((tripId: number, coords: [number, number][]) => {
+    setRouteCache((prev) => ({ ...prev, [tripId]: coords }));
+  }, []);
+
   const toggle = (l: Layer) =>
     setActive((prev) => {
       const next = new Set(prev);
@@ -488,7 +649,8 @@ export function CommandMapView() {
             />
           ))}
 
-        {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} />}
+        {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} onRouteReady={handleRouteReady} />}
+        <FlyToFocusedTrip focused={focused} trips={activeTrips} routeCache={routeCache} />
       </MapContainer>
 
       {/* Floating Zoom Guidance Toast */}
@@ -514,7 +676,17 @@ export function CommandMapView() {
       <div className="pointer-events-none absolute inset-0">
         <div className="pointer-events-auto absolute left-4 top-4 z-[1000] flex flex-col gap-1.5">
           <div className="flex items-center gap-1 rounded-full bg-white/95 p-1 shadow-md ring-1 ring-neutral-200">
-            <IconLayers className="ml-2 h-3.5 w-3.5 text-neutral-400" />
+            <button
+              onClick={() => setPanelsHidden((prev) => !prev)}
+              className={`flex h-6 w-6 items-center justify-center rounded-full ml-1 ${
+                panelsHidden ? "text-teal-600" : "text-neutral-400 hover:text-neutral-700"
+              }`}
+              aria-label={panelsHidden ? "Show map panels" : "Hide map panels"}
+              aria-pressed={panelsHidden}
+              title={panelsHidden ? "Show legend & dispatch list" : "Hide legend & dispatch list"}
+            >
+              <IconLayers className="h-3.5 w-3.5" />
+            </button>
             {LAYERS.map((l) => (
               <button
                 key={l.id}
@@ -533,7 +705,7 @@ export function CommandMapView() {
 
           {/* Honest status line: says when the layer is off because of zoom,
               still loading, or capped at the API's 5000-row limit. */}
-          {networkOn && (
+          {networkOn && !panelsHidden && (
             <div className="max-w-[280px] rounded-xl bg-white/95 px-3 py-2 text-[10.5px] leading-relaxed text-neutral-500 shadow-md ring-1 ring-neutral-200">
               {tooFarOut ? (
                 <span>Zoom in to load the road network.</span>
@@ -555,7 +727,7 @@ export function CommandMapView() {
             </div>
           )}
 
-          {active.has("roads") && !tooFarOut && (
+          {active.has("roads") && !tooFarOut && !panelsHidden && (
             <div className="rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
               <ul className="flex flex-col gap-1">
                 {(["soft_avoid", "heavy_avoid", "impassable"] as const).map((s) => (
@@ -568,21 +740,29 @@ export function CommandMapView() {
             </div>
           )}
 
-          {/* Dispatch legend — one colour chip per active trip. */}
-          {active.has("dispatch") && activeTrips.length > 0 && (
-            <div className="rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
+          {/* Dispatch legend — one colour chip per active trip. Clicking a
+              row flies the map to that trip's truck and route. */}
+          {active.has("dispatch") && activeTrips.length > 0 && !panelsHidden && (
+            <div className="max-h-[40vh] overflow-y-auto rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Active dispatches</p>
               <ul className="flex flex-col gap-1">
                 {activeTrips.map((t, i) => (
-                  <li key={t.trip_id} className="flex items-center gap-1.5 text-[10.5px] text-neutral-700">
-                    <span
-                      className="h-1.5 w-4 shrink-0 rounded-full"
-                      style={{ background: DISPATCH_COLORS[i % DISPATCH_COLORS.length] }}
-                    />
-                    <span className="font-medium">TR-{t.trip_id}</span>
-                    {t.origin_name && (
-                      <span className="truncate text-neutral-400">{t.origin_name} → {t.destination_name ?? "?"}</span>
-                    )}
+                  <li key={t.trip_id}>
+                    <button
+                      onClick={() => setFocused((prev) => ({ tripId: t.trip_id, seq: (prev?.seq ?? 0) + 1 }))}
+                      className={`flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[10.5px] text-neutral-700 hover:bg-neutral-100 ${
+                        focused?.tripId === t.trip_id ? "bg-teal-50 ring-1 ring-teal-200" : ""
+                      }`}
+                    >
+                      <span
+                        className="h-1.5 w-4 shrink-0 rounded-full"
+                        style={{ background: DISPATCH_COLORS[i % DISPATCH_COLORS.length] }}
+                      />
+                      <span className="font-medium">TR-{t.trip_id}</span>
+                      {t.origin_name && (
+                        <span className="truncate text-neutral-400">{t.origin_name} → {t.destination_name ?? "?"}</span>
+                      )}
+                    </button>
                   </li>
                 ))}
               </ul>

@@ -33,8 +33,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { fetchRoute } from "@/lib/api/router";
-import { retryTripRoute } from "@/lib/api/dispatch";
-import { lineCoords, type Trip } from "@/lib/types/api";
+import { fetchTripReroutes, retryTripRoute } from "@/lib/api/dispatch";
+import { lineCoords, type Trip, type TripReroute } from "@/lib/types/api";
 import { useTripTrail } from "@/components/command/useTripTrail";
 import { SimulationControl } from "@/components/command/SimulationControl";
 import { num, timeAgo } from "@/lib/format";
@@ -125,18 +125,41 @@ export function TripRoutePanel({
     [trip.destination],
   );
 
+  // Full reroute ledger for this trip, most recent first — the true
+  // immediately-prior path for a trip rerouted more than once, since
+  // trip.current_route_geom only ever holds the LATEST reroute (overwritten
+  // in place on every reroute). Falls back to trip.planned_route_geom below
+  // when no history row exists yet (a trip that was rerouted before this
+  // feature shipped, or a fetch that hasn't resolved yet).
+  const [reroutes, setReroutes] = useState<TripReroute[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetchTripReroutes(trip.trip_id)
+      .then((rows) => {
+        if (alive) setReroutes(rows);
+      })
+      .catch(() => {
+        // Best-effort — the map still works with just plannedGeometry.
+      });
+    return () => {
+      alive = false;
+    };
+  }, [trip.trip_id]);
+
+  const latestReroute = reroutes[0] ?? null;
+
   // Only meaningful once a reroute has actually replaced the plan — see the
-  // prop comment below. Memoized on trip.planned_route_geom itself, not
-  // route.source: lineCoords() builds a brand-new array every call, and
-  // this component re-renders on every GPS ping (via `trail` below), so an
-  // unmemoized call here fed RouteMapView a "new" plannedGeometry array on
-  // every ping even though the underlying route hadn't changed — which
-  // made RouteMapView's own fitTo memo (keyed on this by reference) think
-  // the route changed and re-fit the map, undoing any manual zoom/pan
-  // within about a second, on any trip that had actually been rerouted.
+  // prop comment below. Memoized on its real inputs, not route.source:
+  // lineCoords() builds a brand-new array every call, and this component
+  // re-renders on every GPS ping (via `trail` below), so an unmemoized call
+  // here fed RouteMapView a "new" plannedGeometry array on every ping even
+  // though the underlying route hadn't changed — which made RouteMapView's
+  // own fitTo memo (keyed on this by reference) think the route changed and
+  // re-fit the map, undoing any manual zoom/pan within about a second, on
+  // any trip that had actually been rerouted.
   const plannedGeometryForReroute = useMemo(
-    () => lineCoords(trip.planned_route_geom),
-    [trip.planned_route_geom],
+    () => lineCoords(latestReroute?.previous_route_geom ?? trip.planned_route_geom),
+    [latestReroute, trip.planned_route_geom],
   );
 
   const load = useCallback(async () => {
@@ -297,6 +320,18 @@ export function TripRoutePanel({
                   label: `${trip.origin_name ?? "Origin"} → ${trip.destination_name ?? "Destination"}`,
                   distanceKm: route.distanceKm,
                   durationH: route.durationH,
+                  // Only meaningful for the "rerouted" source — otherwise
+                  // there's no reroute row to compare against.
+                  previousDistanceKm: route.source === "rerouted" ? latestReroute?.previous_distance_km ?? null : null,
+                  distanceDeltaKm:
+                    route.source === "rerouted" && latestReroute?.previous_distance_km != null && latestReroute?.new_distance_km != null
+                      ? Math.round((latestReroute.new_distance_km - latestReroute.previous_distance_km) * 10) / 10
+                      : null,
+                  durationDeltaH:
+                    route.source === "rerouted" && latestReroute?.previous_duration_s != null && latestReroute?.new_duration_s != null
+                      ? Math.round(((latestReroute.new_duration_s - latestReroute.previous_duration_s) / 3600) * 10) / 10
+                      : null,
+                  reason: route.source === "rerouted" ? latestReroute?.reason ?? null : null,
                 }
               : null
           }

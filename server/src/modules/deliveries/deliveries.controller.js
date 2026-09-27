@@ -30,3 +30,8 @@ export async function retryRoute(req, res) {
   const result = await service.retryRoute(req.params.id, req.scope.districtId);
   res.json(ok(result));
 }
+
+export async function getReroutes(req, res) {
+  const result = await service.getReroutesForUser(req.params.id, req.user, req.scope);
+  res.json(ok(result));
+}

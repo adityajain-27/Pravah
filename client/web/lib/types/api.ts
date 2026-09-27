@@ -284,6 +284,26 @@ export type Trip = {
   driver?: Driver | null;
 };
 
+// GET /deliveries/:id/reroutes -> incidents.service.js#getTripReroutes.
+// One row per reroute, most recent first — the true immediately-prior path
+// for a trip that's been rerouted more than once, since Trip.current_route_geom
+// only ever holds the LATEST reroute (it's overwritten in place).
+export type TripReroute = {
+  reroute_id: number;
+  trip_id: number;
+  disruption_id: number | null;
+  previous_route_geom: GeoJsonGeometry | null;
+  new_route_geom: GeoJsonGeometry | null;
+  previous_distance_km: number | null;
+  new_distance_km: number | null;
+  // null on a trip's first-ever reroute — no duration was ever stored for
+  // the original dispatch-time plan (only eta, which isn't the raw number).
+  previous_duration_s: number | null;
+  new_duration_s: number | null;
+  reason: string | null;
+  created_at: string;
+};
+
 // Socket.IO "gps:update" payload — server/src/modules/gps
 export type GpsPing = {
   ping_id?: string;

@@ -63,4 +63,14 @@ r.post(
   c.retryRoute,
 );
 
+// Reroute history for a trip — same viewer set as GET /:id (the old-vs-new
+// path overlay on the Dispatch/Command Center maps reads this).
+r.get(
+  "/:id/reroutes",
+  requireRole(...TRIP_VIEWERS, "driver"),
+  districtScope,
+  validate({ params: v.idParamSchema }),
+  c.getReroutes,
+);
+
 export default r;

@@ -1,4 +1,3 @@
-
 generator client {
   provider        = "prisma-client-js"
   previewFeatures = ["postgresqlExtensions"]
@@ -9,7 +8,6 @@ datasource db {
   url        = env("DATABASE_URL")
   extensions = [postgis]
 }
-
 
 // =====================================================================
 // [B] GEOGRAPHY & PLACES  (3 fused tables)
@@ -32,14 +30,14 @@ enum ZoneSource {
 }
 
 model AdministrativeZone {
-  zone_id   Int        @id @default(autoincrement())
-  name      String
-  level     ZoneLevel
-  parent_id Int?
+  zone_id    Int                                          @id @default(autoincrement())
+  name       String
+  level      ZoneLevel
+  parent_id  Int?
   // geom (MULTIPOLYGON 4326) — read/write via $queryRaw only.
-  geom      Unsupported("geometry(MultiPolygon, 4326)")?
-  area_sqkm Decimal?   @db.Decimal(12, 3)
-  source    ZoneSource?
+  geom       Unsupported("geometry(MultiPolygon, 4326)")?
+  area_sqkm  Decimal?                                     @db.Decimal(12, 3)
+  source     ZoneSource?
   source_ref String?
 
   parent   AdministrativeZone?  @relation("ZoneParent", fields: [parent_id], references: [zone_id])
@@ -51,11 +49,11 @@ model AdministrativeZone {
   disruptions   Disruption[]
   supply_gaps   SupplyGap[]
   alerts        Alert[]
+  // GIST(geom) — add via raw SQL migration, see RAW_SQL_NOTES.md
 
   @@index([parent_id])
   @@index([level])
   @@map("administrative_zones")
-  // GIST(geom) — add via raw SQL migration, see RAW_SQL_NOTES.md
 }
 
 model District {
@@ -72,10 +70,10 @@ model District {
   internal_connectivity Decimal?  @db.Decimal(5, 4)
   computed_at           DateTime? @db.Timestamptz()
 
-  @@map("districts")
   @@index([parent_id], map: "districts_parent_id_idx")
   @@index([connectivity], map: "districts_connectivity_idx")
   @@index([internal_connectivity], map: "districts_internal_connectivity_idx")
+  @@map("districts")
 }
 
 // =====================================================================
@@ -121,14 +119,14 @@ model User {
   last_seen_at DateTime?
   created_at   DateTime  @default(now())
 
-  baseline_trust      Float? @default(0.40)
-  current_trust       Float? @default(0.40)
-  avg_quality         Float? @default(0.50)
-  jurisdiction_name   String? @db.VarChar(100)
+  baseline_trust    Float?  @default(0.40)
+  current_trust     Float?  @default(0.40)
+  avg_quality       Float?  @default(0.50)
+  jurisdiction_name String? @db.VarChar(100)
 
   // Email OTP — login alternative + forgot-password
-  otp_code_hash   String?
-  otp_expires_at  DateTime?
+  otp_code_hash  String?
+  otp_expires_at DateTime?
 
   district       AdministrativeZone? @relation(fields: [district_id], references: [zone_id])
   refresh_tokens RefreshToken[]
@@ -179,7 +177,7 @@ enum SettlementSource {
 }
 
 model Settlement {
-  settlement_id Int              @id @default(autoincrement())
+  settlement_id Int                                   @id @default(autoincrement())
   name          String
   kind          SettlementKind
   // geom (POINT 4326) — read/write via $queryRaw only.
@@ -187,10 +185,10 @@ model Settlement {
   population    Int?
   source        SettlementSource
   source_ref    String?
+  // GIST(geom), GIN trigram(name) — add via raw SQL migration
 
   @@unique([source, source_ref]) // identity key — NEVER name
   @@map("settlements")
-  // GIST(geom), GIN trigram(name) — add via raw SQL migration
 }
 
 enum PoiKind {
@@ -206,16 +204,17 @@ enum PoiKind {
 }
 
 model Poi {
-  poi_id          Int       @id @default(autoincrement())
+  poi_id          Int                                   @id @default(autoincrement())
   name            String?
   geom            Unsupported("geometry(Point, 4326)")?
   kind            PoiKind
   capacity        Int?
   contact_phone   String?
-  is_operational  Boolean   @default(true)
+  is_operational  Boolean                               @default(true)
   zone_id         Int?
-  nearest_node_id BigInt?   // OSM node_id — FK to road_nodes dropped (road_nodes empty during import)
-  zone            AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
+  nearest_node_id BigInt? // OSM node_id — FK to road_nodes dropped (road_nodes empty during import)
+  zone            AdministrativeZone?                   @relation(fields: [zone_id], references: [zone_id])
+
   // nearest_node FK dropped — see migration 20260912053457_drop_node_fk_for_gpkg_import
   @@index([zone_id])
   @@index([kind])
@@ -227,9 +226,10 @@ model Poi {
 // =====================================================================
 
 model RoadNode {
-  node_id         BigInt   @id // OSM node ID (64-bit)
+  node_id         BigInt                                @id // OSM node ID (64-bit)
   geom            Unsupported("geometry(Point, 4326)")?
   junction_degree Int?
+
   // Back-relations removed — FK constraints to road_nodes were dropped
   // (road_nodes is empty during GPKG import; FKs were blocking inserts).
   // See migration 20260912053457_drop_node_fk_for_gpkg_import.
@@ -237,23 +237,23 @@ model RoadNode {
 }
 
 model RoadSegment {
-  segment_id           BigInt   @id @default(autoincrement())
+  segment_id           BigInt                                     @id @default(autoincrement())
   zone_id              Int?
   osm_way_id           BigInt?
-  name                 String?  @db.VarChar(255)
-  highway              String?  @db.VarChar(50)
-  oneway               String?  @default("no") @db.VarChar(10)
-  surface              String?  @db.VarChar(50)
+  name                 String?                                    @db.VarChar(255)
+  highway              String?                                    @db.VarChar(50)
+  oneway               String?                                    @default("no") @db.VarChar(10)
+  surface              String?                                    @db.VarChar(50)
   geom                 Unsupported("geometry(LineString, 4326)")?
-  length_m             Decimal? @db.Decimal(10, 2)
-  source_node          BigInt?  // = from_osm_node_id used in OSRM --segment-speed-file
-  target_node          BigInt?  // = to_osm_node_id   used in OSRM --segment-speed-file
-  max_height_m         Decimal? @db.Decimal(5, 2)
-  max_weight_t         Decimal? @db.Decimal(6, 2)
-  bridge_load_rating_t Decimal? @db.Decimal(6, 2)
-  gsi_susceptibility   Decimal? @db.Decimal(4, 3)
-  avg_slope            Decimal? @db.Decimal(5, 2)
-  practical_speed_kmh  Decimal? @db.Decimal(5, 2)
+  length_m             Decimal?                                   @db.Decimal(10, 2)
+  source_node          BigInt? // = from_osm_node_id used in OSRM --segment-speed-file
+  target_node          BigInt? // = to_osm_node_id   used in OSRM --segment-speed-file
+  max_height_m         Decimal?                                   @db.Decimal(5, 2)
+  max_weight_t         Decimal?                                   @db.Decimal(6, 2)
+  bridge_load_rating_t Decimal?                                   @db.Decimal(6, 2)
+  gsi_susceptibility   Decimal?                                   @db.Decimal(4, 3)
+  avg_slope            Decimal?                                   @db.Decimal(5, 2)
+  practical_speed_kmh  Decimal?                                   @db.Decimal(5, 2)
 
   // ── OSRM disruption sync ─────────────────────────────────────────────────
   // base_speed:    Nominal speed in km/h, computed by ner_truck_profile.lua
@@ -270,12 +270,12 @@ model RoadSegment {
   base_speed    Decimal? @db.Decimal(5, 2)
   current_speed Decimal? @db.Decimal(5, 2)
 
-  zone   AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
+  zone                   AdministrativeZone?           @relation(fields: [zone_id], references: [zone_id])
   // source/target FK relations removed — see migration 20260912053457_drop_node_fk_for_gpkg_import
   // source_node / target_node columns kept as plain BigInt (OSM node IDs for OSRM)
-  segment_state    SegmentState?
-  osm_nodes        SegmentOsmNode[]
-  risk_scores      RiskScore[]
+  segment_state          SegmentState?
+  osm_nodes              SegmentOsmNode[]
+  risk_scores            RiskScore[]
   disruption_predictions SegmentDisruptionPrediction[]
 
   @@index([source_node])
@@ -306,7 +306,7 @@ model SegmentOsmNode {
 // =====================================================================
 
 enum Severity {
-  unknown  // pipeline cold-start / no evidence
+  unknown // pipeline cold-start / no evidence
   low
   medium
   high
@@ -319,47 +319,45 @@ enum DisruptionOrReportType {
   road_damage
   bridge_damage
   congestion
-  road_blockage      // pipeline: ROAD_BLOCKAGE
+  road_blockage // pipeline: ROAD_BLOCKAGE
   traffic_disruption // pipeline: TRAFFIC_DISRUPTION
-  other              // pipeline: OTHER / fallback
+  other // pipeline: OTHER / fallback
 }
 
-
-
 model FieldReport {
-  report_id          Int      @id @default(autoincrement())
-  client_report_id   String   @unique @db.Uuid // offline idempotency
-  reporter_id        String?  @db.Uuid
+  report_id        Int                                   @id @default(autoincrement())
+  client_report_id String                                @unique @db.Uuid // offline idempotency
+  reporter_id      String?                               @db.Uuid
   // geom (POINT) — read/write via $queryRaw only.
-  geom               Unsupported("geometry(Point, 4326)")?
+  geom             Unsupported("geometry(Point, 4326)")?
   // candidate radius for snapping = max(50m, 3 x gps_accuracy_m)
-  gps_accuracy_m     Decimal? @db.Decimal(6, 2)
-  type               DisruptionOrReportType
-  severity           Severity
+  gps_accuracy_m   Decimal?                              @db.Decimal(6, 2)
+  type             DisruptionOrReportType
+  severity         Severity
   // AI-inferred incident label from field_report_processor pipeline (e.g. ROAD_BLOCKAGE).
   // Nullable — not set until the FastAPI pipeline processes the report.
-  incident_type      String?  @db.VarChar(50)
-  photo_keys         String[]
-  captured_at        DateTime // drives ALL recency decay
-  created_at         DateTime @default(now())
+  incident_type    String?                               @db.VarChar(50)
+  photo_keys       String[]
+  captured_at      DateTime // drives ALL recency decay
+  created_at       DateTime                              @default(now())
 
-  quality_score            Float?
-  credibility_score        Float?   @default(0.0)
-  description              String?
-  ai_caption               String?
-  highway_ref              String?  @db.VarChar(50)
-  landmark_a               String?  @db.VarChar(100)
-  landmark_b               String?  @db.VarChar(100)
+  quality_score     Float?
+  credibility_score Float?  @default(0.0)
+  description       String?
+  ai_caption        String?
+  highway_ref       String? @db.VarChar(50)
+  landmark_a        String? @db.VarChar(100)
+  landmark_b        String? @db.VarChar(100)
 
   // Confidence & Trust breakdown (pipeline 2026-09-27)
   report_quality_score     Float?
   agreement_score          Float?
-  upvote_proportion        Float?   @default(0.5)
+  upvote_proportion        Float? @default(0.5)
   confidence_score         Float?
   reporter_trust_at_submit Float?
 
-  reporter        User?        @relation(fields: [reporter_id], references: [user_id])
-  votes           ReportVote[]
+  reporter User?        @relation(fields: [reporter_id], references: [user_id])
+  votes    ReportVote[]
 
   @@index([reporter_id])
   @@map("field_reports")
@@ -372,43 +370,44 @@ enum DisruptionStatus {
 }
 
 model Disruption {
-  disruption_id         Int      @id @default(autoincrement())
-  type                  DisruptionOrReportType
-  severity              Severity
-  status                DisruptionStatus @default(active)
+  disruption_id        Int                                      @id @default(autoincrement())
+  type                 DisruptionOrReportType
+  severity             Severity
+  status               DisruptionStatus                         @default(active)
   // geom (POINT/POLYGON) — read/write via $queryRaw only.
-  geom                  Unsupported("geometry(Geometry, 4326)")?
-  zone_id               Int?
+  geom                 Unsupported("geometry(Geometry, 4326)")?
+  zone_id              Int?
   // External-source identity (for example `sachet:<CAP identifier>` or
   // `imd:<warning id>`). Added by the existing government-alert migration.
-  source_ref            String?
+  source_ref           String?
   // Fused trust score.
-  confidence            Decimal? @db.Decimal(3, 2)
+  confidence           Decimal?                                 @db.Decimal(3, 2)
   // THE DEMO: the verification-queue bar chart renders from this.
   // e.g. {authority:.85, reliability:.88, recency:.99,
   //        corroboration:1.0, ml_agreement:+.05}
-  confidence_breakdown  Json?
+  confidence_breakdown Json?
   // Impact Calculator output — without it, "which trips are
   // affected" re-runs a spatial query on every check.
-  affected_segment_ids  BigInt[]
-  started_at            DateTime?
-  expected_clear_at     DateTime?
-  resolved_at           DateTime?
+  affected_segment_ids BigInt[]
+  started_at           DateTime?
+  expected_clear_at    DateTime?
+  resolved_at          DateTime?
 
   // Temporal decay tracking (pipeline 2026-09-27)
-  decay_half_life_hrs   Float?
-  alpha_at_report       Float?
+  decay_half_life_hrs Float?
+  alpha_at_report     Float?
 
-  title                 String?  @db.VarChar(255)
-  description           String?
-  evidence_score        Decimal? @db.Decimal(5,4)
-  speed_alpha           Float?
-  decay_time_hrs        Float?
-  last_evidence_at      DateTime?
+  title            String?   @db.VarChar(255)
+  description      String?
+  evidence_score   Decimal?  @db.Decimal(5, 4)
+  speed_alpha      Float?
+  decay_time_hrs   Float?
+  last_evidence_at DateTime?
 
-  zone     AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
+  zone     AdministrativeZone?  @relation(fields: [zone_id], references: [zone_id])
   evidence DisruptionEvidence[]
   alerts   Alert[]
+  reroutes TripReroute[]
 
   @@index([zone_id])
   @@index([source_ref])
@@ -416,12 +415,12 @@ model Disruption {
 }
 
 model SachetAlert {
-  alert_id       Int       @id @default(autoincrement())
-  identifier     String    @unique @db.VarChar(255)
-  event          String    @db.VarChar(100)
-  severity       String    @default("Unknown") @db.VarChar(50)
-  certainty      String    @default("Unknown") @db.VarChar(50)
-  urgency        String    @default("Unknown") @db.VarChar(50)
+  alert_id       Int                                      @id @default(autoincrement())
+  identifier     String                                   @unique @db.VarChar(255)
+  event          String                                   @db.VarChar(100)
+  severity       String                                   @default("Unknown") @db.VarChar(50)
+  certainty      String                                   @default("Unknown") @db.VarChar(50)
+  urgency        String                                   @default("Unknown") @db.VarChar(50)
   headline       String?
   description    String?
   // geom — geometry(Geometry,4326) — access via $queryRaw only
@@ -429,8 +428,9 @@ model SachetAlert {
   district_codes String[]
   effective      DateTime
   expires        DateTime?
-  ingested_at    DateTime  @default(now())
+  ingested_at    DateTime                                 @default(now())
   evidence       DisruptionEvidence[]
+
   @@map("sachet_alerts")
 }
 
@@ -444,7 +444,7 @@ enum EvidenceSourceType {
 }
 
 model DisruptionEvidence {
-  evidence_id   Int      @id @default(autoincrement())
+  evidence_id   Int                @id @default(autoincrement())
   disruption_id Int
   source_type   EvidenceSourceType
   // Only set for source_type = field_report — weather/fleet_telemetry/
@@ -452,21 +452,21 @@ model DisruptionEvidence {
   // the confidence engine (incidents.confidence.js): to weight by this
   // reporter's reliability_alpha/beta, and to detect that N reports from
   // the SAME person are not N independent confirmations.
-  reporter_id   String?  @db.Uuid
+  reporter_id   String?            @db.Uuid
   // false = CONTRADICTING evidence
   supports      Boolean
   // authority x reliability x recency
-  weight        Decimal? @db.Decimal(6, 4)
+  weight        Decimal?           @db.Decimal(6, 4)
   captured_at   DateTime?
-  ingested_at   DateTime @default(now())
-  
+  ingested_at   DateTime           @default(now())
+
   source_report_id String? @db.Uuid
   source_sachet_id Int?
 
   // APPEND-ONLY. Never updated — "why did it reroute?" = a SELECT.
 
-  disruption   Disruption @relation(fields: [disruption_id], references: [disruption_id], onDelete: Cascade)
-  reporter     User?      @relation(fields: [reporter_id], references: [user_id])
+  disruption   Disruption   @relation(fields: [disruption_id], references: [disruption_id], onDelete: Cascade)
+  reporter     User?        @relation(fields: [reporter_id], references: [user_id])
   sachet_alert SachetAlert? @relation(fields: [source_sachet_id], references: [alert_id], onDelete: SetNull)
 
   @@index([disruption_id])
@@ -509,20 +509,20 @@ enum WeatherSource {
 // PARTITION BY RANGE(ts) on the diagram — modeled as a plain table
 // here; see prisma/RAW_SQL_NOTES.md to convert after first migration.
 model WeatherObservation {
-  id                Int      @id @default(autoincrement())
+  id                 Int                                   @id @default(autoincrement())
   station_or_grid_id String?
-  ts                DateTime @db.Timestamptz()
+  ts                 DateTime                              @db.Timestamptz()
   // geom (POINT) — read/write via $queryRaw only.
-  geom              Unsupported("geometry(Point, 4326)")?
-  rain_mm           Decimal? @db.Decimal(6, 2)
-  temp_c            Decimal? @db.Decimal(5, 2)
-  source            WeatherSource
-  is_forecast       Boolean  @default(false)
+  geom               Unsupported("geometry(Point, 4326)")?
+  rain_mm            Decimal?                              @db.Decimal(6, 2)
+  temp_c             Decimal?                              @db.Decimal(5, 2)
+  source             WeatherSource
+  is_forecast        Boolean                               @default(false)
   // NULL when observed; set when is_forecast = true — the time the
   // reading is forecast FOR, vs `ts` = when it was issued. Fixes the
   // MVP gap where "predicting" (PS bullet b) was unsatisfiable
   // without any future rainfall data.
-  valid_at          DateTime? @db.Timestamptz()
+  valid_at           DateTime?                             @db.Timestamptz()
 
   @@map("weather_observations")
 }
@@ -547,12 +547,12 @@ enum RiskHorizon {
 // PARTITION BY RANGE(ts) on the diagram — modeled as a plain table
 // here; see prisma/RAW_SQL_NOTES.md to convert after first migration.
 model RiskScore {
-  id          Int      @id @default(autoincrement())
+  id          Int         @id @default(autoincrement())
   segment_id  BigInt?
-  ts          DateTime @db.Timestamptz()
+  ts          DateTime    @db.Timestamptz()
   horizon_h   RiskHorizon
   risk_type   RiskType
-  probability Decimal? @db.Decimal(5, 4)
+  probability Decimal?    @db.Decimal(5, 4)
 
   segment RoadSegment? @relation(fields: [segment_id], references: [segment_id])
 
@@ -561,22 +561,22 @@ model RiskScore {
 }
 
 model SegmentDisruptionPrediction {
-  id                              BigInt    @id @default(autoincrement())
-  segment_id                      BigInt
-  route_name                      String?   @db.VarChar(100)
-  ts                              DateTime  @default(now()) @db.Timestamptz()
-  valid_until                     DateTime? @db.Timestamptz()
-  horizon_h                       String    @default("24h") @db.VarChar(10)
-  flood_probability               Decimal   @db.Decimal(5, 4)
-  landslide_probability           Decimal   @db.Decimal(5, 4)
-  heavy_rain_probability          Decimal   @db.Decimal(5, 4)
-  overall_disruption_probability  Decimal   @db.Decimal(5, 4)
-  risk_level                      String    @db.VarChar(20)
-  expected_impact                 String    @db.VarChar(20)
-  recommendation                  String    @db.VarChar(50)
-  reasons                         Json      @default("[]")
-  model_version                   String?   @default("v1-xgboost-prod") @db.VarChar(50)
-  created_at                      DateTime  @default(now()) @db.Timestamptz()
+  id                             BigInt    @id @default(autoincrement())
+  segment_id                     BigInt
+  route_name                     String?   @db.VarChar(100)
+  ts                             DateTime  @default(now()) @db.Timestamptz()
+  valid_until                    DateTime? @db.Timestamptz()
+  horizon_h                      String    @default("24h") @db.VarChar(10)
+  flood_probability              Decimal   @db.Decimal(5, 4)
+  landslide_probability          Decimal   @db.Decimal(5, 4)
+  heavy_rain_probability         Decimal   @db.Decimal(5, 4)
+  overall_disruption_probability Decimal   @db.Decimal(5, 4)
+  risk_level                     String    @db.VarChar(20)
+  expected_impact                String    @db.VarChar(20)
+  recommendation                 String    @db.VarChar(50)
+  reasons                        Json      @default("[]")
+  model_version                  String?   @default("v1-xgboost-prod") @db.VarChar(50)
+  created_at                     DateTime  @default(now()) @db.Timestamptz()
 
   segment RoadSegment @relation(fields: [segment_id], references: [segment_id], onDelete: Cascade)
 
@@ -603,24 +603,24 @@ enum RouteEngine {
 }
 
 model RouteRequest {
-  request_id         Int      @id @default(autoincrement())
-  user_id            String?  @db.Uuid
+  request_id        Int                                   @id @default(autoincrement())
+  user_id           String?                               @db.Uuid
   // origin / destination (geom POINT) — read/write via $queryRaw only.
-  origin             Unsupported("geometry(Point, 4326)")?
-  destination        Unsupported("geometry(Point, 4326)")?
-  priority           RoutePriority @default(general)
+  origin            Unsupported("geometry(Point, 4326)")?
+  destination       Unsupported("geometry(Point, 4326)")?
+  priority          RoutePriority                         @default(general)
   // osrm = fast path, post-validation passed.
   // pgrouting = freshness patch: OSRM returned a route over a segment
   // it didn't know was blocked yet, or a vehicle/bridge-load
   // violation -> re-routed with live cost. Track the ratio — it's a
   // real operational metric, not a debug field.
-  engine             RouteEngine?
-  final_distance_km  Decimal? @db.Decimal(8, 2)
-  final_duration_s   Int?
-  eta_p90            DateTime?
-  created_at         DateTime @default(now())
+  engine            RouteEngine?
+  final_distance_km Decimal?                              @db.Decimal(8, 2)
+  final_duration_s  Int?
+  eta_p90           DateTime?
+  created_at        DateTime                              @default(now())
 
-  user  User?               @relation(fields: [user_id], references: [user_id])
+  user   User?           @relation(fields: [user_id], references: [user_id])
   routes RouteGeometry[]
 
   @@index([user_id])
@@ -628,12 +628,12 @@ model RouteRequest {
 }
 
 model RouteGeometry {
-  route_id   Int      @id @default(autoincrement())
+  route_id   Int                                        @id @default(autoincrement())
   request_id Int
   // geom (LINESTRING) — read/write via $queryRaw only.
   geom       Unsupported("geometry(LineString, 4326)")?
-  is_active  Boolean  @default(true)
-  created_at DateTime @default(now())
+  is_active  Boolean                                    @default(true)
+  created_at DateTime                                   @default(now())
   // Versioned so reroutes keep history — demo gold: show the AI
   // changing its mind.
 
@@ -654,13 +654,13 @@ enum SupplyGapSeverity {
 }
 
 model SupplyGap {
-  gap_id               Int      @id @default(autoincrement())
+  gap_id               Int               @id @default(autoincrement())
   zone_id              Int?
   commodity_type       CommodityType
   priority             RoutePriority?
-  demand_qty           Decimal? @db.Decimal(12, 2)
-  stock_days_remaining Decimal? @db.Decimal(6, 2)
-  is_cut_off           Boolean  @default(false)
+  demand_qty           Decimal?          @db.Decimal(12, 2)
+  stock_days_remaining Decimal?          @db.Decimal(6, 2)
+  is_cut_off           Boolean           @default(false)
   severity             SupplyGapSeverity
   // "Diphu has 2 days of insulin and NH-6 is cut."
   // district_connectivity + accessibility_index deliberately NOT
@@ -692,7 +692,7 @@ enum AlertSeverity {
 }
 
 model Alert {
-  alert_id      Int      @id @default(autoincrement())
+  alert_id      Int                                      @id @default(autoincrement())
   type          AlertType
   severity      AlertSeverity
   disruption_id Int?
@@ -700,10 +700,10 @@ model Alert {
   zone_id       Int?
   // geom — read/write via $queryRaw only.
   geom          Unsupported("geometry(Geometry, 4326)")?
-  created_at    DateTime @default(now())
+  created_at    DateTime                                 @default(now())
 
-  disruption Disruption?    @relation(fields: [disruption_id], references: [disruption_id])
-  trip       Trip?          @relation(fields: [trip_id], references: [trip_id])
+  disruption Disruption?         @relation(fields: [disruption_id], references: [disruption_id])
+  trip       Trip?               @relation(fields: [trip_id], references: [trip_id])
   zone       AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
 
   notifications Notification[]
@@ -727,16 +727,16 @@ enum NotificationStatus {
 }
 
 model Notification {
-  notification_id Int      @id @default(autoincrement())
+  notification_id Int                 @id @default(autoincrement())
   alert_id        Int?
-  user_id         String?  @db.Uuid
+  user_id         String?             @db.Uuid
   channel         NotificationChannel
   // hardcode 2-3 langs for the demo
   language        PreferredLanguage
-  status          NotificationStatus @default(queued)
+  status          NotificationStatus  @default(queued)
   // alert-fatigue control
-  dedupe_hash     String   @unique
-  created_at      DateTime @default(now())
+  dedupe_hash     String              @unique
+  created_at      DateTime            @default(now())
   read_at         DateTime?
   // ws channel needs the socket.io Redis adapter in production:
   // >1 API container without it = events silently reach only one
@@ -772,13 +772,13 @@ enum VehicleStatus {
 }
 
 model Vehicle {
-  vehicle_id        Int      @id @default(autoincrement())
-  reg_no            String   @unique
+  vehicle_id        Int           @id @default(autoincrement())
+  reg_no            String        @unique
   type              VehicleType
-  gvw_tonnes        Decimal? @db.Decimal(6, 2)
-  height_m          Decimal? @db.Decimal(5, 2)
-  width_m           Decimal? @db.Decimal(5, 2)
-  current_driver_id String?  @db.Uuid
+  gvw_tonnes        Decimal?      @db.Decimal(6, 2)
+  height_m          Decimal?      @db.Decimal(5, 2)
+  width_m           Decimal?      @db.Decimal(5, 2)
+  current_driver_id String?       @db.Uuid
   device_id         String?
   status            VehicleStatus @default(available)
   // gvw_tonnes is checked against road_segments.bridge_load_rating_t
@@ -812,14 +812,14 @@ enum ShipmentStatus {
 }
 
 model Shipment {
-  shipment_id    Int      @id @default(autoincrement())
+  shipment_id    Int                                   @id @default(autoincrement())
   commodity_type CommodityType
   priority       RoutePriority?
-  quantity       Decimal? @db.Decimal(12, 2)
+  quantity       Decimal?                              @db.Decimal(12, 2)
   // origin_geom / dest_geom — read/write via $queryRaw only.
   origin_geom    Unsupported("geometry(Point, 4326)")?
   dest_geom      Unsupported("geometry(Point, 4326)")?
-  status         ShipmentStatus @default(pending)
+  status         ShipmentStatus                        @default(pending)
 
   trips Trip[]
 
@@ -834,25 +834,25 @@ enum TripStatus {
 }
 
 model Trip {
-  trip_id             Int      @id @default(autoincrement())
-  shipment_id          Int?
-  vehicle_id           Int?
-  driver_id            String?  @db.Uuid
+  trip_id                Int                                        @id @default(autoincrement())
+  shipment_id            Int?
+  vehicle_id             Int?
+  driver_id              String?                                    @db.Uuid
   // planned/current route geom — read/write via $queryRaw only.
-  planned_route_geom   Unsupported("geometry(LineString, 4326)")?
-  current_route_geom   Unsupported("geometry(LineString, 4326)")?
-  planned_segment_ids  BigInt[]
-  status               TripStatus @default(assigned)
+  planned_route_geom     Unsupported("geometry(LineString, 4326)")?
+  current_route_geom     Unsupported("geometry(LineString, 4326)")?
+  planned_segment_ids    BigInt[]
+  status                 TripStatus                                 @default(assigned)
   // Dispatcher-set departure time from the dashboard's assign flow.
   // NULL means "depart now" — every trip created before this column
   // existed reads that way, which is the behaviour they already had.
   scheduled_departure_at DateTime?
   // eta = osrm_duration x learned_multiplier (heuristic for the demo)
-  eta                  DateTime?
+  eta                    DateTime?
   // P90 not mean: "you have a 90% chance of arriving by 4pm" is the
   // useful statement for a medicine delivery.
-  eta_p90              DateTime?
-  actual_arrived_at    DateTime?
+  eta_p90                DateTime?
+  actual_arrived_at      DateTime?
 
   shipment Shipment? @relation(fields: [shipment_id], references: [shipment_id])
   vehicle  Vehicle?  @relation(fields: [vehicle_id], references: [vehicle_id])
@@ -860,12 +860,46 @@ model Trip {
 
   alerts    Alert[]
   gps_pings GpsPing[]
+  reroutes  TripReroute[]
 
   @@index([shipment_id])
   @@index([vehicle_id])
   @@index([driver_id])
   @@index([scheduled_departure_at])
   @@map("trips")
+}
+
+// One row per reroute — trip_id/current_route_geom alone can't answer
+// "what was the path before THIS reroute" once a trip has been rerouted
+// more than once, since current_route_geom just gets overwritten in place
+// (incidents.repository.js#updateTripReroute). This table is the append-
+// only ledger that makes old-vs-new comparison and "why did this truck
+// move" work for any number of sequential reroutes, not just the first.
+model TripReroute {
+  reroute_id           Int                                        @id @default(autoincrement())
+  trip_id              Int
+  disruption_id        Int?
+  // previous/new geom — read/write via $queryRaw only, same convention as
+  // Trip.planned_route_geom/current_route_geom.
+  previous_route_geom  Unsupported("geometry(LineString, 4326)")?
+  new_route_geom       Unsupported("geometry(LineString, 4326)")?
+  previous_distance_km Decimal?                                   @db.Decimal(8, 2)
+  new_distance_km      Decimal?                                   @db.Decimal(8, 2)
+  // NULL on a trip's first reroute — no duration was ever stored for the
+  // original dispatch-time plan (only eta, which is duration x a fudge
+  // multiplier, not the real number). Populated from here on for every
+  // reroute after that, chaining off the previous row's new_duration_s.
+  previous_duration_s  Int?
+  new_duration_s       Int?
+  reason               String?                                    @db.VarChar(255)
+  created_at           DateTime                                   @default(now())
+
+  trip       Trip        @relation(fields: [trip_id], references: [trip_id], onDelete: Cascade)
+  disruption Disruption? @relation(fields: [disruption_id], references: [disruption_id])
+
+  @@index([trip_id])
+  @@index([disruption_id])
+  @@map("trip_reroutes")
 }
 
 enum GpsEventType {
@@ -882,14 +916,14 @@ enum GpsEventType {
 // the CURRENT position (GEOADD) — the dashboard never reads this
 // table live.
 model GpsPing {
-  id         BigInt   @id @default(autoincrement())
+  id         BigInt                                @id @default(autoincrement())
   trip_id    Int?
   vehicle_id Int?
-  ts         DateTime @db.Timestamptz()
+  ts         DateTime                              @db.Timestamptz()
   // geom (POINT) — read/write via $queryRaw only.
   geom       Unsupported("geometry(Point, 4326)")?
-  speed_kmh  Decimal? @db.Decimal(5, 2)
-  event_type GpsEventType @default(moving)
+  speed_kmh  Decimal?                              @db.Decimal(5, 2)
+  event_type GpsEventType                          @default(moving)
 
   trip    Trip?    @relation(fields: [trip_id], references: [trip_id])
   vehicle Vehicle? @relation(fields: [vehicle_id], references: [vehicle_id])
@@ -904,16 +938,16 @@ model GpsPing {
 // =====================================================================
 
 model TransportFacility {
-  transport_id   BigInt  @id @default(autoincrement())
-  name           String? @db.VarChar(100)
-  source_ref     String? @db.VarChar(12)
-  transport_type String? @db.VarChar(30)
-  source         String? @db.VarChar(20)
+  transport_id   BigInt                                @id @default(autoincrement())
+  name           String?                               @db.VarChar(100)
+  source_ref     String?                               @db.VarChar(12)
+  transport_type String?                               @db.VarChar(30)
+  source         String?                               @db.VarChar(20)
   // geom (POINT 4326) — read/write via $queryRaw only.
   geom           Unsupported("geometry(Point, 4326)")?
+  // GIST(geom) — created in migration SQL
 
   @@map("transport_facilities")
-  // GIST(geom) — created in migration SQL
 }
 
 // =====================================================================
@@ -935,4 +969,3 @@ model ReportVote {
   @@index([report_id])
   @@map("report_votes")
 }
-
