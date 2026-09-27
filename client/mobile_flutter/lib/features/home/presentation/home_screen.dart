@@ -1,23 +1,45 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../auth/state/auth_controller.dart';
+import '../../../shared/models/user.dart';
 import 'driver_home_screen.dart';
-import 'field_officer_home_screen.dart';
+import 'officer_home_screen.dart';
 
-/// Routes to the right dashboard by the account's actual role — never a
-/// user-facing toggle. AuthRoleUnsupported is already intercepted before
-/// the router ever reaches /home (see app_router.dart's redirect), so by
-/// the time this widget builds, `user.role` is guaranteed to be driver or
-/// citizen.
+/// Same dashboard shell, different content per role — this app has
+/// exactly two logins (see MobilePersona in shared/models/user.dart), so
+/// there are only ever two branches here.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final authState = ref.watch(authControllerProvider);
-    if (authState is! AuthAuthenticated) {
+    final auth = ref.watch(authControllerProvider);
+    if (auth is! AuthLoggedIn) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
-    return authState.user.role.isDriver ? const DriverHomeScreen() : const FieldOfficerHomeScreen();
+
+    final role = auth.user.role;
+    if (role.isDriver) return DriverHomeScreen(user: auth.user);
+    if (role.isFieldOfficer) return OfficerHomeScreen(user: auth.user);
+
+    // Unreachable in practice — AuthRepository rejects any other role
+    // before a session is ever persisted (see isMobileRole) — but a
+    // dead end is safer than silently rendering the wrong dashboard if
+    // that guarantee is ever loosened later.
+    return Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('${role.label} accounts aren\'t supported in this app.'),
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+              child: const Text('Sign out'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
