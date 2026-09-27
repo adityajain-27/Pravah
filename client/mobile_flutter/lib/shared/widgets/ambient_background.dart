@@ -9,16 +9,17 @@ import '../../core/theme/app_colors.dart';
 /// scaffold background to let it show through.
 class AmbientBackground extends StatelessWidget {
   final Widget child;
-  final List<Color> blobColors;
+  final List<Color>? blobColors;
 
   const AmbientBackground({
     super.key,
     required this.child,
-    this.blobColors = const [AppColors.teal500, AppColors.violetGlow],
+    this.blobColors,
   });
 
   @override
   Widget build(BuildContext context) {
+    final colors = blobColors ?? [AppColors.teal500, AppColors.violetGlow];
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -26,12 +27,12 @@ class AmbientBackground extends StatelessWidget {
         Positioned(
           top: -120,
           left: -80,
-          child: _Blob(color: blobColors[0], size: 280),
+          child: _Blob(color: colors[0], size: 280),
         ),
         Positioned(
           bottom: -140,
           right: -100,
-          child: _Blob(color: blobColors.length > 1 ? blobColors[1] : blobColors[0], size: 320),
+          child: _Blob(color: colors.length > 1 ? colors[1] : colors[0], size: 320),
         ),
         child,
       ],

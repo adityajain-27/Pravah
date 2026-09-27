@@ -40,7 +40,10 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
     final queuedPings = ref.watch(queuedGpsPingCountProvider).valueOrNull ?? 0;
 
     return Scaffold(
-      backgroundColor: AppColors.terrain,
+      // Was hardcoded to AppColors.terrain (always light), which overrode
+      // dark mode entirely on this screen — Theme.of(context) already
+      // resolves to the right background for whichever theme is active.
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(myTripsProvider);

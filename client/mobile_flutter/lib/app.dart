@@ -4,6 +4,7 @@ import 'core/network/socket_providers.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/secure_storage.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_controller.dart';
 import 'features/reports/state/report_providers.dart';
 import 'features/trips/state/gps_tracking_controller.dart';
 
@@ -45,6 +46,7 @@ class _PravaahAppState extends ConsumerState<PravaahApp> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
+    final themeSettings = ref.watch(themeControllerProvider);
 
     // Side-effect providers with no meaningful "value" to render — just
     // watching them here is what keeps them alive (and their internal
@@ -59,9 +61,19 @@ class _PravaahAppState extends ConsumerState<PravaahApp> with WidgetsBindingObse
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.light,
+      themeMode: themeSettings.mode,
       scaffoldMessengerKey: scaffoldMessengerKey,
       routerConfig: router,
+      // AppColors.teal400/500/600 etc. are plain static getters, not a
+      // Theme.of(context) lookup — so a widget already on screen has no way
+      // to know they changed when the accent is switched in Profile →
+      // Appearance. Keying the whole routed subtree on (mode, accent) forces
+      // every screen below to rebuild from scratch on a change, the same way
+      // switching themeMode already does.
+      builder: (context, child) => KeyedSubtree(
+        key: ValueKey('${themeSettings.mode.name}-${themeSettings.accent.name}'),
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

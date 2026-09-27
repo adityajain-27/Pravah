@@ -10,7 +10,7 @@ import '../../core/theme/app_theme.dart';
 class GradientButton extends StatefulWidget {
   final VoidCallback? onPressed;
   final Widget child;
-  final Gradient gradient;
+  final Gradient? gradient;
   final double height;
   final double radius;
 
@@ -18,7 +18,7 @@ class GradientButton extends StatefulWidget {
     super.key,
     required this.onPressed,
     required this.child,
-    this.gradient = AppColors.brandGradient,
+    this.gradient,
     this.height = 54,
     this.radius = AppRadius.pill,
   });
@@ -33,6 +33,7 @@ class _GradientButtonState extends State<GradientButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
+    final gradient = widget.gradient ?? AppColors.brandGradient;
     return GestureDetector(
       onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
       onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
@@ -52,13 +53,13 @@ class _GradientButtonState extends State<GradientButton> {
           height: widget.height,
           width: double.infinity,
           decoration: BoxDecoration(
-            gradient: enabled ? widget.gradient : null,
+            gradient: enabled ? gradient : null,
             color: enabled ? null : AppColors.neutral200,
             borderRadius: BorderRadius.circular(widget.radius),
             boxShadow: enabled
                 ? [
                     BoxShadow(
-                      color: (widget.gradient.colors.last).withValues(alpha: 0.35),
+                      color: (gradient.colors.last).withValues(alpha: 0.35),
                       blurRadius: 20,
                       offset: const Offset(0, 8),
                     ),
