@@ -121,6 +121,11 @@ model User {
   last_seen_at DateTime?
   created_at   DateTime  @default(now())
 
+  baseline_trust      Float? @default(0.40)
+  current_trust       Float? @default(0.40)
+  avg_quality         Float? @default(0.50)
+  jurisdiction_name   String? @db.VarChar(100)
+
   // Email OTP — login alternative + forgot-password
   otp_code_hash   String?
   otp_expires_at  DateTime?
@@ -132,6 +137,7 @@ model User {
   route_requests      RouteRequest[]
   notifications       Notification[]
   disruption_evidence DisruptionEvidence[]
+  report_votes        ReportVote[]
   driven_vehicles     Vehicle[]            @relation("VehicleCurrentDriver")
   driven_trips        Trip[]               @relation("TripDriver")
 
@@ -269,7 +275,6 @@ model RoadSegment {
   // source_node / target_node columns kept as plain BigInt (OSM node IDs for OSRM)
   segment_state    SegmentState?
   osm_nodes        SegmentOsmNode[]
-  field_reports    FieldReport[]
   risk_scores      RiskScore[]
   disruption_predictions SegmentDisruptionPrediction[]
 
@@ -319,11 +324,7 @@ enum DisruptionOrReportType {
   other              // pipeline: OTHER / fallback
 }
 
-enum FieldReportStatus {
-  pending
-  confirmed
-  rejected
-}
+
 
 model FieldReport {
   report_id          Int      @id @default(autoincrement())
@@ -331,12 +332,8 @@ model FieldReport {
   reporter_id        String?  @db.Uuid
   // geom (POINT) — read/write via $queryRaw only.
   geom               Unsupported("geometry(Point, 4326)")?
-  snapped_segment_id BigInt?
   // candidate radius for snapping = max(50m, 3 x gps_accuracy_m)
   gps_accuracy_m     Decimal? @db.Decimal(6, 2)
-  // "did we put this report on the RIGHT road?" — must be inspectable,
-  // a mis-snap blocks an innocent road.
-  snap_distance_m    Decimal? @db.Decimal(6, 2)
   type               DisruptionOrReportType
   severity           Severity
   // AI-inferred incident label from field_report_processor pipeline (e.g. ROAD_BLOCKAGE).
@@ -344,14 +341,27 @@ model FieldReport {
   incident_type      String?  @db.VarChar(50)
   photo_keys         String[]
   captured_at        DateTime // drives ALL recency decay
-  status             FieldReportStatus @default(pending)
   created_at         DateTime @default(now())
 
+  quality_score            Float?
+  credibility_score        Float?   @default(0.0)
+  description              String?
+  ai_caption               String?
+  highway_ref              String?  @db.VarChar(50)
+  landmark_a               String?  @db.VarChar(100)
+  landmark_b               String?  @db.VarChar(100)
+
+  // Confidence & Trust breakdown (pipeline 2026-09-27)
+  report_quality_score     Float?
+  agreement_score          Float?
+  upvote_proportion        Float?   @default(0.5)
+  confidence_score         Float?
+  reporter_trust_at_submit Float?
+
   reporter        User?        @relation(fields: [reporter_id], references: [user_id])
-  snapped_segment RoadSegment? @relation(fields: [snapped_segment_id], references: [segment_id])
+  votes           ReportVote[]
 
   @@index([reporter_id])
-  @@index([snapped_segment_id])
   @@map("field_reports")
 }
 
@@ -384,9 +394,17 @@ model Disruption {
   started_at            DateTime?
   expected_clear_at     DateTime?
   resolved_at           DateTime?
-  // External-source identity (for example `sachet:<CAP identifier>` or
-  // `imd:<warning id>`). Added by the existing government-alert migration.
 
+  // Temporal decay tracking (pipeline 2026-09-27)
+  decay_half_life_hrs   Float?
+  alpha_at_report       Float?
+
+  title                 String?  @db.VarChar(255)
+  description           String?
+  evidence_score        Decimal? @db.Decimal(5,4)
+  speed_alpha           Float?
+  decay_time_hrs        Float?
+  last_evidence_at      DateTime?
 
   zone     AdministrativeZone? @relation(fields: [zone_id], references: [zone_id])
   evidence DisruptionEvidence[]
@@ -395,6 +413,25 @@ model Disruption {
   @@index([zone_id])
   @@index([source_ref])
   @@map("disruptions")
+}
+
+model SachetAlert {
+  alert_id       Int       @id @default(autoincrement())
+  identifier     String    @unique @db.VarChar(255)
+  event          String    @db.VarChar(100)
+  severity       String    @default("Unknown") @db.VarChar(50)
+  certainty      String    @default("Unknown") @db.VarChar(50)
+  urgency        String    @default("Unknown") @db.VarChar(50)
+  headline       String?
+  description    String?
+  // geom — geometry(Geometry,4326) — access via $queryRaw only
+  geom           Unsupported("geometry(Geometry, 4326)")?
+  district_codes String[]
+  effective      DateTime
+  expires        DateTime?
+  ingested_at    DateTime  @default(now())
+  evidence       DisruptionEvidence[]
+  @@map("sachet_alerts")
 }
 
 enum EvidenceSourceType {
@@ -422,10 +459,15 @@ model DisruptionEvidence {
   weight        Decimal? @db.Decimal(6, 4)
   captured_at   DateTime?
   ingested_at   DateTime @default(now())
+  
+  source_report_id String? @db.Uuid
+  source_sachet_id Int?
+
   // APPEND-ONLY. Never updated — "why did it reroute?" = a SELECT.
 
-  disruption Disruption @relation(fields: [disruption_id], references: [disruption_id], onDelete: Cascade)
-  reporter   User?       @relation(fields: [reporter_id], references: [user_id])
+  disruption   Disruption @relation(fields: [disruption_id], references: [disruption_id], onDelete: Cascade)
+  reporter     User?      @relation(fields: [reporter_id], references: [user_id])
+  sachet_alert SachetAlert? @relation(fields: [source_sachet_id], references: [alert_id], onDelete: SetNull)
 
   @@index([disruption_id])
   @@index([reporter_id])
@@ -441,11 +483,14 @@ enum SegmentStatus {
 }
 
 model SegmentState {
-  segment_id         BigInt   @id
-  status             SegmentStatus @default(open)
-  confidence         Decimal? @db.Decimal(3, 2)
-  predicted_risk_24h Decimal? @db.Decimal(4, 3)
-  updated_at         DateTime @updatedAt
+  segment_id             BigInt        @id
+  status                 SegmentStatus @default(open)
+  confidence             Decimal?      @db.Decimal(3, 2)
+  predicted_risk_24h     Decimal?      @db.Decimal(4, 3)
+  speed_alpha            Float?
+  disruption_score       Float?
+  estimated_clearance_at DateTime?     @db.Timestamp(6)
+  updated_at             DateTime      @updatedAt
 
   segment RoadSegment @relation(fields: [segment_id], references: [segment_id], onDelete: Cascade)
 
@@ -870,3 +915,24 @@ model TransportFacility {
   @@map("transport_facilities")
   // GIST(geom) — created in migration SQL
 }
+
+// =====================================================================
+// [L] PEER VOTES & REPORT CORROBORATION (Added 2026-09-27)
+// =====================================================================
+
+model ReportVote {
+  vote_id   BigInt   @id @default(autoincrement())
+  report_id String   @db.Uuid
+  voter_id  String   @db.Uuid
+  vote      Int      @db.SmallInt
+  comment   String?
+  voted_at  DateTime @default(now())
+
+  report FieldReport @relation(fields: [report_id], references: [client_report_id], onDelete: Cascade)
+  voter  User        @relation(fields: [voter_id], references: [user_id], onDelete: Cascade)
+
+  @@unique([report_id, voter_id])
+  @@index([report_id])
+  @@map("report_votes")
+}
+
