@@ -22,6 +22,10 @@ const SELECT_COLUMNS = Prisma.sql`
   a.severity,
   a.disruption_id,
   d.type AS disruption_type,
+  d.title AS disruption_title,
+  d.description AS disruption_description,
+  d.started_at AS disruption_started_at,
+  d.expected_clear_at AS disruption_expected_clear_at,
   a.trip_id,
   a.zone_id,
   z.name AS zone_name,
@@ -247,9 +251,11 @@ export async function createDisruption({
   source_ref,
   started_at,
   expected_clear_at,
+  title = null,
+  description = null,
 }) {
   const rows = await prisma.$queryRaw`
-    INSERT INTO disruptions (type, severity, status, zone_id, geom, source_ref, started_at, expected_clear_at)
+    INSERT INTO disruptions (type, severity, status, zone_id, geom, source_ref, started_at, expected_clear_at, title, description)
     VALUES (
       ${type}::"DisruptionOrReportType",
       ${severity}::"Severity",
@@ -258,18 +264,22 @@ export async function createDisruption({
       ${polygonSql(polygon)},
       ${source_ref},
       ${started_at},
-      ${expected_clear_at}
+      ${expected_clear_at},
+      ${title},
+      ${description}
     )
     RETURNING disruption_id
   `;
   return rows[0];
 }
 
-export async function updateDisruptionOnReIngest({ disruption_id, severity, expected_clear_at }) {
+export async function updateDisruptionOnReIngest({ disruption_id, severity, expected_clear_at, title = null, description = null }) {
   await prisma.$queryRaw`
     UPDATE disruptions
     SET severity = ${severity}::"Severity",
-        expected_clear_at = ${expected_clear_at}
+        expected_clear_at = ${expected_clear_at},
+        title = COALESCE(${title}, title),
+        description = COALESCE(${description}, description)
     WHERE disruption_id = ${disruption_id}
   `;
 }

@@ -158,6 +158,7 @@ export function parseCapInfo(capXmlText) {
     onset: field("onset"),
     expires: field("expires"),
     headline: field("headline"),
+    description: field("description"),
     instruction: field("instruction"),
     areaDesc: field("areaDesc"),
   };

@@ -14,6 +14,8 @@ const SELECT_COLUMNS = Prisma.sql`
   d.type,
   d.severity,
   d.status,
+  d.title,
+  d.description,
   ST_AsGeoJSON(d.geom) AS geom,
   ST_AsGeoJSON(ST_Centroid(d.geom)) AS geom_centroid,
   d.zone_id,

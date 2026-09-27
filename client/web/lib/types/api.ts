@@ -59,6 +59,10 @@ export type Disruption = {
   type: DisruptionOrReportType;
   severity: Severity;
   status: DisruptionStatus;
+  // Populated for SACHET/IMD-sourced disruptions (CAP headline/description);
+  // null for map-click/manual and most field-report disruptions.
+  title: string | null;
+  description: string | null;
   // The real shape — a Point for report-originated disruptions, a Polygon
   // buffer for map-click/manual ones. Draw this as the affected-area
   // outline; use geom_centroid for a clickable pin.
@@ -148,6 +152,13 @@ export type Alert = {
   // Joined from disruptions — the actual hazard (landslide/flood/
   // road_damage/...). Null when disruption_id is null.
   disruption_type: DisruptionOrReportType | null;
+  // Joined from disruptions — SACHET/IMD's headline + full CAP description,
+  // and the underlying disruption's own timing. Null when disruption_id is
+  // null or the source never had this level of detail (e.g. ML ingest).
+  disruption_title: string | null;
+  disruption_description: string | null;
+  disruption_started_at: string | null;
+  disruption_expected_clear_at: string | null;
   trip_id: number | null;
   zone_id: number | null;
   // Joined from administrative_zones — null when zone_id is null or

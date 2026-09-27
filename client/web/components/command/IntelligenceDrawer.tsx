@@ -100,7 +100,7 @@ export function IntelligenceDrawer() {
               </span>
             </div>
             <h3 className="mt-0.5 text-[14px] font-semibold leading-snug text-neutral-900">
-              Disruption #{disruption.disruption_id}
+              {disruption.title || `Disruption #${disruption.disruption_id}`}
             </h3>
           </div>
           <button onClick={() => selectDisruption(null)} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-neutral-400 hover:bg-neutral-100 hover:text-neutral-900" aria-label="Close">
@@ -109,6 +109,13 @@ export function IntelligenceDrawer() {
         </div>
 
         <div className="scrollbar-thin flex-1 overflow-y-auto px-4 py-4">
+          {/* Only rendered for SACHET/IMD-sourced disruptions — the CAP
+              description text, i.e. what an official source actually said
+              is happening (map-click/manual disruptions have no source text). */}
+          {disruption.description && (
+            <p className="mb-4 text-[12.5px] leading-relaxed text-neutral-600">{disruption.description}</p>
+          )}
+
           <dl className="grid grid-cols-2 gap-2.5 text-[12px]">
             <div className="rounded-lg bg-neutral-50 px-3 py-2.5">
               <dt className="flex items-center gap-1 text-neutral-400"><IconGauge className="h-3 w-3" /> Confidence</dt>
