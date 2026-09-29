@@ -178,7 +178,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> with SingleTicker
                 subdomains: theme.style.subdomains,
                 maxNativeZoom: theme.style.maxNativeZoom,
                 retinaMode: RetinaMode.isHighDensity(context),
-                userAgentPackageName: 'com.developeradi001.pravah',
+                userAgentPackageName: 'com.example.pravaah',
               ),
               if (_radar) const RainRadarLayer(),
               CircleLayer(

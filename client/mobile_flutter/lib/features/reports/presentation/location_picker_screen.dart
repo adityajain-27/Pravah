@@ -112,7 +112,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                   children: [
                     TileLayer(
                       urlTemplate: Env.tileUrlTemplate,
-                      userAgentPackageName: 'com.developeradi001.pravah',
+                      userAgentPackageName: 'com.example.pravaah',
                     ),
                   ],
                 ),

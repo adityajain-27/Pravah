@@ -28,7 +28,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
-    initialLocation: '/login',
+    initialLocation: '/splash',
     refreshListenable: authListenable,
     redirect: (context, state) {
       final authState = ref.read(authControllerProvider);
@@ -37,7 +37,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final loc = state.matchedLocation;
       final atAuthRoute = loc == '/login' || loc == '/forgot-password';
 
-      if (loading) return '/splash';
+      if (loading) return loc == '/splash' ? null : '/splash';
       if (!loggedIn && !atAuthRoute) return '/login';
       if (loggedIn && (loc == '/login' || loc == '/splash')) return '/home';
 

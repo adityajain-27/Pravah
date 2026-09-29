@@ -1,22 +1,22 @@
 import 'package:flutter/material.dart';
-
+import '../../../core/config/env.dart';
 /// Free raster tile sources.
 enum MapStyle {
   dark(
   'Night',
   Icons.dark_mode_rounded,
-  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png?key=${Env.cartoKey}',
   <String>[],
-  19,
-  '© OpenStreetMap contributors',
+  20,
+  '© OpenStreetMap contributors © CARTO',
   ),
   light(
   'Streets',
   Icons.map_rounded,
-  'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  'https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${Env.cartoKey}',
   <String>[],
-  19,
-  '© OpenStreetMap contributors',
+  20,
+  '© OpenStreetMap contributors © CARTO',
   ),
   satellite(
     'Satellite',

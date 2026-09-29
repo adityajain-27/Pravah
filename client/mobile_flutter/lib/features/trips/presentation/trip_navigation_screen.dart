@@ -559,7 +559,7 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
                 subdomains: theme.style.subdomains,
                 maxNativeZoom: theme.style.maxNativeZoom,
                 retinaMode: RetinaMode.isHighDensity(context),
-                userAgentPackageName: 'com.developeradi001.pravah',
+                userAgentPackageName: 'com.example.pravaah',
               ),
               PolylineLayer(polylines: [
                 if (traveledPts.length > 1) Polyline(points: traveledPts, strokeWidth: 6, color: Colors.grey.withValues(alpha: 0.55)),
