@@ -38,11 +38,23 @@ class SocketService {
   final _tripAssignedController = StreamController<Map<String, dynamic>>.broadcast();
   final _alertNewController = StreamController<Map<String, dynamic>>.broadcast();
   final _notificationNewController = StreamController<Map<String, dynamic>>.broadcast();
+  final _tripReroutedController = StreamController<Map<String, dynamic>>.broadcast();
+  final _disruptionReroutedController = StreamController<Map<String, dynamic>>.broadcast();
   final _connectionController = StreamController<bool>.broadcast();
 
   Stream<Map<String, dynamic>> get onTripAssigned => _tripAssignedController.stream;
   Stream<Map<String, dynamic>> get onAlertNew => _alertNewController.stream;
   Stream<Map<String, dynamic>> get onNotificationNew => _notificationNewController.stream;
+
+  /// Driver's own trip was rerouted around a disruption
+  /// (incidents.service.js#createDisruptionAndRerouteTrucks, emitted as
+  /// "TRIP_REROUTED" with {trip_id, eta, disruption_id, reason}).
+  Stream<Map<String, dynamic>> get onTripRerouted => _tripReroutedController.stream;
+
+  /// A disruption's background reroute batch finished — fan-out to
+  /// everyone in the zone/statewide room, not trip-specific
+  /// (ws.emitter.js#emitRerouteBatchComplete, event "disruption:rerouted").
+  Stream<Map<String, dynamic>> get onDisruptionRerouted => _disruptionReroutedController.stream;
 
   /// True/false pushed on every connect/disconnect — drives a small
   /// "live"/"reconnecting" indicator if a screen wants to show one.
@@ -69,7 +81,9 @@ class SocketService {
       ..onDisconnect((_) => _connectionController.add(false))
       ..on('trip:assigned', (data) => _emit(_tripAssignedController, data))
       ..on('alert:new', (data) => _emit(_alertNewController, data))
-      ..on('notification:new', (data) => _emit(_notificationNewController, data));
+      ..on('notification:new', (data) => _emit(_notificationNewController, data))
+      ..on('TRIP_REROUTED', (data) => _emit(_tripReroutedController, data))
+      ..on('disruption:rerouted', (data) => _emit(_disruptionReroutedController, data));
   }
 
   void _emit(StreamController<Map<String, dynamic>> controller, dynamic data) {
@@ -102,6 +116,8 @@ class SocketService {
     _tripAssignedController.close();
     _alertNewController.close();
     _notificationNewController.close();
+    _tripReroutedController.close();
+    _disruptionReroutedController.close();
     _connectionController.close();
   }
 }
