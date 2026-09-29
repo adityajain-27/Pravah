@@ -9,6 +9,8 @@ import '../../../shared/models/user.dart';
 import '../../../shared/widgets/animated_counter.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../../shared/widgets/skeleton.dart';
+import '../../../shared/widgets/pravaah_refresh_indicator.dart';
+import '../../../shared/widgets/video_background.dart';
 import '../../map/state/disruption_providers.dart';
 import '../../reports/state/report_providers.dart';
 
@@ -25,7 +27,7 @@ class OfficerHomeScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: AppColors.terrain,
-      body: RefreshIndicator(
+      body: PravaahRefreshIndicator(
         onRefresh: () async {
           ref.invalidate(pendingReportsProvider);
           ref.invalidate(disruptionsListProvider);
@@ -34,21 +36,22 @@ class OfficerHomeScreen extends ConsumerWidget {
         child: CustomScrollView(
           slivers: [
             SliverToBoxAdapter(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: 0.18,
-                        child: Image.asset('assets/images/feature-hairpin.jpg', fit: BoxFit.cover),
-                      ),
-                    ),
-                    Container(
+              child: Container(
+                clipBehavior: Clip.antiAlias,
                 decoration: const BoxDecoration(
                   gradient: AppColors.heroGradient,
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
                 ),
-                child: SafeArea(
+                child: Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: VideoBackground(
+                        asset: 'assets/videos/officer.mp4',
+                        poster: 'assets/images/feature_hairpin.jpg',
+                        opacity: 0.35,
+                      ),
+                    ),
+                    SafeArea(
                   bottom: false,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -122,7 +125,6 @@ class OfficerHomeScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-              ),
                   ],
                 ),
               ),

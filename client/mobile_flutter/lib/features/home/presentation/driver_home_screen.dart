@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/haptics.dart';
 import '../../../shared/models/trip.dart';
 import '../../../shared/models/user.dart';
 import '../../../shared/widgets/glass_card.dart';
+import '../../../shared/widgets/pravaah_refresh_indicator.dart';
 import '../../../shared/widgets/skeleton.dart';
+import '../../../shared/widgets/video_background.dart';
 import '../../trips/state/gps_tracking_controller.dart';
 import '../../trips/state/trip_providers.dart';
 import '../../vehicles/state/vehicle_providers.dart';
-import 'package:pravaah/core/utils/vehicle_utils.dart';
+import '../../../shared/models/vehicle.dart';
 
 class DriverHomeScreen extends ConsumerStatefulWidget {
   final AppUser user;
@@ -40,11 +43,8 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
     final queuedPings = ref.watch(queuedGpsPingCountProvider).valueOrNull ?? 0;
 
     return Scaffold(
-      // Was hardcoded to AppColors.terrain (always light), which overrode
-      // dark mode entirely on this screen — Theme.of(context) already
-      // resolves to the right background for whichever theme is active.
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: RefreshIndicator(
+      backgroundColor: AppColors.terrain,
+      body: PravaahRefreshIndicator(
         onRefresh: () async {
           ref.invalidate(myTripsProvider);
           ref.invalidate(myVehicleProvider);
@@ -54,21 +54,22 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
           slivers: [
             // --- Hero gradient header -------------------------------------
             SliverToBoxAdapter(
-              child: ClipRRect(
-                borderRadius: const BorderRadius.vertical(bottom: Radius.circular(32)),
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: Opacity(
-                        opacity: 0.22,
-                        child: Image.asset('assets/images/hero-truck.jpg', fit: BoxFit.cover),
-                      ),
-                    ),
-                    Container(
+              child: Container(
+                clipBehavior: Clip.antiAlias,
                 decoration: const BoxDecoration(
                   gradient: AppColors.heroGradient,
+                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(32)),
                 ),
-                child: SafeArea(
+                child: Stack(
+                  children: [
+                    const Positioned.fill(
+                      child: VideoBackground(
+                        asset: 'assets/videos/hero.mp4',
+                        poster: 'assets/images/hero_truck.jpg',
+                        opacity: 0.4,
+                      ),
+                    ),
+                    SafeArea(
                   bottom: false,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
@@ -110,7 +111,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                             vehicleAsync.when(
                               data: (v) => _HeroChip(
                                 icon: Icons.local_shipping_outlined,
-                                label: v != null? '${v.regNo} · ${vehicleTypeLabel(vehicleTypeFromString(v.type))}': 'No vehicle assigned',
+                                label: v != null ? '${v.regNo} · ${vehicleTypeLabel(v.type)}' : 'No vehicle assigned',
                               ),
                               loading: () => const SizedBox.shrink(),
                               error: (_, __) => const SizedBox.shrink(),
@@ -149,7 +150,6 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                     ),
                   ),
                 ),
-              ),
                   ],
                 ),
               ),
@@ -369,11 +369,35 @@ class _ActiveTripGlassCard extends ConsumerWidget {
             Text('Vehicle ${trip.vehicle!.regNo}', style: TextStyle(color: Colors.white.withValues(alpha: 0.5), fontSize: 12)),
           ],
           const SizedBox(height: 18),
+          if ((trip.status == TripStatus.inTransit || trip.status == TripStatus.delayed) &&
+              trip.origin != null &&
+              trip.destination != null) ...[
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  AppHaptics.press();
+                  context.push('/trip/${trip.id}/navigate');
+                },
+                icon: const Icon(Icons.navigation_rounded, size: 17),
+                label: const Text('Navigate'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (trip.status == TripStatus.assigned || trip.status == TripStatus.inTransit || trip.status == TripStatus.delayed)
             _SwipeToAdvance(
               label: trip.status == TripStatus.assigned ? 'Swipe to start trip' : 'Swipe to confirm arrival',
               busy: busy,
-              onConfirmed: () => ref.read(tripStatusControllerProvider.notifier).advance(trip),
+              onConfirmed: () {
+                AppHaptics.confirm();
+                ref.read(tripStatusControllerProvider.notifier).advance(trip);
+              },
             ),
           if (trip.status == TripStatus.inTransit) ...[
             const SizedBox(height: 10),
@@ -466,10 +490,7 @@ class _SwipeToAdvanceState extends State<_SwipeToAdvance> {
                   onHorizontalDragEnd: widget.busy
                       ? null
                       : (_) {
-                          if (_drag > maxDrag * 0.82) {
-                            HapticFeedback.mediumImpact();
-                            widget.onConfirmed();
-                          }
+                          if (_drag > maxDrag * 0.82) widget.onConfirmed();
                           setState(() => _drag = 0);
                         },
                   child: Container(

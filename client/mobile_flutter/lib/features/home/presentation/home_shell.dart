@@ -1,9 +1,9 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/utils/haptics.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../notifications/state/notification_providers.dart';
 
@@ -70,7 +70,7 @@ class HomeShell extends ConsumerWidget {
                       selected: selected,
                       badgeCount: tab.label == 'Alerts' ? unread : 0,
                       onTap: () {
-                        if (!selected) HapticFeedback.selectionClick();
+                        AppHaptics.tap();
                         navigationShell.goBranch(
                           tab.branchIndex,
                           initialLocation: tab.branchIndex == navigationShell.currentIndex,
