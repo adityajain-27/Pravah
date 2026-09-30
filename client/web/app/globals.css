@@ -318,6 +318,23 @@
   .hero-video-zoom { animation: none; }
 }
 
+/* ---- login page: the glowing route line "flows" along its path ----
+   PRAVAH literally means flow/current — this is the one place that idea
+   gets a literal visual instead of just a metaphor in copy. */
+@keyframes flow-dash {
+  to {
+    stroke-dashoffset: -240;
+  }
+}
+.flow-line {
+  animation: flow-dash 7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .flow-line {
+    animation: none;
+  }
+}
+
 /* ---- feature marquee cards: subtle glow sweep on hover ---- */
 .feature-card::after {
   content: "";
