@@ -110,13 +110,13 @@ function LoginForm() {
         ← Back to overview
       </Link>
 
-      <div className="rise-in w-full max-w-[380px] rounded-2xl border border-white/10 bg-white/[0.045] p-7 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.6)] backdrop-blur-2xl">
-        <div className="mb-6 flex items-center gap-2">
-          <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden>
+      <div className="w-full max-w-[380px]">
+        <div className="mb-7 flex items-center gap-2">
+          <svg width="26" height="26" viewBox="0 0 32 32" fill="none" aria-hidden>
             <path d="M2 20c3-4 6-6 9-6s5.5 3 8.5 3 5-2.5 8.5-3" stroke="#2DD4BF" strokeWidth="2.6" strokeLinecap="round" />
             <path d="M4 14c3-5 6.5-8 10-8s6 3.5 9 3.5 4.5-1.8 6-3.5" stroke="white" strokeWidth="2.6" strokeLinecap="round" />
           </svg>
-          <span className="text-[16px] font-bold tracking-tight text-white">PRAVAH</span>
+          <span className="text-[17px] font-bold tracking-tight text-white">PRAVAH</span>
         </div>
 
         <div className="mb-3 flex items-center gap-3 text-[11px] font-medium tracking-[0.22em] text-teal-300/80">
@@ -124,13 +124,15 @@ function LoginForm() {
           OPERATIONS ACCESS
         </div>
 
-        <h1 className="text-[19px] font-semibold text-white">Central Authority Console</h1>
-        <p className="mt-1.5 text-[13px] leading-relaxed text-white/50">
+        <h1 className="text-[26px] font-semibold leading-tight text-white drop-shadow-[0_2px_12px_rgba(0,0,0,0.5)]">
+          Central Authority Console
+        </h1>
+        <p className="mt-2 text-[13.5px] leading-relaxed text-white/60">
           Sign in with the credentials issued to your account. There is no
           self-registration — accounts are created by an administrator.
         </p>
 
-        <div className="mt-6 flex gap-1 rounded-full bg-white/[0.06] p-1 text-[12.5px] font-medium">
+        <div className="mt-7 flex gap-1 rounded-full border border-white/10 bg-black/25 p-1 text-[12.5px] font-medium backdrop-blur-sm">
           <button
             type="button"
             onClick={() => switchMode("password")}
