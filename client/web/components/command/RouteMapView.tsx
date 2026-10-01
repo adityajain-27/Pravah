@@ -188,7 +188,7 @@ export function RouteMapView({
 
   const bounds: L.LatLngBoundsLiteral = [[21.5, 88.0], [29.5, 97.5]];
   return (
-    <div className="relative h-full w-full">
+    <div data-lenis-prevent className="relative h-full w-full">
       <MapContainer
         center={origin ? [origin.lat, origin.lon] : fallbackCenter}
         zoom={origin ? 7 : 6}
