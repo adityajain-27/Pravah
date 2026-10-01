@@ -318,20 +318,41 @@
   .hero-video-zoom { animation: none; }
 }
 
-/* ---- login page: the glowing route line "flows" along its path ----
-   PRAVAH literally means flow/current — this is the one place that idea
-   gets a literal visual instead of just a metaphor in copy. */
+/* ---- login page HUD ----
+   The animated dash only ever means one thing: "this is a proposed /
+   alternate route, not yet confirmed." The main, already-monitored route
+   stays a steady static glow — motion here is a status signal, not
+   decoration, which is the whole point of fixing it. */
 @keyframes flow-dash {
   to {
     stroke-dashoffset: -240;
   }
 }
 .flow-line {
-  animation: flow-dash 7s linear infinite;
+  animation: flow-dash 2.4s linear infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .flow-line {
     animation: none;
+  }
+}
+
+/* a slow radar-style sweep across the console background */
+@keyframes hud-scan {
+  0% {
+    transform: translateX(-20%);
+  }
+  100% {
+    transform: translateX(220%);
+  }
+}
+.hud-scan {
+  animation: hud-scan 8s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud-scan {
+    animation: none;
+    opacity: 0;
   }
 }
 
