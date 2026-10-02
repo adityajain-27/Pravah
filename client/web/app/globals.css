@@ -162,12 +162,26 @@
     radial-gradient(ellipse 70% 55% at 50% 115%, rgba(20, 184, 153, 0.06), transparent 60%);
   background-repeat: no-repeat;
 }
+/* Used across ~20 command-center components (metric cards, panels, map
+   chrome) — deepening this one definition lifts every dashboard screen's
+   card surfaces at once instead of touching each component individually.
+   No hover transform here on purpose: this class also wraps full-bleed
+   containers like the live map, where a hover-scale would look broken. */
+/* Used across ~20 command-center components (metric cards, panels, map
+   chrome) — deepening this one definition lifts every dashboard screen's
+   card surfaces at once instead of touching each component individually.
+   No hover transform here on purpose: this class also wraps full-bleed
+   containers like the live map, where a hover-scale would look broken. */
 .glass-panel-light {
-  background: rgba(255, 255, 255, 0.86);
-  border: 1px solid rgba(15, 23, 20, 0.06);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.6) inset, 0 12px 32px -16px rgba(15, 35, 30, 0.16);
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(15, 23, 20, 0.07);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.7) inset,
+    0 0 0 1px rgba(15, 35, 30, 0.02) inset,
+    0 18px 40px -20px rgba(15, 35, 30, 0.22),
+    0 4px 10px -6px rgba(15, 35, 30, 0.1);
 }
 .scrollbar-thin::-webkit-scrollbar {
   width: 6px;

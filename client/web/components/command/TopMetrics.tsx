@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { motion, useMotionValue, useSpring, useTransform } from "framer-motion";
 import { useDashboardStore } from "@/store/dashboardStore";
 import { num } from "@/lib/format";
 import {
@@ -10,10 +11,31 @@ import {
 type Tone = "neutral" | "warn" | "danger";
 
 const TONE_RING: Record<Tone, string> = {
-  neutral: "bg-teal-50 text-teal-600",
-  warn: "bg-amber-50 text-amber-600",
-  danger: "bg-red-50 text-red-600",
+  neutral: "bg-teal-50 text-teal-600 ring-1 ring-inset ring-teal-600/15",
+  warn: "bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/15",
+  danger: "bg-red-50 text-red-600 ring-1 ring-inset ring-red-600/15",
 };
+
+const TONE_BAR: Record<Tone, string> = {
+  neutral: "bg-teal-500",
+  warn: "bg-amber-500",
+  danger: "bg-red-500",
+};
+
+// Counts up/down smoothly between values instead of popping — the numbers
+// update live off the websocket feed, and a hard swap every few seconds
+// reads as flicker rather than "this is live data."
+function AnimatedNumber({ value }: { value: number }) {
+  const motionValue = useMotionValue(value);
+  const spring = useSpring(motionValue, { stiffness: 140, damping: 22, mass: 0.6 });
+  const rounded = useTransform(spring, (v) => Math.round(v).toLocaleString("en-IN"));
+
+  useEffect(() => {
+    motionValue.set(value);
+  }, [value, motionValue]);
+
+  return <motion.span>{rounded}</motion.span>;
+}
 
 function Metric({
   icon,
@@ -25,29 +47,32 @@ function Metric({
 }: {
   icon: React.ReactNode;
   label: string;
-  value: string;
+  value: number;
   sub?: string;
   tone?: Tone;
   /** 0–1 share of `value` that is the severe part — a proportion bar, not a trend. */
   bar?: number;
 }) {
   return (
-    <div className="flex min-w-[150px] flex-1 items-center gap-3 px-4 py-3 first:pl-5 last:pr-5">
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${TONE_RING[tone]}`}>
+    <div className="group flex min-w-[150px] flex-1 items-center gap-3 px-4 py-3 transition-colors first:pl-5 last:pr-5 hover:bg-black/[0.015]">
+      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${TONE_RING[tone]}`}>
         {icon}
       </span>
       <div className="min-w-0 leading-tight">
         <div className="text-[10.5px] font-medium uppercase tracking-wide text-neutral-400">{label}</div>
-        <div className="text-[17px] font-semibold text-neutral-900">{value}</div>
+        <div className="text-[17px] font-semibold tabular-nums text-neutral-900">
+          <AnimatedNumber value={value} />
+        </div>
         {sub && <div className="truncate text-[10.5px] text-neutral-400">{sub}</div>}
         {/* Severity share of the total. Deliberately a proportion, not a
             sparkline — none of these endpoints returns a historical series,
             so a trend line would be drawn from nothing. */}
         {bar != null && (
           <div className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-neutral-100">
-            <div
-              className={`h-full rounded-full ${tone === "danger" ? "bg-red-500" : tone === "warn" ? "bg-amber-500" : "bg-teal-500"}`}
-              style={{ width: `${Math.round(Math.min(1, Math.max(0, bar)) * 100)}%` }}
+            <motion.div
+              className={`h-full rounded-full ${TONE_BAR[tone]}`}
+              animate={{ width: `${Math.round(Math.min(1, Math.max(0, bar)) * 100)}%` }}
+              transition={{ duration: 0.5, ease: "easeOut" }}
             />
           </div>
         )}
@@ -91,7 +116,7 @@ export function TopMetrics() {
       <Metric
         icon={<IconTriangleAlert className="h-4 w-4" />}
         label="Active disruptions"
-        value={String(stats.active)}
+        value={stats.active}
         sub={stats.critical ? `${stats.critical} critical` : "none critical"}
         tone={stats.critical ? "danger" : "neutral"}
         bar={stats.active ? stats.critical / stats.active : 0}
@@ -99,7 +124,7 @@ export function TopMetrics() {
       <Metric
         icon={<IconGauge className="h-4 w-4" />}
         label="Live alerts"
-        value={String(alerts.length)}
+        value={alerts.length}
         sub={stats.severeAlerts ? `${stats.severeAlerts} critical+` : "all routine"}
         tone={stats.severeAlerts ? "warn" : "neutral"}
         bar={alerts.length ? stats.severeAlerts / alerts.length : 0}
@@ -107,21 +132,21 @@ export function TopMetrics() {
       <Metric
         icon={<IconRoute className="h-4 w-4" />}
         label="Awaiting review"
-        value={String(pendingReports)}
+        value={pendingReports}
         sub="field reports"
         tone={pendingReports ? "warn" : "neutral"}
       />
       <Metric
         icon={<IconPackage className="h-4 w-4" />}
         label="Zones cut off"
-        value={String(stats.cutOff)}
+        value={stats.cutOff}
         sub={stats.lowStock ? `${stats.lowStock} under 3 days stock` : `${supplyGaps.length} gaps tracked`}
         tone={stats.cutOff ? "danger" : stats.lowStock ? "warn" : "neutral"}
       />
       <Metric
         icon={<IconTruck className="h-4 w-4" />}
         label="Fleet"
-        value={String(vehicles.length)}
+        value={vehicles.length}
         sub={`${stats.onTrip} on trip`}
         bar={vehicles.length ? stats.onTrip / vehicles.length : 0}
       />
