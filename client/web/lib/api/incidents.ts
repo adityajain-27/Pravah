@@ -87,6 +87,9 @@ export interface RerouteBatchResult {
     vehicle_id: number | null;
     reg_no?: string;
     status: "rerouted" | "failed" | "skipped";
+    // For "rerouted": a human-readable "<Disruption type> disruption
+    // blocking the previous route" (incidents.service.js). For "failed"/
+    // "skipped": the failure reason. Same field, different origin.
     reason?: string;
     distance_km?: number | null;
     duration_minutes?: number | null;

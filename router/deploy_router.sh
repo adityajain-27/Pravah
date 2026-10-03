@@ -56,7 +56,21 @@ echo "============================================================"
 sudo docker compose -f osrm/docker-compose.yml --profile tools run --rm osrm-customize
 
 echo "============================================================"
-echo "  6. Starting Live OSRM Daemon (osrm-routed on Port 5000)"
+echo "  6. Starting nginx (proxies router.pravah-ner.tech -> :8080)"
+echo "============================================================"
+# Bind-mounted straight from the repo checkout, not a bare host file — a
+# host file at e.g. /home/ubuntu/nginx/router.conf isn't tracked anywhere
+# and gets silently lost on a fresh box. client_max_body_size in this conf
+# matters: the disruption speed-override webhook payload is one row per
+# real OSRM graph edge (see incidents.repository.js#findAllNonUnitSpeedSegments),
+# which can be 20k+ edges / several MB, well past nginx's 1MB default.
+sudo docker rm -f pravah-nginx 2>/dev/null || true
+sudo docker run -d --name pravah-nginx --network host --restart unless-stopped \
+  -v "$(pwd)/nginx/router.conf:/etc/nginx/conf.d/router.conf:ro" \
+  nginx:stable
+
+echo "============================================================"
+echo "  7. Starting Live OSRM Daemon (osrm-routed on Port 5000)"
 echo "============================================================"
 sudo docker compose -f osrm/docker-compose.yml up -d osrm-routed
 
@@ -64,7 +78,7 @@ echo "Waiting for router service to become healthy..."
 sleep 3
 
 echo "============================================================"
-echo "  7. Self-Test & Verification"
+echo "  8. Self-Test & Verification"
 echo "============================================================"
 RESPONSE=$(curl -s "http://localhost:5000/nearest/v1/driving/92.0,24.0")
 echo "Health Ping Response:"

@@ -1,7 +1,10 @@
-/// Mirrors server/src/prisma/schema.prisma's UserRoleType enum in full —
-/// the app must be able to *parse* any role the server returns (e.g. from
-/// a stale token belonging to someone whose role an admin changed) even
-/// though only two of them are allowed to actually use this app.
+/// Mirrors server/src/prisma/schema.prisma's `UserRoleType` enum exactly
+/// (7 values) so a token minted for any role decodes cleanly — but this
+/// app only ever *admits* citizen/driver at login (see AuthRepository).
+/// The other five are Central Authority roles that live on the web
+/// console (server/src/modules/*.routes.js consistently gates dispatch,
+/// verification and admin actions to admin/state_officer/
+/// district_officer/pwd_engineer/logistician — never citizen or driver).
 enum UserRole {
   admin,
   stateOfficer,
@@ -28,7 +31,7 @@ enum UserRole {
       case 'citizen':
         return UserRole.citizen;
       default:
-        return UserRole.citizen;
+        throw ArgumentError('Unknown role from API: $value');
     }
   }
 
@@ -51,18 +54,22 @@ enum UserRole {
     }
   }
 
-  /// This app has exactly two logins: Truck/Convoy Driver (the `driver`
-  /// role) and Field Officer (the `citizen` role — self-registration always
-  /// forces role="citizen" server-side; there is no separate field_officer
-  /// role in the schema, so "Field Officer" is this app's name for it).
-  /// Every other role belongs to the web Command Center only — the backend
-  /// itself draws this line (deliveries.routes.js, field-report.routes.js,
-  /// gps.routes.js all gate dispatch/verification actions to the officer
-  /// roles and leave only driver+citizen able to act as a field user).
-  bool get isSupportedOnMobile => this == UserRole.driver || this == UserRole.citizen;
+  /// This app has exactly two login personas — Driver, and Field Officer
+  /// (which is `district_officer` only). The implementation plan's "Field
+  /// Officer = pwd_engineer + district_officer" turned out not to match
+  /// the backend's actual permission model: field-report.routes.js's
+  /// REPORT_VERIFIERS (the verification-queue endpoints this whole
+  /// persona's dashboard is built around) is
+  /// `[admin, state_officer, district_officer]` — pwd_engineer is
+  /// deliberately excluded there. pwd_engineer's real scope (road/bridge
+  /// condition data — infrastructure/roads, infrastructure/bridges — and
+  /// incidents.routes.js's DISRUPTION_MANAGERS) is a different job than
+  /// "review citizen/driver field reports", so it's left as a web-console
+  /// role for now rather than shipped here half-working.
+  bool get isMobileRole => this == UserRole.driver || this == UserRole.districtOfficer;
 
+  bool get isFieldOfficer => this == UserRole.districtOfficer;
   bool get isDriver => this == UserRole.driver;
-  bool get isFieldOfficer => this == UserRole.citizen;
 
   String get label {
     switch (this) {
@@ -77,11 +84,30 @@ enum UserRole {
       case UserRole.logistician:
         return 'Logistician';
       case UserRole.driver:
-        return 'Truck / Convoy Driver';
+        return 'Driver';
       case UserRole.citizen:
-        return 'Field Officer';
+        return 'Citizen';
     }
   }
+}
+
+/// The two login surfaces this app actually exposes. Not a server concept
+/// — `district_officer` and `pwd_engineer` are two different values of
+/// the same `role` column, unified into one "Field Officer" persona only
+/// on this client because they use the same dashboard and permissions
+/// here (report verification + disruption oversight).
+enum MobilePersona {
+  driver,
+  fieldOfficer;
+
+  String get label => this == MobilePersona.driver ? 'Truck / Convoy Driver' : 'Field Officer';
+
+  String get subtitle => this == MobilePersona.driver
+      ? 'Manage assigned trips and report road conditions'
+      : 'Verify field reports and monitor disruptions';
+
+  bool matches(UserRole role) =>
+      this == MobilePersona.driver ? role.isDriver : role.isFieldOfficer;
 }
 
 enum PreferredLanguage {
@@ -107,13 +133,17 @@ enum PreferredLanguage {
       case PreferredLanguage.en:
         return 'English';
       case PreferredLanguage.hi:
-        return 'हिन्दी (Hindi)';
+        return 'हिन्दी';
       case PreferredLanguage.as_:
-        return 'অসমীয়া (Assamese)';
+        return 'অসমীয়া';
     }
   }
 }
 
+/// Shaped exactly like the public user object auth.service.js#toPublicUser
+/// returns (the User row minus password_hash/otp_code_hash) plus the
+/// `reliability` field GET /auth/me adds — every field below is something
+/// the server actually sends, nothing invented on the client.
 class AppUser {
   final String id;
   final String name;
@@ -123,51 +153,65 @@ class AppUser {
   final int? districtId;
   final PreferredLanguage preferredLanguage;
   final bool isVerified;
-  final double reliability; // alpha / (alpha + beta) — /auth/me computes this server-side
   final int reportsConfirmed;
   final int reportsRejected;
+  final double? reliability; // alpha / (alpha + beta) — present on /auth/me
+  final DateTime? lastSeenAt;
 
   const AppUser({
     required this.id,
     required this.name,
     required this.role,
+    required this.preferredLanguage,
+    required this.isVerified,
+    required this.reportsConfirmed,
+    required this.reportsRejected,
     this.phone,
     this.email,
     this.districtId,
-    this.preferredLanguage = PreferredLanguage.en,
-    this.isVerified = false,
-    this.reliability = 0,
-    this.reportsConfirmed = 0,
-    this.reportsRejected = 0,
+    this.reliability,
+    this.lastSeenAt,
   });
 
   factory AppUser.fromJson(Map<String, dynamic> json) {
     return AppUser(
-      id: json['user_id'].toString(),
-      name: (json['name'] as String?) ?? 'PRAVAH user',
+      id: json['user_id'] as String,
+      name: json['name'] as String? ?? '',
       phone: json['phone'] as String?,
       email: json['email'] as String?,
-      role: UserRole.fromApi(json['role'] as String? ?? 'citizen'),
-      districtId: (json['district_id'] as num?)?.toInt(),
+      role: UserRole.fromApi(json['role'] as String),
+      districtId: json['district_id'] as int?,
       preferredLanguage: PreferredLanguage.fromApi(json['preferred_language'] as String?),
-      isVerified: (json['is_verified'] as bool?) ?? false,
-      reliability: (json['reliability'] as num?)?.toDouble() ?? 0,
-      reportsConfirmed: (json['reports_confirmed'] as num?)?.toInt() ?? 0,
-      reportsRejected: (json['reports_rejected'] as num?)?.toInt() ?? 0,
+      isVerified: json['is_verified'] as bool? ?? false,
+      reportsConfirmed: json['reports_confirmed'] as int? ?? 0,
+      reportsRejected: json['reports_rejected'] as int? ?? 0,
+      reliability: (json['reliability'] as num?)?.toDouble(),
+      lastSeenAt: json['last_seen_at'] != null
+          ? DateTime.tryParse(json['last_seen_at'] as String)
+          : null,
     );
   }
 
-  AppUser copyWith({String? name, PreferredLanguage? preferredLanguage}) => AppUser(
-        id: id,
-        name: name ?? this.name,
-        role: role,
-        phone: phone,
-        email: email,
-        districtId: districtId,
-        preferredLanguage: preferredLanguage ?? this.preferredLanguage,
-        isVerified: isVerified,
-        reliability: reliability,
-        reportsConfirmed: reportsConfirmed,
-        reportsRejected: reportsRejected,
-      );
+  AppUser copyWith({
+    String? name,
+    PreferredLanguage? preferredLanguage,
+    double? reliability,
+    int? reportsConfirmed,
+    int? reportsRejected,
+  }) {
+    return AppUser(
+      id: id,
+      name: name ?? this.name,
+      phone: phone,
+      email: email,
+      role: role,
+      districtId: districtId,
+      preferredLanguage: preferredLanguage ?? this.preferredLanguage,
+      isVerified: isVerified,
+      reportsConfirmed: reportsConfirmed ?? this.reportsConfirmed,
+      reportsRejected: reportsRejected ?? this.reportsRejected,
+      reliability: reliability ?? this.reliability,
+      lastSeenAt: lastSeenAt,
+    );
+  }
 }

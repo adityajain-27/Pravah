@@ -67,7 +67,9 @@ export function EventStream() {
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-center justify-between pl-8 text-[11px] text-neutral-400">
-                    <span>{d.zone_id != null ? `Zone ${d.zone_id}` : "Unzoned"} · {d.status}</span>
+                    <span>
+                      {d.zone_name ?? (d.zone_id != null ? `Zone ${d.zone_id}` : "Unzoned")} · {d.status}
+                    </span>
                     <span>{timeAgo(d.started_at)}</span>
                   </div>
                 </button>

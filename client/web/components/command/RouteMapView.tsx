@@ -75,6 +75,14 @@ export type RouteClickInfo = {
   label: string;
   distanceKm: number | null;
   durationH: number | null;
+  /** Shown on the OLD (pre-reroute) line's own popup, when known. */
+  previousDistanceKm?: number | null;
+  /** new - previous, only when both sides are known. */
+  distanceDeltaKm?: number | null;
+  durationDeltaH?: number | null;
+  /** "<Disruption type> disruption blocking the previous route", from the
+   *  trip_reroutes row that produced this path. */
+  reason?: string | null;
 };
 
 export type TruckClickInfo = {
@@ -180,7 +188,7 @@ export function RouteMapView({
 
   const bounds: L.LatLngBoundsLiteral = [[21.5, 88.0], [29.5, 97.5]];
   return (
-    <div className="relative h-full w-full">
+    <div data-lenis-prevent className="relative h-full w-full">
       <MapContainer
         center={origin ? [origin.lat, origin.lon] : fallbackCenter}
         zoom={origin ? 7 : 6}
@@ -272,12 +280,23 @@ export function RouteMapView({
 
         {/* The pre-reroute plan, faint and behind — only rendered once a
             reroute has actually changed the path, so before/after is
-            visible at a glance instead of the old line just disappearing. */}
+            visible at a glance instead of the old line just disappearing.
+            Clickable, same as the new-route line below, so both sides of
+            the before/after comparison can be inspected on the map. */}
         {showPlanned && (
           <Polyline
             positions={plannedGeometry!}
             pathOptions={{ color: "#94a3b8", weight: 3, opacity: 0.7, dashArray: "2 6" }}
-          />
+          >
+            <Popup>
+              <div className="text-[12px]">
+                <p className="font-semibold text-neutral-900">Previous route</p>
+                <p className="mt-1 text-neutral-600">
+                  {routeInfo?.previousDistanceKm != null ? `${routeInfo.previousDistanceKm} km` : "Distance unknown"}
+                </p>
+              </div>
+            </Popup>
+          </Polyline>
         )}
 
         {positions.length >= 2 && (
@@ -290,6 +309,18 @@ export function RouteMapView({
                     {routeInfo.distanceKm != null ? `${routeInfo.distanceKm} km` : "Distance unknown"}
                     {routeInfo.durationH != null ? ` · ${routeInfo.durationH} h drive` : ""}
                   </p>
+                  {routeInfo.distanceDeltaKm != null && (
+                    <p className="mt-1 text-neutral-600">
+                      {routeInfo.distanceDeltaKm >= 0 ? "+" : ""}
+                      {routeInfo.distanceDeltaKm} km vs. previous route
+                      {routeInfo.durationDeltaH != null
+                        ? ` · ${routeInfo.durationDeltaH >= 0 ? "+" : ""}${routeInfo.durationDeltaH} h`
+                        : ""}
+                    </p>
+                  )}
+                  {routeInfo.reason && (
+                    <p className="mt-1.5 border-t border-neutral-100 pt-1.5 text-neutral-500">{routeInfo.reason}</p>
+                  )}
                 </div>
               </Popup>
             )}

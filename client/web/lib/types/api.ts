@@ -59,6 +59,10 @@ export type Disruption = {
   type: DisruptionOrReportType;
   severity: Severity;
   status: DisruptionStatus;
+  // Populated for SACHET/IMD-sourced disruptions (CAP headline/description);
+  // null for map-click/manual and most field-report disruptions.
+  title: string | null;
+  description: string | null;
   // The real shape — a Point for report-originated disruptions, a Polygon
   // buffer for map-click/manual ones. Draw this as the affected-area
   // outline; use geom_centroid for a clickable pin.
@@ -67,6 +71,9 @@ export type Disruption = {
   // pointCoords() should be called on, never geom directly.
   geom_centroid: GeoJsonGeometry | null;
   zone_id: number | null;
+  // Joined from administrative_zones — null when zone_id is null or the
+  // zone lookup never resolved one (see incidents.repository.js).
+  zone_name: string | null;
   confidence: number | null; // 0.00 - 1.00
   confidence_breakdown?: Record<string, unknown>;
   affected_segment_ids: string[];
@@ -135,11 +142,28 @@ export type DisruptionImpact = {
 // GET /alerts — server/src/modules/alerts
 export type Alert = {
   alert_id: number;
+  // Coarse routing/notification bucket (blocked_road/high_risk/delay/
+  // district_cutoff) — NOT the hazard description. Prefer disruption_type
+  // for display; fall back to this only when disruption_type is null
+  // (e.g. an ML-ingested alert with no linked Disruption yet).
   type: AlertType;
   severity: AlertSeverity;
   disruption_id: number | null;
+  // Joined from disruptions — the actual hazard (landslide/flood/
+  // road_damage/...). Null when disruption_id is null.
+  disruption_type: DisruptionOrReportType | null;
+  // Joined from disruptions — SACHET/IMD's headline + full CAP description,
+  // and the underlying disruption's own timing. Null when disruption_id is
+  // null or the source never had this level of detail (e.g. ML ingest).
+  disruption_title: string | null;
+  disruption_description: string | null;
+  disruption_started_at: string | null;
+  disruption_expected_clear_at: string | null;
   trip_id: number | null;
   zone_id: number | null;
+  // Joined from administrative_zones — null when zone_id is null or
+  // unresolved at ingest time.
+  zone_name: string | null;
   geom: GeoJsonGeometry | null;
   created_at: string;
 };
@@ -269,6 +293,26 @@ export type Trip = {
     status: ShipmentStatus;
   } | null;
   driver?: Driver | null;
+};
+
+// GET /deliveries/:id/reroutes -> incidents.service.js#getTripReroutes.
+// One row per reroute, most recent first — the true immediately-prior path
+// for a trip that's been rerouted more than once, since Trip.current_route_geom
+// only ever holds the LATEST reroute (it's overwritten in place).
+export type TripReroute = {
+  reroute_id: number;
+  trip_id: number;
+  disruption_id: number | null;
+  previous_route_geom: GeoJsonGeometry | null;
+  new_route_geom: GeoJsonGeometry | null;
+  previous_distance_km: number | null;
+  new_distance_km: number | null;
+  // null on a trip's first-ever reroute — no duration was ever stored for
+  // the original dispatch-time plan (only eta, which isn't the raw number).
+  previous_duration_s: number | null;
+  new_duration_s: number | null;
+  reason: string | null;
+  created_at: string;
 };
 
 // Socket.IO "gps:update" payload — server/src/modules/gps
@@ -463,8 +507,12 @@ export type NotificationRow = {
     type: AlertType;
     severity: AlertSeverity;
     disruption_id: number | null;
+    // Flattened server-side from the joined disruption/zone — see
+    // notification.service.js#presentRow. Same meaning as on Alert.
+    disruption_type: DisruptionOrReportType | null;
     trip_id: number | null;
     zone_id: number | null;
+    zone_name: string | null;
     created_at: string;
   } | null;
 };

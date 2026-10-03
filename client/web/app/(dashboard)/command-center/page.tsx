@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { motion } from "framer-motion";
 import { useDashboardStore } from "@/store/dashboardStore";
 import { CommandNav } from "@/components/command/CommandNav";
 import { TopMetrics } from "@/components/command/TopMetrics";
@@ -11,6 +12,19 @@ import { CommandMap } from "@/components/command/CommandMap";
 import { IntelligenceDrawer } from "@/components/command/IntelligenceDrawer";
 import { SupplyGapPanel } from "@/components/command/SupplyGapPanel";
 import { BottleneckPanel } from "@/components/command/BottleneckPanel";
+
+// A quick staggered reveal for the flagship screen's three zones (metrics,
+// map row, bottom strip) on first paint only — PageTransition in the layout
+// already fades the whole route in on navigation, this just sequences what's
+// *inside* this one page so it doesn't all pop in at once.
+const stagger = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.08 } },
+};
+const riseIn = {
+  hidden: { opacity: 0, y: 10 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: "easeOut" as const } },
+};
 
 export default function CommandCenterPage() {
   const connect = useDashboardStore((s) => s.connect);
@@ -34,12 +48,22 @@ export default function CommandCenterPage() {
           overflow-y-auto because the bottom strip pushes the page past the
           viewport — the old layout was viewport-locked with nothing below
           the map to scroll to. */}
-      <div className="scrollbar-thin relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 lg:px-6 lg:pb-6">
-        <TopMetrics />
+      <motion.div
+        variants={stagger}
+        initial="hidden"
+        animate="show"
+        className="scrollbar-thin relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 lg:px-6 lg:pb-6"
+      >
+        <motion.div variants={riseIn}>
+          <TopMetrics />
+        </motion.div>
 
         {/* The map gets the most pixels — it's the thing an officer reads
             first. EventStream left, confidence/alerts right. */}
-        <div className="grid min-h-0 grid-cols-1 gap-3 lg:h-[calc(100dvh-19rem)] lg:min-h-[420px] lg:grid-cols-[280px_1fr_300px]">
+        <motion.div
+          variants={riseIn}
+          className="grid min-h-0 grid-cols-1 gap-3 lg:h-[calc(100dvh-19rem)] lg:min-h-[420px] lg:grid-cols-[280px_1fr_300px]"
+        >
           <div className="hidden min-h-0 lg:block">
             <EventStream />
           </div>
@@ -49,24 +73,26 @@ export default function CommandCenterPage() {
           <div className="hidden min-h-0 lg:block">
             <IntelligencePanel />
           </div>
-        </div>
+        </motion.div>
 
         {/* Bottom strip: the two situational-awareness reads plus the fleet
             roster. Compact mode caps each at 6 rows — the full lists live on
             /situational-awareness. */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <motion.div variants={riseIn} className="grid grid-cols-1 gap-3 lg:grid-cols-2">
           <div className="max-h-[300px] min-h-[220px]">
             <SupplyGapPanel gaps={supplyGaps} compact />
           </div>
           <div className="max-h-[300px] min-h-[220px]">
             <BottleneckPanel bottlenecks={bottlenecks} compact />
           </div>
-        </div>
+        </motion.div>
 
-        <ConvoyStrip />
+        <motion.div variants={riseIn}>
+          <ConvoyStrip />
+        </motion.div>
 
         <IntelligenceDrawer />
-      </div>
+      </motion.div>
     </div>
   );
 }

@@ -1,8 +1,6 @@
-import 'package:latlong2/latlong.dart';
-import '../utils/geojson.dart';
-
-/// Matches deliveries.validation.js#TRIP_STATUSES exactly — the only four
-/// values PATCH /trips/:id/status accepts.
+/// Mirrors the Prisma `TripStatus` enum (schema.prisma) exactly — these
+/// are the only four values the server ever sends or accepts on
+/// PATCH /trips/:id/status.
 enum TripStatus {
   assigned,
   inTransit,
@@ -11,6 +9,8 @@ enum TripStatus {
 
   static TripStatus fromApi(String value) {
     switch (value) {
+      case 'assigned':
+        return TripStatus.assigned;
       case 'in_transit':
         return TripStatus.inTransit;
       case 'delayed':
@@ -18,20 +18,20 @@ enum TripStatus {
       case 'delivered':
         return TripStatus.delivered;
       default:
-        return TripStatus.assigned;
+        throw ArgumentError('Unknown trip status from API: $value');
     }
   }
 
   String get apiValue {
     switch (this) {
+      case TripStatus.assigned:
+        return 'assigned';
       case TripStatus.inTransit:
         return 'in_transit';
       case TripStatus.delayed:
         return 'delayed';
       case TripStatus.delivered:
         return 'delivered';
-      case TripStatus.assigned:
-        return 'assigned';
     }
   }
 
@@ -47,162 +47,186 @@ enum TripStatus {
         return 'Delivered';
     }
   }
-
-  bool get isTerminal => this == TripStatus.delivered;
-
-  /// What a driver can legally move a trip to next — deliveries.service.js
-  /// only refuses a change once a trip is already "delivered"; every other
-  /// transition is server-accepted, but these are the sane operator moves
-  /// this UI offers (skipping, say, delayed -> assigned, which would be a
-  /// confusing thing to let a driver tap).
-  List<TripStatus> get nextActions {
-    switch (this) {
-      case TripStatus.assigned:
-        return [TripStatus.inTransit];
-      case TripStatus.inTransit:
-        return [TripStatus.delayed, TripStatus.delivered];
-      case TripStatus.delayed:
-        return [TripStatus.inTransit, TripStatus.delivered];
-      case TripStatus.delivered:
-        return const [];
-    }
-  }
 }
 
-class GeoPointModel {
-  final double lat;
-  final double lng;
-  const GeoPointModel(this.lat, this.lng);
-
-  factory GeoPointModel.fromJson(Map<String, dynamic> json) =>
-      GeoPointModel((json['lat'] as num).toDouble(), (json['lng'] as num).toDouble());
-
-  LatLng get latLng => LatLng(lat, lng);
+/// Mirrors the Prisma `CommodityType` enum. Kept as a raw pass-through
+/// string→label map rather than a closed enum: the server is the source
+/// of truth and a new commodity type should render (with its raw value)
+/// rather than crash an old client build.
+String commodityLabel(String raw) {
+  return raw
+      .split('_')
+      .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+      .join(' ');
 }
 
-class TripGpsPing {
-  final String id;
-  final int? tripId;
-  final int? vehicleId;
-  final DateTime ts;
-  final LatLng? position;
-  final double? speedKmh;
-  final String eventType;
+class TripShipment {
+  final int id;
+  final String commodityType;
+  final String? priority;
+  final double? quantity;
+  final String status;
 
-  const TripGpsPing({
+  const TripShipment({
     required this.id,
-    this.tripId,
-    this.vehicleId,
-    required this.ts,
-    this.position,
-    this.speedKmh,
-    required this.eventType,
+    required this.commodityType,
+    required this.status,
+    this.priority,
+    this.quantity,
   });
 
-  factory TripGpsPing.fromJson(Map<String, dynamic> json) {
-    return TripGpsPing(
-      id: json['id'].toString(),
-      tripId: (json['trip_id'] as num?)?.toInt(),
-      vehicleId: (json['vehicle_id'] as num?)?.toInt(),
-      ts: DateTime.tryParse(json['ts']?.toString() ?? '') ?? DateTime.now(),
-      position: GeoJson.point(json['geom']),
-      speedKmh: (json['speed_kmh'] as num?)?.toDouble(),
-      eventType: (json['event_type'] as String?) ?? 'moving',
+  factory TripShipment.fromJson(Map<String, dynamic> json) {
+    return TripShipment(
+      id: json['shipment_id'] as int,
+      commodityType: json['commodity_type'] as String,
+      priority: json['priority'] as String?,
+      quantity: (json['quantity'] as num?)?.toDouble(),
+      status: json['status'] as String,
     );
   }
 }
 
-/// Matches deliveries.service.js#present's shaped response for a Trip row —
-/// the server has already flattened BigInt ids to strings, parsed geometry
-/// GeoJSON, and joined in the shipment's origin/destination place names.
+class TripVehicle {
+  final int id;
+  final String regNo;
+  final String type;
+
+  const TripVehicle({required this.id, required this.regNo, required this.type});
+
+  factory TripVehicle.fromJson(Map<String, dynamic> json) {
+    return TripVehicle(
+      id: json['vehicle_id'] as int,
+      regNo: json['reg_no'] as String,
+      type: json['type'] as String,
+    );
+  }
+}
+
+class TripEndpoint {
+  final double lat;
+  final double lng;
+  const TripEndpoint({required this.lat, required this.lng});
+
+  factory TripEndpoint.fromJson(Map<String, dynamic> json) =>
+      TripEndpoint(lat: (json['lat'] as num).toDouble(), lng: (json['lng'] as num).toDouble());
+}
+
+/// A single [lat, lng] point on the server-computed route line.
+/// Deliberately a plain value (not latlong2's LatLng) so this model has no
+/// dependency on the maps package — live_map_screen.dart converts it.
+class RoutePoint {
+  final double lat;
+  final double lng;
+  const RoutePoint(this.lat, this.lng);
+}
+
+/// Parses `planned_route_geom` — a GeoJSON LineString
+/// (`{type:"LineString", coordinates:[[lng,lat],...]}`) written by
+/// deliveries.repository.js and read back via ST_AsGeoJSON. Coordinates
+/// are [lng, lat] per the GeoJSON spec, so they're flipped here once,
+/// centrally, instead of by every screen that wants the route.
+List<RoutePoint> _parsePlannedRoute(dynamic geom) {
+  if (geom is! Map<String, dynamic>) return const [];
+  final coords = geom['coordinates'];
+  if (coords is! List) return const [];
+  return coords
+      .whereType<List>()
+      .where((pair) => pair.length >= 2)
+      .map((pair) => RoutePoint((pair[1] as num).toDouble(), (pair[0] as num).toDouble()))
+      .toList();
+}
+
+/// Matches TRIP_INCLUDE in deliveries.repository.js exactly: shipment,
+/// vehicle (with current_driver), driver — plus the enrichment
+/// deliveries.service.js#present adds on top (origin/destination place
+/// names + coordinates from repo.findTripEndpoints, and distance_km from
+/// repo.findPlannedRoutes) on every list/get/create/status-update
+/// response. Each present/null the same way the server sends it.
 class Trip {
   final int id;
-  final int? shipmentId;
-  final int? vehicleId;
-  final String? driverId;
   final TripStatus status;
+  final TripShipment? shipment;
+  final TripVehicle? vehicle;
+  final String? originName;
+  final String? destinationName;
+  final TripEndpoint? origin;
+  final TripEndpoint? destination;
+  final double? distanceKm;
   final DateTime? scheduledDepartureAt;
   final DateTime? eta;
   final DateTime? etaP90;
   final DateTime? actualArrivedAt;
-  final String? originName;
-  final String? destinationName;
-  final GeoPointModel? origin;
-  final GeoPointModel? destination;
-  final double? distanceKm;
-  final List<LatLng> plannedRoute;
-  final List<LatLng> currentRoute;
-  final TripGpsPing? latestGpsPing;
+  final List<RoutePoint> plannedRoute;
 
   const Trip({
     required this.id,
-    this.shipmentId,
-    this.vehicleId,
-    this.driverId,
     required this.status,
-    this.scheduledDepartureAt,
-    this.eta,
-    this.etaP90,
-    this.actualArrivedAt,
+    this.shipment,
+    this.vehicle,
     this.originName,
     this.destinationName,
     this.origin,
     this.destination,
     this.distanceKm,
+    this.scheduledDepartureAt,
+    this.eta,
+    this.etaP90,
+    this.actualArrivedAt,
     this.plannedRoute = const [],
-    this.currentRoute = const [],
-    this.latestGpsPing,
   });
 
-  String get routeLabel {
-    if (originName != null && destinationName != null) return '$originName → $destinationName';
-    return originName ?? destinationName ?? 'Trip #$id';
-  }
-
   factory Trip.fromJson(Map<String, dynamic> json) {
-    DateTime? parseDate(dynamic v) => v == null ? null : DateTime.tryParse(v.toString());
     return Trip(
-      id: (json['trip_id'] as num).toInt(),
-      shipmentId: (json['shipment_id'] as num?)?.toInt(),
-      vehicleId: (json['vehicle_id'] as num?)?.toInt(),
-      driverId: json['driver_id'] as String?,
-      status: TripStatus.fromApi(json['status'] as String? ?? 'assigned'),
-      scheduledDepartureAt: parseDate(json['scheduled_departure_at']),
-      eta: parseDate(json['eta']),
-      etaP90: parseDate(json['eta_p90']),
-      actualArrivedAt: parseDate(json['actual_arrived_at']),
+      id: json['trip_id'] as int,
+      status: TripStatus.fromApi(json['status'] as String),
+      shipment: json['shipment'] != null
+          ? TripShipment.fromJson(json['shipment'] as Map<String, dynamic>)
+          : null,
+      vehicle: json['vehicle'] != null
+          ? TripVehicle.fromJson(json['vehicle'] as Map<String, dynamic>)
+          : null,
       originName: json['origin_name'] as String?,
       destinationName: json['destination_name'] as String?,
-      origin: json['origin'] != null ? GeoPointModel.fromJson(json['origin'] as Map<String, dynamic>) : null,
-      destination: json['destination'] != null
-          ? GeoPointModel.fromJson(json['destination'] as Map<String, dynamic>)
-          : null,
+      origin: json['origin'] != null ? TripEndpoint.fromJson(json['origin'] as Map<String, dynamic>) : null,
+      destination:
+          json['destination'] != null ? TripEndpoint.fromJson(json['destination'] as Map<String, dynamic>) : null,
       distanceKm: (json['distance_km'] as num?)?.toDouble(),
-      plannedRoute: GeoJson.lineString(json['planned_route_geom']),
-      currentRoute: GeoJson.lineString(json['current_route_geom']),
-      latestGpsPing: json['latest_gps_ping'] != null
-          ? TripGpsPing.fromJson(json['latest_gps_ping'] as Map<String, dynamic>)
+      scheduledDepartureAt: json['scheduled_departure_at'] != null
+          ? DateTime.tryParse(json['scheduled_departure_at'] as String)
           : null,
+      eta: json['eta'] != null ? DateTime.tryParse(json['eta'] as String) : null,
+      etaP90: json['eta_p90'] != null ? DateTime.tryParse(json['eta_p90'] as String) : null,
+      actualArrivedAt: json['actual_arrived_at'] != null
+          ? DateTime.tryParse(json['actual_arrived_at'] as String)
+          : null,
+      plannedRoute: _parsePlannedRoute(json['planned_route_geom']),
     );
   }
 
-  Trip copyWithStatus(TripStatus newStatus) => Trip(
-        id: id,
-        shipmentId: shipmentId,
-        vehicleId: vehicleId,
-        driverId: driverId,
-        status: newStatus,
-        scheduledDepartureAt: scheduledDepartureAt,
-        eta: eta,
-        etaP90: etaP90,
-        actualArrivedAt: actualArrivedAt,
-        originName: originName,
-        destinationName: destinationName,
-        origin: origin,
-        destination: destination,
-        distanceKm: distanceKm,
-        plannedRoute: plannedRoute,
-        currentRoute: currentRoute,
-        latestGpsPing: latestGpsPing,
-      );
+  /// Prefers the real route ("Guwahati → Dibrugarh") once
+  /// findTripEndpoints has resolved place names; falls back to
+  /// commodity+vehicle only for a trip whose shipment has no geocoded
+  /// endpoints yet (endpointRow null server-side).
+  String get label {
+    if (originName != null && destinationName != null) return '$originName → $destinationName';
+    if (destinationName != null) return 'To $destinationName';
+    final commodity = shipment != null ? commodityLabel(shipment!.commodityType) : 'Shipment';
+    final vehicleTag = vehicle != null ? ' · ${vehicle!.regNo}' : '';
+    return '$commodity #${shipment?.id ?? id}$vehicleTag';
+  }
+
+  /// Next status a driver can move this trip to via the swipe action, or
+  /// null once it's terminal — mirrors the only transitions the driver
+  /// flow is meant to drive (assigned → in_transit → delivered).
+  TripStatus? get nextStatus {
+    switch (status) {
+      case TripStatus.assigned:
+        return TripStatus.inTransit;
+      case TripStatus.inTransit:
+      case TripStatus.delayed:
+        return TripStatus.delivered;
+      case TripStatus.delivered:
+        return null;
+    }
+  }
 }

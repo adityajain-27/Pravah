@@ -34,6 +34,16 @@ function escalateOne(status) {
   return next ?? status;
 }
 
+// "landslide" -> "Landslide", "bridge_damage" -> "Bridge Damage" — used only
+// for the human-readable reroute reason string below, nowhere else in this
+// file needs a display label.
+function titleize(s) {
+  return String(s)
+    .split("_")
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(" ");
+}
+
 function ladderStatusFor(disruption) {
   const step = LADDER.find((l) => disruption.confidence >= l.min);
   let status = step.status;
@@ -109,6 +119,7 @@ function maybeAutoReroute(disruption_id, newlyImpassableSegmentIds) {
       return rerouteTrucksNearDisruption(disruption_id, {
         ...point,
         segmentIds: newlyImpassableSegmentIds,
+        disruptionType: disruption.type,
       }).then((result) => {
         logger.info({ disruption_id, ...result }, "Auto-reroute triggered: disruption crossed into impassable");
         emitRerouteBatchComplete(disruption_id, result, disruption.zone_id);
@@ -323,6 +334,28 @@ export async function getImpact(disruption_id) {
   };
 }
 
+// GET /deliveries/:id/reroutes (deliveries.controller.js calls straight into
+// this service — cross-module call, same pattern field-report.service.js
+// uses to call ingestReport). The old-vs-new path overlay on both maps
+// reads this instead of only ever comparing against the trip's original
+// planned_route_geom, which is stale after a second reroute.
+export async function getTripReroutes(trip_id) {
+  const rows = await repo.findReroutesForTrip(trip_id);
+  return rows.map((r) => ({
+    reroute_id: r.reroute_id,
+    trip_id: r.trip_id,
+    disruption_id: r.disruption_id,
+    previous_route_geom: r.previous_route_geom ? JSON.parse(r.previous_route_geom) : null,
+    new_route_geom: r.new_route_geom ? JSON.parse(r.new_route_geom) : null,
+    previous_distance_km: r.previous_distance_km,
+    new_distance_km: r.new_distance_km,
+    previous_duration_s: r.previous_duration_s,
+    new_duration_s: r.new_duration_s,
+    reason: r.reason,
+    created_at: r.created_at,
+  }));
+}
+
 /**
  * Finds every active/in-transit truck near a disruption and reroutes each
  * one, 1 by 1, via OSRM — extracted from createDisruptionAndRerouteTrucks
@@ -339,7 +372,10 @@ export async function getImpact(disruption_id) {
  * reroute and the impact panel agree on which trucks are "near" this
  * disruption.
  */
-export async function rerouteTrucksNearDisruption(disruption_id, { lon, lat, bufferM = IMPACT_BUFFER_M, segmentIds = [] }) {
+export async function rerouteTrucksNearDisruption(
+  disruption_id,
+  { lon, lat, bufferM = IMPACT_BUFFER_M, segmentIds = [], disruptionType = null },
+) {
   const affectedTrips = await repo.findTrucksOnSegments(prisma, segmentIds, { lon, lat, bufferM });
   logger.info({ disruption_id, affectedTrucksCount: affectedTrips.length }, "Found trucks near disruption for reroute");
 
@@ -441,11 +477,42 @@ export async function rerouteTrucksNearDisruption(disruption_id, { lon, lat, buf
       if (bestRoute) {
         const nodeIds = (bestRoute.legs ?? []).flatMap((leg) => leg.annotation?.nodes ?? []);
         const newSegmentIds = await repo.matchOsmNodesToSegments(prisma, nodeIds);
+        const newDistanceKm = bestRoute.distance != null ? +(bestRoute.distance / 1000).toFixed(2) : null;
+        const newDurationS = bestRoute.duration != null ? Math.round(bestRoute.duration) : null;
 
         const rerouteRecord = await repo.updateTripReroute(prisma, trip.trip_id, {
           geometry: bestRoute.geometry,
           segmentIds: newSegmentIds,
-          duration_s: bestRoute.duration != null ? Math.round(bestRoute.duration) : null,
+          duration_s: newDurationS,
+        });
+
+        // The truck's actual path immediately before THIS reroute — current
+        // wins over planned since a trip already on its second reroute has
+        // current_route_geom as the road it's really driving, not the stale
+        // original plan. previousDurationS only exists once a prior
+        // trip_reroutes row does (nothing upstream of a trip's first
+        // reroute ever stored a real duration for the original plan).
+        const previousGeometry = trip.current_route_geom
+          ? JSON.parse(trip.current_route_geom)
+          : trip.planned_route_geom
+            ? JSON.parse(trip.planned_route_geom)
+            : null;
+        const previousDistanceKm = trip.current_route_geom ? trip.current_distance_km : trip.distance_km;
+        const priorReroute = await repo.findLatestRerouteForTrip(prisma, trip.trip_id);
+        const reason = disruptionType
+          ? `${titleize(disruptionType)} disruption blocking the previous route`
+          : "Disruption detected on the previous route";
+
+        await repo.createRerouteHistory(prisma, {
+          trip_id: trip.trip_id,
+          disruption_id,
+          previousGeometry,
+          previousDistanceKm,
+          previousDurationS: priorReroute?.new_duration_s ?? null,
+          newGeometry: bestRoute.geometry,
+          newDistanceKm,
+          newDurationS,
+          reason,
         });
 
         // Notify driver / dashboard
@@ -471,9 +538,10 @@ export async function rerouteTrucksNearDisruption(disruption_id, { lon, lat, buf
           destination: destLoc,
           previous_segments_count: trip.planned_segment_ids?.length || 0,
           new_segments_count: newSegmentIds.length,
-          distance_km: bestRoute.distance != null ? +(bestRoute.distance / 1000).toFixed(2) : null,
-          duration_minutes: bestRoute.duration != null ? +(bestRoute.duration / 60).toFixed(1) : null,
+          distance_km: newDistanceKm,
+          duration_minutes: newDurationS != null ? +(newDurationS / 60).toFixed(1) : null,
           eta: rerouteRecord.eta,
+          reason,
           status: "rerouted",
         });
       } else {
@@ -671,6 +739,7 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
     lat: centerPoint.lat,
     bufferM,
     segmentIds: impactedSegmentIds,
+    disruptionType: disruption.type,
   })
     .then((result) => {
       emitRerouteBatchComplete(disruption.disruption_id, result, disruption.zone_id);

@@ -1,52 +1,34 @@
 import 'package:dio/dio.dart';
 
-/// Reshapes the server's `{ ok:false, error:{ code, message, details } }`
-/// envelope (server/src/shared/errors/app.error.js /
-/// middleware/error.middleware.js) into something screens can switch on by
-/// `code` and show `message` for, instead of every call site parsing
-/// DioException.response?.data by hand.
+/// Every error the server sends back is `{ ok: false, error: { code,
+/// message, details? } }` — see shared/errors/app.error.js and
+/// middleware/error.middleware.js. This turns that (or a raw network
+/// failure) into one typed shape the UI can switch on, instead of poking
+/// at DioException internals in every screen.
 class ApiException implements Exception {
   final String code;
   final String message;
   final int? statusCode;
-  final dynamic details;
 
-  const ApiException({
-    required this.code,
-    required this.message,
-    this.statusCode,
-    this.details,
-  });
+  const ApiException({required this.code, required this.message, this.statusCode});
 
-  /// True for the specific case the UI usually needs to special-case:
-  /// no network / server unreachable, vs. a real error response.
-  bool get isNetworkError => statusCode == null;
-
-  factory ApiException.fromDioException(DioException e) {
+  factory ApiException.fromDioError(DioException e) {
     final data = e.response?.data;
     if (data is Map && data['error'] is Map) {
-      final err = data['error'] as Map;
+      final error = data['error'] as Map;
       return ApiException(
-        code: (err['code'] as String?) ?? 'UNKNOWN',
-        message: (err['message'] as String?) ?? 'Something went wrong',
+        code: (error['code'] as String?) ?? 'UNKNOWN',
+        message: (error['message'] as String?) ?? 'Something went wrong',
         statusCode: e.response?.statusCode,
-        details: err['details'],
       );
     }
-
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
-        return const ApiException(
-          code: 'TIMEOUT',
-          message: 'The connection timed out. Check your network and try again.',
-        );
+        return const ApiException(code: 'TIMEOUT', message: 'The connection timed out. Try again.');
       case DioExceptionType.connectionError:
-        return const ApiException(
-          code: 'NO_CONNECTION',
-          message: 'No connection to the server. Your work will sync once you\'re back online.',
-        );
+        return const ApiException(code: 'OFFLINE', message: 'No connection to the server.');
       default:
         return ApiException(
           code: 'UNKNOWN',
@@ -56,20 +38,8 @@ class ApiException implements Exception {
     }
   }
 
+  bool get isAuthError => statusCode == 401;
+
   @override
-  String toString() => 'ApiException($code): $message';
-}
-
-/// Unwraps the server's `{ ok:true, data, meta? }` envelope.
-class Envelope<T> {
-  final T data;
-  final Map<String, dynamic>? meta;
-  const Envelope(this.data, this.meta);
-
-  factory Envelope.fromResponse(
-    Map<String, dynamic> json,
-    T Function(dynamic) fromData,
-  ) {
-    return Envelope(fromData(json['data']), json['meta'] as Map<String, dynamic>?);
-  }
+  String toString() => message;
 }

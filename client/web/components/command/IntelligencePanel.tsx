@@ -2,6 +2,7 @@
 
 import { useDashboardStore } from "@/store/dashboardStore";
 import { IconSparkles, IconSignal } from "@/components/command/icons";
+import { timeAgo } from "@/lib/format";
 
 // Network-resilience score and isolated-node count were fake FastAPI
 // digital-twin fields (GET /digital-twin/resilience, /isolated-nodes) —
@@ -12,6 +13,8 @@ import { IconSparkles, IconSignal } from "@/components/command/icons";
 export function IntelligencePanel() {
   const alerts = useDashboardStore((s) => s.alerts);
   const fieldReports = useDashboardStore((s) => s.fieldReports);
+  const selectedDisruptionId = useDashboardStore((s) => s.selectedDisruptionId);
+  const selectDisruption = useDashboardStore((s) => s.selectDisruption);
   // The heading count is the server's, since fieldReports now holds whatever
   // filter the verification queue last set — the loaded page may contain no
   // pending rows at all while pending reports exist.
@@ -32,13 +35,64 @@ export function IntelligencePanel() {
           {alerts.length === 0 && (
             <li className="px-2 py-3 text-center text-[11.5px] text-neutral-400">No alerts right now.</li>
           )}
-          {alerts.slice(0, 8).map((a) => (
-            <li key={a.alert_id} className="rounded-lg bg-neutral-50/60 px-2.5 py-2 text-[11.5px] text-neutral-600">
-              <span className="font-medium capitalize text-neutral-800">{a.type.replace(/_/g, " ")}</span>
-              <span className="ml-1.5 text-neutral-400">· {a.severity}</span>
-              {a.zone_id != null && <span className="ml-1.5 text-neutral-400">· zone {a.zone_id}</span>}
-            </li>
-          ))}
+          {alerts.slice(0, 8).map((a) => {
+            // disruption_type is the real hazard (landslide/flood/road_damage/...);
+            // a.type is the coarse routing bucket (high_risk/blocked_road/delay/
+            // district_cutoff) and only shown when there's no linked disruption
+            // to describe it better — otherwise every hazard in that bucket
+            // reads identically.
+            const label = a.disruption_type ?? a.type;
+            // Only clickable when there's a disruption to open — an
+            // ML-ingested alert with no disruption_id has nothing for
+            // IntelligenceDrawer to show, so it stays a plain row instead
+            // of a dead-end button. Same mechanism EventStream already
+            // uses (dashboardStore.selectDisruption), so clicking here
+            // opens the exact same detail drawer.
+            const clickable = a.disruption_id != null;
+            const isSelected = clickable && a.disruption_id === selectedDisruptionId;
+            // disruption_title/description only exist for SACHET/IMD-sourced
+            // disruptions (the CAP headline/description) — most map-click and
+            // field-report disruptions have neither, so both are optional.
+            const detailText = a.disruption_title ?? a.disruption_description;
+            const content = (
+              <>
+                <div className="flex items-baseline justify-between gap-2">
+                  <span>
+                    <span className="font-medium capitalize text-neutral-800">{label.replace(/_/g, " ")}</span>
+                    <span className="ml-1.5 text-neutral-400">· {a.severity}</span>
+                    {a.zone_name != null ? (
+                      <span className="ml-1.5 text-neutral-400">· {a.zone_name}</span>
+                    ) : (
+                      a.zone_id != null && <span className="ml-1.5 text-neutral-400">· zone {a.zone_id}</span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[10.5px] text-neutral-400">{timeAgo(a.created_at)}</span>
+                </div>
+                {detailText && (
+                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-neutral-500">{detailText}</p>
+                )}
+              </>
+            );
+            if (!clickable) {
+              return (
+                <li key={a.alert_id} className="rounded-lg bg-neutral-50/60 px-2.5 py-2 text-[11.5px] text-neutral-600">
+                  {content}
+                </li>
+              );
+            }
+            return (
+              <li key={a.alert_id}>
+                <button
+                  onClick={() => selectDisruption(isSelected ? null : a.disruption_id)}
+                  className={`w-full rounded-lg px-2.5 py-2 text-left text-[11.5px] transition-colors ${
+                    isSelected ? "bg-teal-50 text-neutral-700" : "bg-neutral-50/60 text-neutral-600 hover:bg-neutral-100"
+                  }`}
+                >
+                  {content}
+                </button>
+              </li>
+            );
+          })}
         </ul>
 
         <div className="border-y border-neutral-100 px-4 py-3.5">

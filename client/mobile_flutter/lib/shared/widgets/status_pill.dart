@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
+
 import '../../core/theme/app_colors.dart';
 
-enum DisruptionStatus { confirmed, predicted, unverified, monitoring, resolved }
+enum DisruptionStatus {
+  confirmed,
+  predicted,
+  unverified,
+  monitoring,
+  resolved,
+}
 
 extension DisruptionStatusX on DisruptionStatus {
   Color get color {
@@ -39,13 +46,21 @@ class StatusPill extends StatelessWidget {
   final DisruptionStatus status;
   final bool pulse;
 
-  const StatusPill({super.key, required this.status, this.pulse = false});
+  const StatusPill({
+    super.key,
+    required this.status,
+    this.pulse = false,
+  });
 
   @override
   Widget build(BuildContext context) {
     final c = status.color;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(
+        horizontal: 10,
+        vertical: 4,
+      ),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(999),
@@ -75,7 +90,10 @@ class StatusPill extends StatelessWidget {
 
 class _PulsingDot extends StatefulWidget {
   final Color color;
-  const _PulsingDot({required this.color});
+
+  const _PulsingDot({
+    required this.color,
+  });
 
   @override
   State<_PulsingDot> createState() => _PulsingDotState();
@@ -100,7 +118,9 @@ class _PulsingDotState extends State<_PulsingDot>
       animation: _controller,
       builder: (context, _) {
         final scale = 1 + (_controller.value * 0.8);
-        final opacity = (1 - _controller.value).clamp(0.0, 1.0);
+        final opacity =
+            (1 - _controller.value).clamp(0.0, 1.0);
+
         return SizedBox(
           width: 8,
           height: 8,

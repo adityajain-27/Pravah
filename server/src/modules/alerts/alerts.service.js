@@ -314,6 +314,8 @@ export async function ingestGovernmentAlert(capAlert) {
       disruption_id,
       severity: disruptionSeverity,
       expected_clear_at: capAlert.expires ? new Date(capAlert.expires) : null,
+      title: capAlert.headline ?? null,
+      description: capAlert.description ?? null,
     });
   } else {
     const created = await repo.createDisruption({
@@ -324,6 +326,8 @@ export async function ingestGovernmentAlert(capAlert) {
       source_ref,
       started_at: capAlert.effective ? new Date(capAlert.effective) : new Date(),
       expected_clear_at: capAlert.expires ? new Date(capAlert.expires) : null,
+      title: capAlert.headline ?? null,
+      description: capAlert.description ?? null,
     });
     disruption_id = created.disruption_id;
   }

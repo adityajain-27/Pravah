@@ -1,110 +1,20 @@
-/// Matches field-report.validation.js#REPORT_TYPES exactly — the only
-/// values POST /field-reports accepts (a narrower set than the full
-/// DisruptionOrReportType enum on the Disruption model itself).
-enum FieldReportType {
-  landslide,
-  flood,
-  roadDamage,
-  bridgeDamage,
-  congestion;
-
-  static FieldReportType fromApi(String value) {
-    switch (value) {
-      case 'flood':
-        return FieldReportType.flood;
-      case 'road_damage':
-        return FieldReportType.roadDamage;
-      case 'bridge_damage':
-        return FieldReportType.bridgeDamage;
-      case 'congestion':
-        return FieldReportType.congestion;
-      default:
-        return FieldReportType.landslide;
-    }
-  }
-
-  String get apiValue {
-    switch (this) {
-      case FieldReportType.roadDamage:
-        return 'road_damage';
-      case FieldReportType.bridgeDamage:
-        return 'bridge_damage';
-      case FieldReportType.congestion:
-        return 'congestion';
-      case FieldReportType.flood:
-        return 'flood';
-      case FieldReportType.landslide:
-        return 'landslide';
-    }
-  }
-
-  String get label {
-    switch (this) {
-      case FieldReportType.landslide:
-        return 'Landslide';
-      case FieldReportType.flood:
-        return 'Flood';
-      case FieldReportType.roadDamage:
-        return 'Road damage';
-      case FieldReportType.bridgeDamage:
-        return 'Bridge damage';
-      case FieldReportType.congestion:
-        return 'Congestion';
-    }
-  }
-}
-
-/// Matches field-report.validation.js#SEVERITIES.
-enum ReportSeverity {
-  low,
-  medium,
-  high,
-  critical;
-
-  static ReportSeverity fromApi(String? value) {
-    switch (value) {
-      case 'medium':
-        return ReportSeverity.medium;
-      case 'high':
-        return ReportSeverity.high;
-      case 'critical':
-        return ReportSeverity.critical;
-      default:
-        return ReportSeverity.low;
-    }
-  }
-
-  String get apiValue => name;
-
-  String get label {
-    switch (this) {
-      case ReportSeverity.low:
-        return 'Low';
-      case ReportSeverity.medium:
-        return 'Medium';
-      case ReportSeverity.high:
-        return 'High';
-      case ReportSeverity.critical:
-        return 'Critical';
-    }
-  }
-}
-
-/// Matches field-report.validation.js#REPORT_STATUSES /
-/// schema.prisma#FieldReportStatus.
+/// Prisma `FieldReportStatus` enum — the 3 values field-report.validation.js
+/// actually allows.
 enum FieldReportStatus {
   pending,
   confirmed,
   rejected;
 
-  static FieldReportStatus fromApi(String? value) {
+  static FieldReportStatus fromApi(String value) {
     switch (value) {
+      case 'pending':
+        return FieldReportStatus.pending;
       case 'confirmed':
         return FieldReportStatus.confirmed;
       case 'rejected':
         return FieldReportStatus.rejected;
       default:
-        return FieldReportStatus.pending;
+        throw ArgumentError('Unknown field report status from API: $value');
     }
   }
 
@@ -120,62 +30,92 @@ enum FieldReportStatus {
   }
 }
 
-/// Matches field-report.service.js#present's shaped response — geom
-/// flattened to lon/lat.
+/// Report types field-report.validation.js's REPORT_TYPES accepts on
+/// submit. Kept as plain strings (not an enum with a fixed switch) for the
+/// picker so the UI list and the wire value are always the exact same
+/// source of truth.
+const kFieldReportTypes = <String>[
+  'landslide',
+  'flood',
+  'road_damage',
+  'bridge_damage',
+  'congestion',
+];
+
+/// Local asset photo representing each report type, for the image-card
+/// picker on the report screen — purely a visual aid, the wire value
+/// sent to the server is still the plain string from kFieldReportTypes.
+String fieldReportTypeImage(String raw) => switch (raw) {
+      'landslide' => 'assets/images/card-landslide.jpg',
+      'flood' => 'assets/images/card-flood.jpg',
+      'road_damage' => 'assets/images/card-roaddamage.jpg',
+      'bridge_damage' => 'assets/images/card-bridge.jpg',
+      'congestion' => 'assets/images/feature-fleet.jpg',
+      _ => 'assets/images/feature-hairpin.jpg',
+    };
+
+const kFieldReportSeverities = <String>['low', 'medium', 'high', 'critical'];
+
+String fieldReportTypeLabel(String raw) => raw
+    .split('_')
+    .map((w) => w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}')
+    .join(' ');
+
+/// One row from GET /field-reports or the response to POST /field-reports
+/// — shaped exactly like field-report.service.js#present's output
+/// (geom flattened to lon/lat, everything else a plain column).
 class FieldReport {
   final int id;
   final String clientReportId;
   final String? reporterId;
+  final String type;
+  final String severity;
+  final FieldReportStatus status;
   final double? lon;
   final double? lat;
-  final String? snappedSegmentId;
   final double? gpsAccuracyM;
+  final String? snappedSegmentId;
   final double? snapDistanceM;
-  final FieldReportType type;
-  final ReportSeverity severity;
-  final String? incidentType; // AI-inferred label, set later by the ML pipeline
+  final String? note;
   final List<String> photoKeys;
   final DateTime capturedAt;
-  final FieldReportStatus status;
-  final DateTime createdAt;
-  final String? note; // client-side only — accepted on submit, not echoed back by present()
+  final DateTime? createdAt;
 
   const FieldReport({
     required this.id,
     required this.clientReportId,
+    required this.type,
+    required this.severity,
+    required this.status,
+    required this.capturedAt,
     this.reporterId,
     this.lon,
     this.lat,
-    this.snappedSegmentId,
     this.gpsAccuracyM,
+    this.snappedSegmentId,
     this.snapDistanceM,
-    required this.type,
-    required this.severity,
-    this.incidentType,
-    this.photoKeys = const [],
-    required this.capturedAt,
-    required this.status,
-    required this.createdAt,
     this.note,
+    this.photoKeys = const [],
+    this.createdAt,
   });
 
   factory FieldReport.fromJson(Map<String, dynamic> json) {
     return FieldReport(
-      id: (json['report_id'] as num).toInt(),
+      id: json['report_id'] as int,
       clientReportId: json['client_report_id'] as String,
       reporterId: json['reporter_id'] as String?,
+      type: json['type'] as String,
+      severity: json['severity'] as String,
+      status: FieldReportStatus.fromApi(json['status'] as String),
       lon: (json['lon'] as num?)?.toDouble(),
       lat: (json['lat'] as num?)?.toDouble(),
-      snappedSegmentId: json['snapped_segment_id']?.toString(),
       gpsAccuracyM: (json['gps_accuracy_m'] as num?)?.toDouble(),
+      snappedSegmentId: json['snapped_segment_id'] as String?,
       snapDistanceM: (json['snap_distance_m'] as num?)?.toDouble(),
-      type: FieldReportType.fromApi(json['type'] as String? ?? 'landslide'),
-      severity: ReportSeverity.fromApi(json['severity'] as String?),
-      incidentType: json['incident_type'] as String?,
+      note: json['note'] as String?,
       photoKeys: (json['photo_keys'] as List?)?.cast<String>() ?? const [],
-      capturedAt: DateTime.tryParse(json['captured_at']?.toString() ?? '') ?? DateTime.now(),
-      status: FieldReportStatus.fromApi(json['status'] as String?),
-      createdAt: DateTime.tryParse(json['created_at']?.toString() ?? '') ?? DateTime.now(),
+      capturedAt: DateTime.parse(json['captured_at'] as String),
+      createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
     );
   }
 }

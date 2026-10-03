@@ -40,13 +40,23 @@ export function markRead(notification_id) {
 // true}` because Alert.geom is Unsupported("geometry") — listing the
 // columns keeps the payload to what the app uses and avoids sending a
 // geometry blob to a phone that never draws it.
+//
+// alert.type/severity are the coarse routing bucket (AlertType has only
+// blocked_road/high_risk/delay/district_cutoff), not a hazard description —
+// same gap as alerts.repository.js and incidents.repository.js. Nested
+// selects on the two FK relations (disruption, zone) pull in the real
+// hazard type and a human-readable zone name so NotificationBell.tsx isn't
+// stuck rendering "High risk predicted · zone 6050" for every single alert
+// regardless of what actually happened.
 const ALERT_SELECT = {
   alert_id: true,
   type: true,
   severity: true,
   disruption_id: true,
+  disruption: { select: { type: true } },
   trip_id: true,
   zone_id: true,
+  zone: { select: { name: true } },
   created_at: true,
 };
 

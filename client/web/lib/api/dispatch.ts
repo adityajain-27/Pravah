@@ -15,7 +15,7 @@
 // user:<id> socket room and sends an FCM notification.
 
 import { http } from "@/lib/api/http";
-import type { Shipment, Trip, UserSummary, Vehicle } from "@/lib/types/api";
+import type { Shipment, Trip, TripReroute, UserSummary, Vehicle } from "@/lib/types/api";
 
 export async function fetchPendingShipments(): Promise<Shipment[]> {
   const { data } = await http.paginated<Shipment[]>("/shipments?status=pending&limit=100");
@@ -58,4 +58,11 @@ export function assignTrip(input: AssignTripInput): Promise<Trip> {
 // with no route until this re-runs the same computation server-side.
 export function retryTripRoute(tripId: number): Promise<Trip> {
   return http.post<Trip>(`/deliveries/${tripId}/retry-route`);
+}
+
+// Most-recent-first reroute ledger for a trip — the old-vs-new path overlay
+// on RouteMapView/CommandMapView reads this instead of only ever comparing
+// against trip.planned_route_geom, which is stale after a second reroute.
+export function fetchTripReroutes(tripId: number): Promise<TripReroute[]> {
+  return http.get<TripReroute[]>(`/deliveries/${tripId}/reroutes`);
 }

@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchMyNotifications, markNotificationRead } from "@/lib/api/ops";
 import { useDashboardStore } from "@/store/dashboardStore";
-import type { AlertSeverity, AlertType, NotificationRow } from "@/lib/types/api";
+import type { AlertSeverity, AlertType, DisruptionOrReportType, NotificationRow } from "@/lib/types/api";
 import { timeAgo } from "@/lib/format";
 import { IconBell, IconCheck } from "@/components/marketing/icons";
 
@@ -24,6 +24,20 @@ const ALERT_LABEL: Record<AlertType, string> = {
   high_risk: "High risk predicted",
   delay: "Delay expected",
   district_cutoff: "District cut off",
+};
+
+// Real hazard names for disruption_type — same DisruptionOrReportType enum
+// used elsewhere (IntelligencePanel, EventStream). Falls back to
+// ALERT_LABEL only when there's no linked disruption to describe.
+const DISRUPTION_LABEL: Record<DisruptionOrReportType, string> = {
+  landslide: "Landslide",
+  flood: "Flood",
+  road_damage: "Road damage",
+  bridge_damage: "Bridge damage",
+  congestion: "Congestion",
+  road_blockage: "Road blocked",
+  traffic_disruption: "Traffic disruption",
+  other: "Disruption",
 };
 
 const SEVERITY_DOT: Record<AlertSeverity, string> = {
@@ -134,7 +148,7 @@ export function NotificationBell() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-10 z-[2000] w-[320px] overflow-hidden rounded-2xl bg-white shadow-[0_16px_48px_-16px_rgba(15,35,30,0.35)] ring-1 ring-neutral-200">
+        <div className="fixed right-4 top-14 z-[2000] w-[320px] overflow-hidden rounded-2xl bg-white shadow-[0_16px_48px_-16px_rgba(15,35,30,0.35)] ring-1 ring-neutral-200">
           <div className="flex items-center justify-between border-b border-neutral-100 px-3.5 py-2.5">
             <h3 className="text-[12.5px] font-semibold text-neutral-900">
               Notifications
@@ -180,11 +194,15 @@ export function NotificationBell() {
                     />
                     <div className="min-w-0 flex-1">
                       <div className="text-[12px] font-medium text-neutral-900">
-                        {a ? (ALERT_LABEL[a.type] ?? a.type) : "Notification"}
+                        {a ? (a.disruption_type ? DISRUPTION_LABEL[a.disruption_type] : (ALERT_LABEL[a.type] ?? a.type)) : "Notification"}
                       </div>
                       <div className="mt-0.5 text-[10.5px] text-neutral-400">
                         {a?.severity && <span className="capitalize">{a.severity}</span>}
-                        {a?.zone_id != null && <span> · zone {a.zone_id}</span>}
+                        {a?.zone_name != null ? (
+                          <span> · {a.zone_name}</span>
+                        ) : (
+                          a?.zone_id != null && <span> · zone {a.zone_id}</span>
+                        )}
                         {a?.trip_id != null && <span> · trip {a.trip_id}</span>}
                         <span> · via {CHANNEL_LABEL[n.channel]}</span>
                       </div>
