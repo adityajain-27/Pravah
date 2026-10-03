@@ -119,16 +119,21 @@ def fetch_active_disruptions(db_url: str,
         from sqlalchemy import create_engine, text
         engine = create_engine(db_url)
         query = text("""
-            SELECT from_osm_node_id,
-                   to_osm_node_id,
-                   current_speed
-            FROM   segments
-            WHERE  current_speed < base_speed
+            SELECT n1.osm_node_id                                            AS from_osm_node_id,
+                   n2.osm_node_id                                            AS to_osm_node_id,
+                   GREATEST(1.0, ROUND(s.current_speed::numeric, 2))::float AS current_speed
+              FROM road_segments s
+              JOIN segment_osm_nodes n1 ON n1.segment_id = s.segment_id
+              JOIN segment_osm_nodes n2 ON n2.segment_id = s.segment_id
+                                        AND n2.seq = n1.seq + 1
+             WHERE s.current_speed IS NOT NULL
+               AND s.base_speed    IS NOT NULL
+               AND s.current_speed < s.base_speed
         """)
         with engine.connect() as conn:
             rows = conn.execute(query).fetchall()
 
-        log.info("  ✓ %d actively disrupted segments found", len(rows))
+        log.info("  ✓ %d consecutive OSM node pairs found for disrupted segments", len(rows))
         return [(int(r[0]), int(r[1]), float(r[2])) for r in rows]
 
     except Exception as exc:
