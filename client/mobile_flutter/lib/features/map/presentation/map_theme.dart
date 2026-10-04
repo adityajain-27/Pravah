@@ -67,62 +67,64 @@ Future<void> showMapModeSheet({
   };
   return AppBottomSheet.show(
     context: context,
-    builder: (ctx) => Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('Map mode', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final e in items.entries)
-                GestureDetector(
-                  onTap: () {
-                    AppHaptics.tap();
-                    onMode(e.key);
-                    Navigator.pop(ctx);
-                  },
-                  child: Container(
-                    width: (MediaQuery.of(ctx).size.width - 52) / 2,
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: e.key == current ? AppColors.teal600.withValues(alpha: 0.12) : AppColors.neutral100,
-                      borderRadius: BorderRadius.circular(AppRadius.md),
-                      border: Border.all(color: e.key == current ? AppColors.teal600 : Colors.transparent, width: 1.5),
-                    ),
-                    child: Row(children: [
-                      Icon(e.value.$2, size: 20),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(e.value.$1, style: const TextStyle(fontWeight: FontWeight.w700)),
-                          if (e.key == MapMode.auto)
-                            Text('Now: $autoNow', style: const TextStyle(fontSize: 11, color: AppColors.neutral600)),
-                        ]),
+    builder: (ctx) => SingleChildScrollView(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, 16, 20, 28 + MediaQuery.of(ctx).padding.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Map mode', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final e in items.entries)
+                  GestureDetector(
+                    onTap: () {
+                      AppHaptics.tap();
+                      onMode(e.key);
+                      Navigator.pop(ctx);
+                    },
+                    child: Container(
+                      width: (MediaQuery.of(ctx).size.width - 52) / 2,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: e.key == current ? AppColors.teal600.withValues(alpha: 0.12) : AppColors.neutral100,
+                        borderRadius: BorderRadius.circular(AppRadius.md),
+                        border: Border.all(color: e.key == current ? AppColors.teal600 : Colors.transparent, width: 1.5),
                       ),
-                    ]),
+                      child: Row(children: [
+                        Icon(e.value.$2, size: 20),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(e.value.$1, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            if (e.key == MapMode.auto)
+                              Text('Now: $autoNow', style: const TextStyle(fontSize: 11, color: AppColors.neutral600)),
+                          ]),
+                        ),
+                      ]),
+                    ),
                   ),
-                ),
-            ],
-          ),
-          if (radar != null && onRadar != null) ...[
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              value: radar,
-              onChanged: (v) {
-                onRadar(v);
-                Navigator.pop(ctx);
-              },
-              title: const Text('Rain radar overlay', style: TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: const Text('Live rain radar (RainViewer)', style: TextStyle(fontSize: 12)),
+              ],
             ),
+            if (radar != null && onRadar != null) ...[
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: radar,
+                onChanged: (v) {
+                  onRadar(v);
+                  Navigator.pop(ctx);
+                },
+                title: const Text('Rain radar overlay', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Live rain radar (RainViewer)', style: TextStyle(fontSize: 12)),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     ),
   );
