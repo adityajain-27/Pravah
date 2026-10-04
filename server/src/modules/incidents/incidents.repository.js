@@ -399,6 +399,157 @@ export async function findImpactedSegmentsAndNodes(tx, { lon, lat, bufferM = 100
 }
 
 /**
+ * Creates a Type-A (segment-specific) disruption row whose geom is the union
+ * of the affected road_segments geometries (no 1km area-wide buffer polygon).
+ */
+export async function createTypeADisruption(
+  tx,
+  {
+    type = "landslide",
+    severity = "critical",
+    title = null,
+    description = null,
+    segmentIds = [],
+    confidence = 0.95,
+    breakdown = null,
+    started_at = new Date(),
+  },
+) {
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+  const bdJson = JSON.stringify(
+    breakdown || {
+      source: "dashboard_type_a_corridor",
+      type,
+      created_at: new Date().toISOString(),
+    },
+  );
+
+  const rows = await tx.$queryRaw`
+    WITH seg_union AS (
+      SELECT ST_Union(geom) AS geom
+        FROM road_segments
+       WHERE segment_id = ANY(${segBigInts}::bigint[])
+         AND geom IS NOT NULL
+    )
+    INSERT INTO disruptions (
+      type, severity, status, title, description, geom,
+      confidence, confidence_breakdown, affected_segment_ids, started_at
+    )
+    SELECT
+      ${type}::"DisruptionOrReportType",
+      ${severity}::"Severity",
+      'active'::"DisruptionStatus",
+      ${title},
+      ${description},
+      su.geom,
+      ${confidence},
+      ${bdJson}::jsonb,
+      ${segBigInts}::bigint[],
+      ${started_at}
+    FROM seg_union su
+    RETURNING disruption_id, type, severity, status, title, description,
+              ST_AsGeoJSON(geom) AS geom,
+              ST_AsGeoJSON(ST_Centroid(geom)) AS geom_centroid,
+              zone_id, confidence::float8 AS confidence, confidence_breakdown,
+              affected_segment_ids, started_at, expected_clear_at, resolved_at;
+  `;
+  return rows[0];
+}
+
+/**
+ * Sets current_speed of specified segments directly to 1.0 km/h in road_segments.
+ */
+export async function setSegmentSpeedsToOne(tx, segmentIds) {
+  if (!segmentIds || !segmentIds.length) return [];
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+
+  const rows = await tx.$queryRaw`
+    UPDATE road_segments
+       SET base_speed = COALESCE(base_speed, practical_speed_kmh, 30.0),
+           current_speed = 1.0
+     WHERE segment_id = ANY(${segBigInts}::bigint[])
+    RETURNING segment_id::text AS segment_id,
+              source_node::text AS source_node,
+              target_node::text AS target_node,
+              base_speed::float8 AS base_speed,
+              current_speed::float8 AS current_speed;
+  `;
+  return rows;
+}
+
+/**
+ * Deletes a disruption and resets its affected segments' current_speed back to base_speed
+ * (and segment_state back to 'open'), excluding any segments still held by another active disruption.
+ */
+export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
+  const existingRows = await tx.$queryRaw`
+    SELECT disruption_id, affected_segment_ids
+      FROM disruptions
+     WHERE disruption_id = ${disruption_id}
+     LIMIT 1
+  `;
+  const existing = existingRows[0];
+  if (!existing) return null;
+
+  const affectedSegs = (existing.affected_segment_ids || []).map((id) => BigInt(id));
+
+  // Find segments that are ALSO affected by OTHER active disruptions so we don't prematurely open them
+  let segsToRestore = affectedSegs;
+  if (affectedSegs.length > 0) {
+    const stillActiveRows = await tx.$queryRaw`
+      SELECT DISTINCT unnest(affected_segment_ids)::bigint AS segment_id
+        FROM disruptions
+       WHERE status = 'active'
+         AND disruption_id != ${disruption_id}
+         AND affected_segment_ids && ${affectedSegs}::bigint[]
+    `;
+    const stillActiveSet = new Set(stillActiveRows.map((r) => r.segment_id.toString()));
+    segsToRestore = affectedSegs.filter((id) => !stillActiveSet.has(id.toString()));
+  }
+
+  let restoredSegments = [];
+  if (segsToRestore.length > 0) {
+    restoredSegments = await tx.$queryRaw`
+      UPDATE road_segments
+         SET current_speed = COALESCE(base_speed, practical_speed_kmh, 30.0)
+       WHERE segment_id = ANY(${segsToRestore}::bigint[])
+      RETURNING segment_id::text AS segment_id,
+                base_speed::float8 AS base_speed,
+                current_speed::float8 AS current_speed;
+    `;
+
+    await tx.$executeRaw`
+      UPDATE segment_state
+         SET status = 'open'::"SegmentStatus",
+             confidence = 1.0,
+             speed_alpha = 1.0,
+             updated_at = now()
+       WHERE segment_id = ANY(${segsToRestore}::bigint[]);
+    `;
+  }
+
+  // Unlink nullable FKs on alerts & trip_reroutes before deleting the disruption row
+  await tx.$executeRaw`
+    UPDATE alerts SET disruption_id = NULL WHERE disruption_id = ${disruption_id};
+  `;
+  await tx.$executeRaw`
+    UPDATE trip_reroutes SET disruption_id = NULL WHERE disruption_id = ${disruption_id};
+  `;
+  await tx.$executeRaw`
+    DELETE FROM disruption_evidence WHERE disruption_id = ${disruption_id};
+  `;
+  await tx.$executeRaw`
+    DELETE FROM disruptions WHERE disruption_id = ${disruption_id};
+  `;
+
+  return {
+    deleted_disruption_id: disruption_id,
+    restored_segment_ids: restoredSegments.map((s) => s.segment_id),
+    restored_segments_count: restoredSegments.length,
+  };
+}
+
+/**
  * Reduces current_speed of specified segments to a fraction (e.g. 0.007 for 0.7%) of base_speed.
  */
 export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
@@ -415,7 +566,8 @@ export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
               target_node::text AS target_node,
               base_speed::float8 AS base_speed,
               current_speed::float8 AS current_speed;
-  `;  return rows;
+  `;
+  return rows;
 }
 
 /**
@@ -423,19 +575,14 @@ export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
  * (current_speed < base_speed) — one row per REAL OSRM graph edge, not per
  * road_segments row.
  *
- * A road_segments row's geom is usually a multi-point polyline (segment
- * 513289, e.g., has 15 vertices), and OSRM's graph has one edge per
- * consecutive pair of those vertices — source_node/target_node are only
- * the two outer endpoints, which usually aren't a direct edge in OSRM's
- * graph at all. Sending an endpoint-to-endpoint pair to --segment-speed-file
- * silently matches nothing, so the disruption never actually slows OSRM's
- * routing. segment_osm_nodes (segment_id, seq, osm_node_id) — populated by
- * Suhani's segments.gpkg import — has every intermediate vertex in order;
- * LAG() below walks it to emit one (from_node, to_node) pair per real edge.
+ * Emits both forward (from_node -> to_node) and reverse (to_node -> from_node)
+ * directed OSRM edges for non-oneway segments so OSRM penalizes both directions
+ * of travel along a disrupted corridor.
  */
 export async function findAllNonUnitSpeedSegments(db = prisma) {
   const rows = await db.$queryRaw`
     SELECT s.segment_id::text AS segment_id,
+           COALESCE(s.oneway, 'no') AS oneway,
            LAG(n.osm_node_id) OVER (PARTITION BY n.segment_id ORDER BY n.seq)::text AS from_node,
            n.osm_node_id::text AS to_node,
            s.base_speed::float8 AS base_speed,
@@ -448,7 +595,45 @@ export async function findAllNonUnitSpeedSegments(db = prisma) {
        AND s.base_speed IS NOT NULL
        AND s.current_speed < s.base_speed
   `;
-  const edges = rows.filter((r) => r.from_node != null);
+
+  const seenPairs = new Set();
+  const edges = [];
+
+  for (const r of rows) {
+    if (!r.from_node || !r.to_node) continue;
+
+    const fwdKey = `${r.from_node}->${r.to_node}`;
+    if (!seenPairs.has(fwdKey)) {
+      seenPairs.add(fwdKey);
+      edges.push({
+        segment_id: r.segment_id,
+        from_node: r.from_node,
+        to_node: r.to_node,
+        base_speed: r.base_speed,
+        current_speed: r.current_speed,
+        speed_coefficient: r.speed_coefficient,
+        speed: r.speed,
+      });
+    }
+
+    // For bidirectional roads, also emit the reverse directed OSRM edge
+    if (String(r.oneway).toLowerCase() !== "yes") {
+      const revKey = `${r.to_node}->${r.from_node}`;
+      if (!seenPairs.has(revKey)) {
+        seenPairs.add(revKey);
+        edges.push({
+          segment_id: r.segment_id,
+          from_node: r.to_node,
+          to_node: r.from_node,
+          base_speed: r.base_speed,
+          current_speed: r.current_speed,
+          speed_coefficient: r.speed_coefficient,
+          speed: r.speed,
+        });
+      }
+    }
+  }
+
   edges.sort((a, b) => Number(a.segment_id) - Number(b.segment_id));
   return edges;
 }

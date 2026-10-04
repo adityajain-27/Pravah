@@ -71,6 +71,8 @@ export async function route({ origin, destination, alternatives = false }) {
   }
 }
 
+const WEBHOOK_TIMEOUT_MS = 65_000;
+
 /**
  * Send webhook to OSRM / router service containing all segments where speed coefficient != 1.
  * OSRM receives it, writes segment_weights.csv, runs customize, and sends an OK response.
@@ -85,7 +87,7 @@ export async function sendDisruptionWebhook({ disruption_id, segments }) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ disruption_id, segments }),
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS * 2),
+      signal: AbortSignal.timeout(WEBHOOK_TIMEOUT_MS),
     });
 
     if (!res.ok) {
