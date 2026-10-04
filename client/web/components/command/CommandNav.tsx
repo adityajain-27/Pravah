@@ -137,7 +137,7 @@ export function CommandNav() {
   };
 
   return (
-    <header className="relative z-50 border-b border-white/10 bg-[#07100e]/95 backdrop-blur-md">
+    <header className="relative z-[9999] border-b border-white/10 bg-[#07100e]/95 backdrop-blur-md">
       {/* a hairline teal glow along the top edge — the same accent as the
           login console, so the whole app reads as one system */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal-400/60 to-transparent" />

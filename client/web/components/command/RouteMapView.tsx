@@ -50,6 +50,21 @@ function truckIcon() {
  * includes wherever the truck already is — it's just not a dependency, so
  * later trail growth doesn't retrigger the fit.
  */
+function MapResizer() {
+  const map = useMap();
+  useEffect(() => {
+    map.invalidateSize();
+    const container = map.getContainer();
+    if (!container) return;
+    const ro = new ResizeObserver(() => {
+      map.invalidateSize();
+    });
+    ro.observe(container);
+    return () => ro.disconnect();
+  }, [map]);
+  return null;
+}
+
 function FitBounds({
   positions,
   trailRef,
@@ -199,6 +214,7 @@ export function RouteMapView({
         className="h-full w-full"
         style={{ background: "#eaf1ec" }}
       >
+        <MapResizer />
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
