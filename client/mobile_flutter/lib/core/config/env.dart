@@ -3,10 +3,18 @@
 //
 // Override at build/run time with:
 //   flutter run --dart-define=API_BASE_URL=https://... --dart-define=WS_URL=https://... --dart-define=ROUTER_URL=https://...
-
+import 'package:flutter/foundation.dart' show kReleaseMode;
 class Env {
   Env._();
-
+  
+  static void assertSecure() {
+    if (!kReleaseMode) return;
+    for (final u in [apiBaseUrl, wsUrl, routerUrl]) {
+      if (!u.startsWith('https://')) {
+        throw StateError('Release build requires HTTPS URLs');
+      }
+    }
+  }
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'https://api.pravah-ner.tech/api/v1',
