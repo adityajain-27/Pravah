@@ -20,6 +20,7 @@ import 'api_exception.dart';
 /// - Nothing here ever logs the token values themselves (no
 ///   LogInterceptor with request/response body dumps wired in) —
 ///   see README for how to turn on verbose logging locally if needed.
+enum _RefreshResult { ok, rejected, offline }
 class ApiClient {
   ApiClient._internal() {
     assert(
@@ -46,19 +47,28 @@ class ApiClient {
           handler.next(options);
         },
         onError: (error, handler) async {
-          final isAuthCall = error.requestOptions.path.contains('/auth/');
-          if (error.response?.statusCode == 401 && !isAuthCall) {
-            final refreshed = await _tryRefresh();
-            if (refreshed) {
+          final path = error.requestOptions.path;
+          final skipRefresh = path.endsWith('/auth/login') ||
+              path.endsWith('/auth/refresh') ||
+              path.endsWith('/auth/logout') ||
+              path.contains('/auth/otp') ||
+              path.contains('/auth/password');
+          final alreadyRetried = error.requestOptions.extra['retried'] == true;
+
+          if (error.response?.statusCode == 401 && !skipRefresh && !alreadyRetried) {
+            final result = await _tryRefresh();
+            if (result == _RefreshResult.ok) {
               try {
-                final retried = await _retry(error.requestOptions);
-                return handler.resolve(retried);
+                return handler.resolve(await _retry(error.requestOptions));
               } on DioException catch (retryError) {
                 return handler.next(retryError);
               }
             }
-            await SecureStorage.clear();
-            _onSessionExpired?.call();
+            if (result == _RefreshResult.rejected) {
+              await SecureStorage.clear();
+              _onSessionExpired?.call();
+            }
+            // offline: token rakho, bas ye request fail hone do
           }
           handler.next(error);
         },
@@ -83,28 +93,30 @@ class ApiClient {
 
   Dio get dio => _dio;
 
-  Completer<bool>? _refreshLock;
+  Completer<_RefreshResult>? _refreshLock;
 
-  Future<bool> _tryRefresh() {
+  Future<_RefreshResult> _tryRefresh() {
     final existing = _refreshLock;
     if (existing != null) return existing.future;
 
-    final lock = Completer<bool>();
+    final lock = Completer<_RefreshResult>();
     _refreshLock = lock;
-    _doRefresh().then(lock.complete).catchError((_) => lock.complete(false)).whenComplete(() {
-      _refreshLock = null;
-    });
+    _doRefresh()
+        .then(lock.complete)
+        .catchError((_) => lock.complete(_RefreshResult.offline))
+        .whenComplete(() => _refreshLock = null);
     return lock.future;
   }
 
-  Future<bool> _doRefresh() async {
+  Future<_RefreshResult> _doRefresh() async {
     final refreshToken = await SecureStorage.refreshToken;
-    if (refreshToken == null) return false;
+    if (refreshToken == null) return _RefreshResult.rejected;
     try {
-      final res = await Dio(BaseOptions(baseUrl: Env.apiBaseUrl)).post(
-        '/auth/refresh',
-        data: {'refresh_token': refreshToken},
-      );
+      final res = await Dio(BaseOptions(
+        baseUrl: Env.apiBaseUrl,
+        connectTimeout: const Duration(seconds: 12),
+        receiveTimeout: const Duration(seconds: 12),
+      )).post('/auth/refresh', data: {'refresh_token': refreshToken});
       final data = res.data['data'] as Map<String, dynamic>;
       final newAccessToken = data['access_token'] as String;
       await SecureStorage.updateTokens(
@@ -112,9 +124,12 @@ class ApiClient {
         refreshToken: data['refresh_token'] as String? ?? refreshToken,
       );
       _onTokenRefreshed?.call(newAccessToken);
-      return true;
+      return _RefreshResult.ok;
+    } on DioException catch (e) {
+      final code = e.response?.statusCode;
+      return (code == 401 || code == 403) ? _RefreshResult.rejected : _RefreshResult.offline;
     } catch (_) {
-      return false;
+      return _RefreshResult.offline;
     }
   }
 
@@ -123,6 +138,7 @@ class ApiClient {
     final options = Options(
       method: requestOptions.method,
       headers: {...requestOptions.headers, 'Authorization': 'Bearer $token'},
+      extra: {...requestOptions.extra, 'retried': true},
     );
     return _dio.request<dynamic>(
       requestOptions.path,

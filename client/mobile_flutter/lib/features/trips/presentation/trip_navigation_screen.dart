@@ -153,7 +153,16 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
         // of blocking navigation entirely on a GPS lock.
       }
 
-      final from = current != null ? LatLng(current.latitude, current.longitude) : LatLng(trip.origin!.lat, trip.origin!.lng);
+      // Router only has North-East India road data. A GPS fix outside it
+      // (e.g. testing from elsewhere) would always fail, so start from the
+      // trip's own origin in that case.
+      final c = current;
+      final inNer = c != null &&
+          c.latitude >= 21.5 &&
+          c.latitude <= 29.6 &&
+          c.longitude >= 88.0 &&
+          c.longitude <= 97.6;
+      final from = inNer ? LatLng(c!.latitude, c.longitude) : LatLng(trip.origin!.lat, trip.origin!.lng);
       final to = LatLng(trip.destination!.lat, trip.destination!.lng);
       final route = await _routeRepo.getRoute(from: from, to: to);
       if (route.steps.isEmpty || route.geometry.length < 2) throw StateError('Router returned an empty route.');
@@ -459,6 +468,11 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (_error != null || _route == null || _trip == null) {
+      final errorText = _error is RouteException
+          ? (_error as RouteException).message
+          : _error is StateError
+              ? (_error as StateError).message
+              : 'Could not build a route. Please try again.';
       return Scaffold(
         appBar: AppBar(title: const Text('Navigate')),
         body: Center(
@@ -469,7 +483,7 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
               children: [
                 const Icon(Icons.route_rounded, size: 40, color: AppColors.neutral400),
                 const SizedBox(height: 12),
-                Text('Could not build a route: $_error', textAlign: TextAlign.center, style: const TextStyle(color: AppColors.neutral600)),
+                Text(errorText, textAlign: TextAlign.center, style: const TextStyle(color: AppColors.neutral600)),
                 const SizedBox(height: 16),
                 OutlinedButton(onPressed: _load, child: const Text('Retry')),
               ],

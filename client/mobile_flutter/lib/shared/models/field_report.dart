@@ -1,20 +1,21 @@
 /// Prisma `FieldReportStatus` enum — the 3 values field-report.validation.js
-/// actually allows.
+/// actually allows. The server's field_reports table no longer has a
+/// `status` column, so a missing/unknown value falls back to `pending`
+/// instead of crashing the list.
 enum FieldReportStatus {
   pending,
   confirmed,
   rejected;
 
-  static FieldReportStatus fromApi(String value) {
+  static FieldReportStatus fromApi(String? value) {
     switch (value) {
-      case 'pending':
-        return FieldReportStatus.pending;
       case 'confirmed':
         return FieldReportStatus.confirmed;
       case 'rejected':
         return FieldReportStatus.rejected;
+      case 'pending':
       default:
-        throw ArgumentError('Unknown field report status from API: $value');
+        return FieldReportStatus.pending;
     }
   }
 
@@ -101,20 +102,21 @@ class FieldReport {
 
   factory FieldReport.fromJson(Map<String, dynamic> json) {
     return FieldReport(
-      id: json['report_id'] as int,
-      clientReportId: json['client_report_id'] as String,
+      id: (json['report_id'] as num).toInt(),
+      clientReportId: (json['client_report_id'] as String?) ?? '',
       reporterId: json['reporter_id'] as String?,
-      type: json['type'] as String,
-      severity: json['severity'] as String,
-      status: FieldReportStatus.fromApi(json['status'] as String),
+      type: (json['type'] as String?) ?? 'unknown',
+      severity: (json['severity'] as String?) ?? 'low',
+      status: FieldReportStatus.fromApi(json['status'] as String?),
       lon: (json['lon'] as num?)?.toDouble(),
       lat: (json['lat'] as num?)?.toDouble(),
       gpsAccuracyM: (json['gps_accuracy_m'] as num?)?.toDouble(),
       snappedSegmentId: json['snapped_segment_id'] as String?,
       snapDistanceM: (json['snap_distance_m'] as num?)?.toDouble(),
-      note: json['note'] as String?,
-      photoKeys: (json['photo_keys'] as List?)?.cast<String>() ?? const [],
-      capturedAt: DateTime.parse(json['captured_at'] as String),
+      // The server now sends `description`; older rows/responses use `note`.
+      note: (json['note'] as String?) ?? (json['description'] as String?),
+      photoKeys: (json['photo_keys'] as List?)?.whereType<String>().toList() ?? const [],
+      capturedAt: DateTime.tryParse((json['captured_at'] as String?) ?? '') ?? DateTime.now(),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
     );
   }

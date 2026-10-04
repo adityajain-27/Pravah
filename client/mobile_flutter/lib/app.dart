@@ -57,7 +57,7 @@ class _PravaahAppState extends ConsumerState<PravaahApp> with WidgetsBindingObse
     ref.watch(pushNotificationLifecycleProvider);
 
     return MaterialApp.router(
-      title: 'Pravaah',
+      title: 'Pravah',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "69755755184",
+    "project_id": "pravah-42fb7",
+    "storage_bucket": "pravah-42fb7.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:69755755184:android:a11d136357575b8f41b975",
+        "android_client_info": {
+          "package_name": "com.example.pravaah"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxgY4m7NXu6RiKXqrmfBZRiNArGna2azY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

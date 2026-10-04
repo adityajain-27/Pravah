@@ -8,6 +8,9 @@ import '../../core/utils/haptics.dart';
 /// Gives: a consistent drag handle, a blurred scrim (matches the glass
 /// language used elsewhere), a light haptic the moment it opens, and a
 /// slightly springy entrance instead of Material's flat slide-up.
+///
+/// Opens on the root navigator so it sits above the floating bottom nav
+/// bar instead of being overlapped by it.
 class AppBottomSheet {
   AppBottomSheet._();
 
@@ -24,6 +27,7 @@ class AppBottomSheet {
       backgroundColor: Colors.transparent,
       barrierColor: barrierColor,
       useSafeArea: true,
+      useRootNavigator: true,
       builder: (context) => BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
         child: _SheetShell(child: Builder(builder: builder)),
