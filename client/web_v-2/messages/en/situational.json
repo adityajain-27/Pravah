@@ -1,0 +1,90 @@
+{
+  "title": "Situational awareness",
+  "description": "Supply shortages and the most disrupted road corridors across the region.",
+  "tabsLabel": "Situational awareness views",
+  "tabs": {
+    "supply": "Supply gaps",
+    "bottlenecks": "Bottlenecks",
+    "connectivity": "Connectivity",
+    "accessibility": "Accessibility"
+  },
+  "staleNotice": "Could not refresh. Showing the last data received.",
+  "shown": "Showing {n} of {total}",
+  "soon": {
+    "title": "Coming soon",
+    "connectivity": "This data source isn't connected yet. Connectivity between districts will appear here once it is available.",
+    "accessibility": "This data source isn't connected yet. District accessibility will appear here once it is available.",
+    "unshapedTitle": "Data received, not shown yet",
+    "unshapedBody": "This source has started responding, but this page cannot display its format yet."
+  },
+  "supply": {
+    "summaryLabel": "Supply gaps by severity",
+    "severity": {
+      "critical": "Critical",
+      "shortage": "Shortage",
+      "watch": "Watch"
+    },
+    "cutOff": "Cut off",
+    "notCutOff": "No",
+    "cutOffTitle": "Cut-off zones",
+    "cutOffBody": "These zones cannot currently be reached by road for the commodity listed.",
+    "zoneUnknown": "Unknown zone",
+    "unknown": "Unknown",
+    "days": "{n} days",
+    "emptyTitle": "No supply gaps recorded",
+    "emptyBody": "Nothing is short right now. Check back after the next update.",
+    "noMatchTitle": "No gaps match these filters",
+    "noMatchBody": "Clear the filters to see all supply gaps.",
+    "col": {
+      "zone": "Zone",
+      "commodity": "Commodity",
+      "priority": "Priority",
+      "demand": "Demand",
+      "stock": "Stock left",
+      "severity": "Severity",
+      "cutOff": "Cut off"
+    }
+  },
+  "filters": {
+    "zone": "Zone",
+    "allZones": "All zones",
+    "severity": "Severity",
+    "allSeverities": "All severities",
+    "cutOff": "Cut off",
+    "cutAll": "All",
+    "cutYes": "Cut off only",
+    "cutNo": "Not cut off"
+  },
+  "commodity": {
+    "medicine": "Medicine",
+    "essential_food": "Essential food",
+    "fuel": "Fuel",
+    "agri_perishable": "Perishable farm goods",
+    "construction": "Construction material",
+    "general": "General goods"
+  },
+  "priority": {
+    "emergency": "Emergency",
+    "essential": "Essential",
+    "general": "General"
+  },
+  "bottlenecks": {
+    "summaryLabel": "Bottleneck corridors by worst status",
+    "corridorsWorst": "corridors at this worst status",
+    "totalLabel": "Corridors listed",
+    "limit": "How many to load",
+    "limitOption": "Top {n}",
+    "hint": "Roads are grouped by name, so one highway with many bad segments is one row.",
+    "emptyTitle": "No disrupted corridors",
+    "emptyBody": "No named road currently has disrupted segments.",
+    "col": {
+      "road": "Road",
+      "zone": "Zone",
+      "segments": "Disrupted segments",
+      "worst": "Worst status",
+      "common": "Most common",
+      "confidence": "Avg. confidence"
+    },
+    "zoneId": "Zone {id}"
+  }
+}

@@ -1,0 +1,24 @@
+/* Map chrome owned by the map kit. Imported from MapCanvas.client only. */
+.pravah-map .leaflet-container:focus-visible,
+.pravah-map.leaflet-container:focus-visible,
+.pravah-map .leaflet-marker-icon:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.pravah-map .pravah-marker {
+  background: none;
+  border: 0;
+}
+.pravah-map .pravah-marker svg {
+  display: block;
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.35));
+}
+.pravah-map .leaflet-container {
+  font-family: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pravah-map .leaflet-zoom-anim .leaflet-zoom-animated,
+  .pravah-map .leaflet-fade-anim .leaflet-tile {
+    transition: none !important;
+  }
+}

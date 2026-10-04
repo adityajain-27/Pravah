@@ -1,0 +1,98 @@
+{
+  "actions": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "confirm": "Confirm",
+    "retry": "Retry",
+    "close": "Close",
+    "back": "Back",
+    "next": "Next",
+    "submit": "Submit",
+    "delete": "Delete",
+    "edit": "Edit",
+    "refresh": "Refresh",
+    "search": "Search",
+    "clear": "Clear",
+    "apply": "Apply",
+    "viewDetails": "View details",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "register": "Create account"
+  },
+  "states": {
+    "loading": "Loading…",
+    "empty": {
+      "title": "Nothing here yet",
+      "body": "There is nothing to show right now."
+    },
+    "error": {
+      "generic": {
+        "title": "Something went wrong",
+        "body": "We could not complete that. Please try again."
+      },
+      "forbidden": {
+        "title": "Access denied",
+        "body": "Your role does not have access to this."
+      },
+      "rate_limited": {
+        "title": "Too many requests",
+        "body": "Please wait a moment and try again."
+      },
+      "unavailable": {
+        "title": "Service unavailable",
+        "body": "This service is not reachable right now. Try again shortly."
+      },
+      "no_safe_route": {
+        "title": "No safe route",
+        "body": "No route avoiding the current disruptions could be found."
+      },
+      "session_expired": {
+        "title": "Session expired",
+        "body": "Please sign in again to continue."
+      }
+    },
+    "offline": {
+      "title": "You are offline",
+      "body": "Showing the last data received. Changes will sync when you reconnect."
+    }
+  },
+  "roles": {
+    "admin": "Administrator",
+    "state_officer": "State Officer",
+    "district_officer": "District Officer",
+    "pwd_engineer": "PWD Engineer",
+    "logistician": "Logistician",
+    "driver": "Driver",
+    "citizen": "Citizen"
+  },
+  "segmentStatus": {
+    "open": "Open",
+    "soft_avoid": "Soft avoid",
+    "heavy_avoid": "Heavy avoid",
+    "impassable": "Impassable"
+  },
+  "severity": {
+    "info": "Info",
+    "warning": "Warning",
+    "critical": "Critical",
+    "emergency": "Emergency"
+  },
+  "languages": {
+    "en": "English",
+    "hi": "हिन्दी",
+    "as": "অসমীয়া"
+  },
+  "nav": {
+    "commandCenter": "Command Center",
+    "situationalAwareness": "Situational Awareness",
+    "reports": "Reports",
+    "dispatch": "Dispatch",
+    "shipments": "Shipments",
+    "fleet": "Fleet",
+    "routes": "Routes",
+    "staff": "Staff",
+    "bridges": "Bridges",
+    "myTrip": "My Trip",
+    "liveMap": "Live Map"
+  }
+}

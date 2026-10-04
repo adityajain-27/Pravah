@@ -1,0 +1,89 @@
+{
+  "aria": {
+    "map": "Interactive map of the North East road network"
+  },
+  "controls": {
+    "group": "Map controls",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "locate": "Show my location",
+    "locating": "Finding your location",
+    "locateDenied": "Location permission was denied",
+    "locateUnavailable": "Your location is not available",
+    "layers": "Map layers"
+  },
+  "status": {
+    "open": "Open",
+    "soft_avoid": "Avoid if possible",
+    "heavy_avoid": "Avoid",
+    "impassable": "Blocked",
+    "unknown": "Status unknown"
+  },
+  "legend": {
+    "title": "Map key",
+    "show": "Show map key",
+    "hide": "Hide map key",
+    "roads": "Road status",
+    "risk": "Predicted risk",
+    "riskLabel": "Risk scale",
+    "riskLow": "Lower",
+    "riskHigh": "Higher",
+    "markers": "Markers",
+    "truck": "Truck",
+    "disruption": "Disruption",
+    "disruptionActive": "Active disruption",
+    "disruptionMonitoring": "Being monitored",
+    "disruptionResolved": "Resolved",
+    "confidenceNote": "Marker outline: solid is high confidence, dashed is medium, dotted is low or unknown",
+    "reroute": "Reroute",
+    "oldRoute": "Previous route",
+    "newRoute": "New route",
+    "truckStale": "Truck, grey and dashed when its position is over 2 minutes old"
+  },
+  "segments": {
+    "truncated": "Showing the first 5,000 road segments. Zoom in to see the rest.",
+    "loading": "Loading roads",
+    "error": "Roads could not be loaded"
+  },
+  "disruption": {
+    "aria": "{type}, {status}, {confidence}",
+    "status": {
+      "active": "active",
+      "monitoring": "being monitored",
+      "resolved": "resolved"
+    },
+    "confidence": {
+      "high": "high confidence",
+      "medium": "medium confidence",
+      "low": "low confidence",
+      "unknown": "confidence not rated"
+    },
+    "type": {
+      "landslide": "Landslide",
+      "flood": "Flood",
+      "road_damage": "Road damage",
+      "bridge_damage": "Bridge damage",
+      "congestion": "Congestion",
+      "road_blockage": "Road blockage",
+      "traffic_disruption": "Traffic disruption",
+      "other": "Disruption"
+    }
+  },
+  "truck": {
+    "aria": "Truck on trip {id}",
+    "ariaStale": "Truck on trip {id}, position may be out of date"
+  },
+  "reroute": {
+    "old": "Previous route",
+    "new": "New route, direction of travel"
+  },
+  "segmentList": {
+    "title": "Road segments in view",
+    "road": "Road",
+    "status": "Status",
+    "unnamed": "Unnamed road {id}",
+    "shown": "Showing {count} of {total}, worst status first",
+    "empty": "No road segments in view",
+    "hint": "Choose a road to open its details"
+  }
+}

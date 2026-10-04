@@ -1,0 +1,114 @@
+{
+  "app": {
+    "name": "প্ৰৱাহ",
+    "skipToContent": "মূল বিষয়বস্তুলৈ যাওক",
+    "mainNav": "মূল নেভিগেশ্বন",
+    "mobileNav": "প্ৰাথমিক নেভিগেশ্বন",
+    "topBar": "ওপৰৰ বাৰ",
+    "menu": "মেনু",
+    "menuTitle": "নেভিগেশ্বন"
+  },
+  "status": {
+    "connecting": "সংযোগ হৈ আছে",
+    "live": "লাইভ",
+    "offline": "পুনৰ সংযোগ হৈ আছে",
+    "label": "লাইভ আপডেট: {status}",
+    "browserOffline": "আপুনি অফলাইন। শেষত পোৱা তথ্য দেখুওৱা হৈছে।"
+  },
+  "search": {
+    "label": "ঠাই বিচাৰক",
+    "placeholder": "এটা ঠাই বিচাৰক",
+    "searching": "বিচাৰি আছে…",
+    "noResults": "কোনো ঠাই পোৱা নগ'ল",
+    "error": "ঠাই বিচাৰ এতিয়া উপলব্ধ নহয়",
+    "minChars": "কমেও ৩টা আখৰ লিখক",
+    "results": "{count}টা ঠাই পোৱা গ'ল",
+    "resultsLabel": "ঠাইৰ ফলাফল",
+    "open": "বিচাৰক"
+  },
+  "bell": {
+    "label": "সতৰ্কবাৰ্তা",
+    "labelUnread": "সতৰ্কবাৰ্তা, {count}টা অপঠিত",
+    "overflow": "99+"
+  },
+  "alerts": {
+    "title": "সতৰ্কবাৰ্তা",
+    "description": "উত্তৰ-পূৱৰ পথ নেটৱৰ্কৰ লাইভ সতৰ্কবাৰ্তা।",
+    "markAllRead": "সকলোবোৰ পঢ়া বুলি চিহ্নিত কৰক",
+    "unread": "{count}টা অপঠিত",
+    "allRead": "সকলো চোৱা হ'ল",
+    "empty": "এতিয়া কোনো সতৰ্কবাৰ্তা নাই",
+    "emptyBody": "নতুন সতৰ্কবাৰ্তা জাৰি হোৱাৰ লগে লগে ইয়াত দেখা যাব।",
+    "loadError": "সতৰ্কবাৰ্তা ল'ড কৰিব পৰা নগ'ল",
+    "loadErrorBody": "আপোনাৰ সংযোগ পৰীক্ষা কৰি পুনৰ চেষ্টা কৰক।",
+    "offline": "আপুনি অফলাইন। শেষত পোৱা সতৰ্কবাৰ্তা দেখুওৱা হৈছে।",
+    "loading": "সতৰ্কবাৰ্তা ল'ড হৈ আছে…",
+    "viewDisruption": "ব্যাঘাত চাওক",
+    "zone": "অঞ্চল: {zone}",
+    "noZone": "অঞ্চল উল্লেখ নাই",
+    "untitled": "শিৰোনামবিহীন সতৰ্কবাৰ্তা",
+    "announce": "{severity} সতৰ্কবাৰ্তা: {zone}ত {type}।",
+    "announceNoZone": "{severity} সতৰ্কবাৰ্তা: {type}।",
+    "type": {
+      "blocked_road": "পথ অৱৰুদ্ধ",
+      "high_risk": "উচ্চ বিপদ",
+      "delay": "পলম",
+      "district_cutoff": "জিলা বিচ্ছিন্ন"
+    },
+    "disruption": {
+      "landslide": "ভূমিস্খলন",
+      "flood": "বানপানী",
+      "road_damage": "পথৰ ক্ষতি",
+      "bridge_damage": "দলংৰ ক্ষতি",
+      "congestion": "ভিৰ",
+      "road_blockage": "পথ অৱৰোধ",
+      "traffic_disruption": "যান-বাহনৰ ব্যাঘাত",
+      "other": "অন্যান্য"
+    },
+    "markFailed": "সতৰ্কবাণী পঠিত হিচাপে চিহ্নিত কৰিব পৰা নগ'ল। সংযোগ পৰীক্ষা কৰি পুনৰ চেষ্টা কৰক।",
+    "errorTone": "ত্ৰুটি"
+  },
+  "language": {
+    "label": "ভাষা",
+    "current": "ভাষা: {language}"
+  },
+  "theme": {
+    "toDark": "ডাৰ্ক থিমলৈ সলনি কৰক",
+    "toLight": "লাইট থিমলৈ সলনি কৰক"
+  },
+  "user": {
+    "menu": "একাউণ্ট মেনু",
+    "signedInAs": "এই হিচাপে ছাইন ইন",
+    "signOut": "ছাইন আউট",
+    "profile": "প্ৰফাইল"
+  },
+  "palette": {
+    "open": "কমাণ্ড পেলেট খোলক",
+    "title": "কমাণ্ড পেলেট",
+    "description": "কোনো পৃষ্ঠালৈ যাওক, কাম চলাওক বা ঠাই বিচাৰক।",
+    "placeholder": "কমাণ্ড বা ঠাই লিখক",
+    "listLabel": "কমাণ্ড",
+    "groupNavigate": "লৈ যাওক",
+    "groupActions": "কাৰ্য",
+    "groupPlaces": "ঠাই",
+    "toggleTheme": "থিম সলনি কৰক",
+    "switchLanguage": "ভাষা {language} কৰক",
+    "openAlerts": "সতৰ্কবাৰ্তাৰ ফিড খোলক",
+    "noResults": "মিল থকা কমাণ্ড নাই",
+    "hint": "ওপৰ-তললৈ যাবলৈ কাঁড়, বাছনিৰ বাবে Enter, বন্ধৰ বাবে Esc",
+    "focusPlace": "মানচিত্ৰত দেখুৱাওক"
+  },
+  "gate": {
+    "loading": "আপোনাৰ ছেশ্বন পৰীক্ষা কৰি আছে…",
+    "expiredTitle": "ছেশ্বনৰ মিয়াদ শেষ",
+    "expiredBody": "আপোনাৰ সুৰক্ষাৰ বাবে আপোনাক ছাইন আউট কৰা হ'ল। অব্যাহত ৰাখিবলৈ পুনৰ ছাইন ইন কৰক।",
+    "signIn": "ছাইন ইন",
+    "forbiddenTitle": "প্ৰৱেশ অস্বীকৃত",
+    "forbiddenBody": "আপোনাৰ ভূমিকাই এই পৃষ্ঠাত প্ৰৱেশৰ অনুমতি নাপায়।",
+    "goHome": "আপোনাৰ হোম পৃষ্ঠালৈ যাওক"
+  },
+  "providers": {
+    "dismissToast": "জাননী আঁতৰাওক",
+    "toastRegion": "জাননী"
+  }
+}

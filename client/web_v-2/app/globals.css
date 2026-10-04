@@ -1,0 +1,363 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * PRAVAH web-v2 design tokens — direction "Weft".
+ * Light = cotton paper + indigo ink. Dark = "night loom".
+ * Brand red (--brand) is identity only (borders, rails). It is never a severity color.
+ * Severity is always paired with a dash pattern + glyph + label (see .sev-* and StatusBadge).
+ */
+
+:root {
+  /* surfaces */
+  --paper: #f3f4f1;
+  --surface: #fbfbf9;
+  --surface-sunken: #eaece7;
+  --line: #d3d8cf;
+  --line-strong: #7f8778;
+
+  /* ink */
+  --ink: #17264a;
+  --ink-2: #44506e;
+  --ink-3: #5b6683;
+  --on-ink: #f3f4f1;
+
+  /* identity */
+  --brand: #b3202a;
+  --gold: #b88a2e;
+  --moss: #3e6b55;
+  --focus: #1f5fd6;
+
+  /* severity (validated with the dataviz checker; always shipped with pattern + glyph + label) */
+  --sev-open: #0e8a5f;
+  --sev-soft: #d9a400;
+  --sev-heavy: #e0531f;
+  --sev-block: #b0124a;
+  --sev-open-bg: #e1f1ea;
+  --sev-soft-bg: #f8efd0;
+  --sev-heavy-bg: #fae4da;
+  --sev-block-bg: #f6dbe4;
+  --sev-open-fg: #0a5c40;
+  --sev-soft-fg: #6e5300;
+  --sev-heavy-fg: #8f3210;
+  --sev-block-fg: #7d0d35;
+
+  /* feedback (non-road) */
+  --info: #2f5fd0;
+  --danger: #b0124a;
+  --warn: #8a6200;
+
+  /* risk / heatmap: one hue (indigo), light -> dark = low -> high */
+  --heat-0: #e3e7f3;
+  --heat-1: #b5bfdf;
+  --heat-2: #7f8fc6;
+  --heat-3: #4a5ca3;
+  --heat-4: #17264a;
+
+  /* map chrome */
+  --map-filter: saturate(0.35) sepia(0.12) contrast(0.96) brightness(1.02);
+  --map-label-opacity: 0.7;
+
+  /* radii: deliberately unequal. controls < panels < sheets */
+  --r-chip: 2px;
+  --r-control: 4px;
+  --r-panel: 8px;
+  --r-sheet: 14px;
+
+  /* elevation: ink-tinted, floating panels only */
+  --shadow-float: 0 1px 0 rgb(23 38 74 / 0.06), 0 8px 24px -6px rgb(23 38 74 / 0.22);
+  --shadow-pop: 0 2px 4px rgb(23 38 74 / 0.08), 0 16px 40px -8px rgb(23 38 74 / 0.3);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-thread: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 420ms;
+}
+
+.dark {
+  --paper: #0d1428;
+  --surface: #141c36;
+  --surface-sunken: #0a0f20;
+  --line: #27304f;
+  --line-strong: #66729c;
+
+  --ink: #e8ecf5;
+  --ink-2: #b1bad1;
+  --ink-3: #8f9ab6;
+  --on-ink: #0d1428;
+
+  --brand: #e5505a;
+  --gold: #d8ac55;
+  --moss: #6fa88a;
+  --focus: #8ab4ff;
+
+  --sev-open: #36b585;
+  --sev-soft: #e6c03a;
+  --sev-heavy: #ee7f33;
+  --sev-block: #d6418c;
+  --sev-open-bg: #0f2d27;
+  --sev-soft-bg: #322b10;
+  --sev-heavy-bg: #35200f;
+  --sev-block-bg: #341226;
+  --sev-open-fg: #7fdcb6;
+  --sev-soft-fg: #f2d675;
+  --sev-heavy-fg: #f6a56a;
+  --sev-block-fg: #f08fbe;
+
+  --info: #8ab4ff;
+  --danger: #f08fbe;
+  --warn: #f2d675;
+
+  --heat-0: #1a2444;
+  --heat-1: #2c3b73;
+  --heat-2: #4a62a8;
+  --heat-3: #8fa3dc;
+  --heat-4: #dfe6fa;
+
+  --map-filter: invert(1) hue-rotate(205deg) saturate(0.55) brightness(0.72) contrast(0.95);
+  --map-label-opacity: 0.55;
+
+  --shadow-float: 0 1px 0 rgb(0 0 0 / 0.4), 0 10px 28px -6px rgb(0 0 0 / 0.6);
+  --shadow-pop: 0 2px 4px rgb(0 0 0 / 0.4), 0 18px 44px -8px rgb(0 0 0 / 0.7);
+}
+
+@theme inline {
+  /* Tailwind colors; also aliased to the shadcn semantic names the radix primitives use */
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-sunken: var(--surface-sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-on-ink: var(--on-ink);
+  --color-brand: var(--brand);
+  --color-gold: var(--gold);
+  --color-moss: var(--moss);
+  --color-focus: var(--focus);
+  --color-info: var(--info);
+  --color-danger: var(--danger);
+  --color-warn: var(--warn);
+
+  --color-sev-open: var(--sev-open);
+  --color-sev-soft: var(--sev-soft);
+  --color-sev-heavy: var(--sev-heavy);
+  --color-sev-block: var(--sev-block);
+  --color-sev-open-bg: var(--sev-open-bg);
+  --color-sev-soft-bg: var(--sev-soft-bg);
+  --color-sev-heavy-bg: var(--sev-heavy-bg);
+  --color-sev-block-bg: var(--sev-block-bg);
+  --color-sev-open-fg: var(--sev-open-fg);
+  --color-sev-soft-fg: var(--sev-soft-fg);
+  --color-sev-heavy-fg: var(--sev-heavy-fg);
+  --color-sev-block-fg: var(--sev-block-fg);
+
+  --color-heat-0: var(--heat-0);
+  --color-heat-1: var(--heat-1);
+  --color-heat-2: var(--heat-2);
+  --color-heat-3: var(--heat-3);
+  --color-heat-4: var(--heat-4);
+
+  --color-background: var(--paper);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--ink);
+  --color-primary-foreground: var(--on-ink);
+  --color-secondary: var(--surface-sunken);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--surface-sunken);
+  --color-muted-foreground: var(--ink-3);
+  --color-accent: var(--surface-sunken);
+  --color-accent-foreground: var(--ink);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--line-strong);
+  --color-ring: var(--focus);
+
+  --radius-chip: var(--r-chip);
+  --radius-control: var(--r-control);
+  --radius-panel: var(--r-panel);
+  --radius-sheet: var(--r-sheet);
+
+  --shadow-float: var(--shadow-float);
+  --shadow-pop: var(--shadow-pop);
+
+  --ease-out: var(--ease-out);
+  --ease-thread: var(--ease-thread);
+
+  /* Type: UI = Anek (Latin/Devanagari/Bangla cut as one design), display = Noto Serif. The var() chains fall through per script via unicode-range. */
+  --font-ui: var(--font-anek-latin), var(--font-anek-latin-ext), var(--font-anek-deva), var(--font-anek-bangla), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-noto-serif), var(--font-noto-serif-ext), var(--font-noto-serif-deva), var(--font-noto-serif-bangla), ui-serif, Georgia, serif;
+
+  /* Scale: 1.2 minor third from 14px UI base. Line heights are set per size; see :lang() rules for longer scripts. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.1875rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.4375rem;
+  --text-xl--line-height: 1.95rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.2rem;
+  --text-3xl: 2.125rem;
+  --text-3xl--line-height: 2.6rem;
+  --text-4xl: 2.875rem;
+  --text-4xl--line-height: 3.3rem;
+  --text-5xl: 4rem;
+  --text-5xl--line-height: 4.4rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+  /* Devanagari and Assamese stack diacritics above and below; give them air. */
+  :lang(hi) body,
+  :lang(as) body {
+    line-height: 1.75;
+  }
+  :lang(hi) h1,
+  :lang(hi) h2,
+  :lang(hi) h3,
+  :lang(as) h1,
+  :lang(as) h2,
+  :lang(as) h3 {
+    letter-spacing: 0;
+    line-height: 1.4;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--gold) 40%, transparent);
+  }
+}
+
+/* ---------- Weave: patterns are the identity AND the non-color status channel ---------- */
+
+@layer components {
+  /* The gamosa border: red band, gold center thread, paper ticks. Used on panels, drawers, page heads. */
+  .weave-rail {
+    height: 6px;
+    background-color: var(--brand);
+    background-image:
+      repeating-linear-gradient(90deg, var(--paper) 0 2px, transparent 2px 10px),
+      linear-gradient(var(--gold), var(--gold));
+    background-size: auto, 100% 1px;
+    background-repeat: repeat, no-repeat;
+    background-position: 0 0, 0 50%;
+  }
+  .weave-rail-v {
+    width: 6px;
+    background-color: var(--brand);
+    background-image:
+      repeating-linear-gradient(180deg, var(--paper) 0 2px, transparent 2px 10px),
+      linear-gradient(var(--gold), var(--gold));
+    background-size: auto, 1px 100%;
+    background-repeat: repeat, no-repeat;
+    background-position: 0 0, 50% 0;
+  }
+
+  /* Status weaves, drawn in currentColor so they follow the severity text color. */
+  .weave-plain {
+    background-image: linear-gradient(currentColor, currentColor);
+    background-size: 100% 2px;
+    background-repeat: no-repeat;
+    background-position: 0 100%;
+  }
+  .weave-twill {
+    background-image: repeating-linear-gradient(45deg, currentColor 0 1.5px, transparent 1.5px 5px);
+  }
+  .weave-diamond {
+    background-image:
+      repeating-linear-gradient(45deg, currentColor 0 1.5px, transparent 1.5px 6px),
+      repeating-linear-gradient(-45deg, currentColor 0 1.5px, transparent 1.5px 6px);
+  }
+  .weave-cross {
+    background-image:
+      repeating-linear-gradient(0deg, currentColor 0 1.5px, transparent 1.5px 5px),
+      repeating-linear-gradient(90deg, currentColor 0 1.5px, transparent 1.5px 5px);
+  }
+
+  /* Severity tokens as one-class bundles: tint bg + readable fg + weave hint. */
+  .sev-open { background-color: var(--sev-open-bg); color: var(--sev-open-fg); }
+  .sev-soft { background-color: var(--sev-soft-bg); color: var(--sev-soft-fg); }
+  .sev-heavy { background-color: var(--sev-heavy-bg); color: var(--sev-heavy-fg); }
+  .sev-block { background-color: var(--sev-block-bg); color: var(--sev-block-fg); }
+}
+
+/* ---------- Map ---------- */
+
+.pravah-map .leaflet-tile-pane .leaflet-layer.base-tiles {
+  filter: var(--map-filter);
+}
+.pravah-map .leaflet-tile-pane .leaflet-layer.label-tiles {
+  opacity: var(--map-label-opacity);
+}
+
+/* ---------- Motion ---------- */
+
+@keyframes thread-in {
+  from { clip-path: inset(0 100% 0 0); opacity: 0.4; }
+  to { clip-path: inset(0 0 0 0); opacity: 1; }
+}
+@keyframes skeleton-weft {
+  from { background-position: 0 0; }
+  to { background-position: 24px 0; }
+}
+.animate-thread-in {
+  animation: thread-in var(--dur-slow) var(--ease-thread) both;
+}
+.skeleton-weft {
+  background-color: var(--surface-sunken);
+  background-image: repeating-linear-gradient(90deg, transparent 0 11px, color-mix(in srgb, var(--line) 70%, transparent) 11px 12px);
+  background-size: 24px 100%;
+  animation: skeleton-weft 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
