@@ -23,6 +23,7 @@ export function IntelligenceDrawer() {
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
   const updateDisruptionStatus = useDashboardStore((s) => s.updateDisruptionStatus);
+  const deleteDisruption = useDashboardStore((s) => s.deleteDisruption);
   const detail = useDashboardStore((s) => s.detail);
   const impact = useDashboardStore((s) => s.impact);
   const detailLoading = useDashboardStore((s) => s.detailLoading);
@@ -50,6 +51,19 @@ export function IntelligenceDrawer() {
       selectDisruption(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update status.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await deleteDisruption(disruption.disruption_id);
+      selectDisruption(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not delete disruption.");
     } finally {
       setBusy(false);
     }
@@ -230,6 +244,13 @@ export function IntelligenceDrawer() {
             className="flex-1 rounded-full bg-teal-600 px-3 py-2 text-[12px] font-semibold text-white hover:bg-teal-500 disabled:opacity-50"
           >
             Mark resolved
+          </button>
+          <button
+            disabled={busy}
+            onClick={handleDelete}
+            className="rounded-full bg-red-600 px-3 py-2 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+          >
+            {busy ? "Deleting…" : "Delete"}
           </button>
         </div>
       </div>

@@ -28,6 +28,7 @@ const SECTIONS = [
   { href: "/command-center", label: "Command Center" },
   { href: "/situational-awareness", label: "Situation" },
   { href: "/reports", label: "Verification queue" },
+  { href: "/disruptions", label: "Disruptions" },
   { href: "/dispatch", label: "Dispatch" },
   { href: "/routes", label: "Route planner" },
   { href: "/fleet", label: "Fleet" },

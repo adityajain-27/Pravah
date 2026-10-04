@@ -9,7 +9,12 @@ import { create } from "zustand";
 import { http } from "@/lib/api/http";
 import { useAuthStore } from "@/store/authStore";
 import { getSocket, disconnectSocket } from "@/lib/socket";
-import { fetchDisruptionDetail, fetchDisruptionImpact, type RerouteBatchResult } from "@/lib/api/incidents";
+import {
+  fetchDisruptionDetail,
+  fetchDisruptionImpact,
+  deleteDisruption as apiDeleteDisruption,
+  type RerouteBatchResult,
+} from "@/lib/api/incidents";
 import { fetchBottlenecks, fetchSupplyGaps } from "@/lib/api/network";
 import type {
   Alert, Bottleneck, Disruption, DisruptionDetail, DisruptionImpact,
@@ -72,6 +77,7 @@ type DashboardState = {
   connect: () => () => void;
 
   updateDisruptionStatus: (id: number, status: Disruption["status"]) => Promise<void>;
+  deleteDisruption: (id: number) => Promise<void>;
   updateFieldReportStatus: (id: number, status: FieldReport["status"]) => Promise<void>;
 };
 
@@ -264,6 +270,14 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     // Keep the open drawer consistent with what we just wrote — the list
     // refresh above doesn't touch `detail`, which is a separate fetch.
     if (get().selectedDisruptionId === id) await get().refreshDetail(id);
+  },
+
+  deleteDisruption: async (id) => {
+    await apiDeleteDisruption(id);
+    if (get().selectedDisruptionId === id) {
+      set({ selectedDisruptionId: null, detail: null, impact: null });
+    }
+    await get().refreshDisruptions();
   },
 
   updateFieldReportStatus: async (id, status) => {
