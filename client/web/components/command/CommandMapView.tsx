@@ -5,7 +5,7 @@ import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, Popup, useM
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { lineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
+import { lineCoords, multiLineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
@@ -539,8 +539,13 @@ export function CommandMapView() {
     () =>
       disruptions
         .filter((d) => d.status === "active")
-        .map((d) => ({ d, ring: polygonCoords(d.geom), point: pointCoords(d.geom_centroid) }))
-        .filter((x) => x.ring || x.point),
+        .map((d) => ({
+          d,
+          lines: multiLineCoords(d.geom),
+          ring: polygonCoords(d.geom),
+          point: pointCoords(d.geom_centroid),
+        }))
+        .filter((x) => x.lines || x.ring || x.point),
     [disruptions],
   );
 
@@ -576,8 +581,22 @@ export function CommandMapView() {
         />
 
         {active.has("hazards") &&
-          bufferShapes.map(({ d, ring, point }) =>
-            ring ? (
+          bufferShapes.map(({ d, lines, ring, point }) => {
+            if (lines && lines.length > 0) {
+              return lines.map((lineCoordsArr, idx) => (
+                <Polyline
+                  key={`corridor-${d.disruption_id}-${idx}`}
+                  positions={lineCoordsArr}
+                  pathOptions={{
+                    color: SEVERITY_COLOR[d.severity],
+                    weight: d.disruption_id === selectedId ? 8 : 6,
+                    opacity: 0.9,
+                  }}
+                  eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
+                />
+              ));
+            }
+            return ring ? (
               <Polygon
                 key={`buffer-${d.disruption_id}`}
                 positions={ring}
@@ -604,8 +623,8 @@ export function CommandMapView() {
                 }}
                 eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
               />
-            ),
-          )}
+            );
+          })}
 
         {active.has("hazards") &&
           plottable.map(({ d, coords }) => (
