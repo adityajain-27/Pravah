@@ -550,6 +550,53 @@ export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
 }
 
 /**
+ * Bulk deletes ALL disruptions, resets all slowed road_segments back to base_speed,
+ * and resets all segment_state rows back to 'open'.
+ */
+export async function deleteAllDisruptionsAndRestoreSegments(tx) {
+  const countRow = await tx.$queryRaw`
+    SELECT COUNT(*)::int AS count FROM disruptions
+  `;
+  const totalDisruptions = countRow[0]?.count ?? 0;
+
+  const restoredSegments = await tx.$queryRaw`
+    UPDATE road_segments
+       SET current_speed = COALESCE(base_speed, practical_speed_kmh, 30.0)
+     WHERE current_speed IS NOT NULL
+       AND base_speed IS NOT NULL
+       AND current_speed < base_speed
+    RETURNING segment_id::text AS segment_id
+  `;
+
+  await tx.$executeRaw`
+    UPDATE segment_state
+       SET status = 'open'::"SegmentStatus",
+           confidence = 1.0,
+           speed_alpha = 1.0,
+           updated_at = now()
+     WHERE status != 'open'::"SegmentStatus";
+  `;
+
+  await tx.$executeRaw`
+    UPDATE alerts SET disruption_id = NULL WHERE disruption_id IS NOT NULL;
+  `;
+  await tx.$executeRaw`
+    UPDATE trip_reroutes SET disruption_id = NULL WHERE disruption_id IS NOT NULL;
+  `;
+  await tx.$executeRaw`
+    DELETE FROM disruption_evidence;
+  `;
+  await tx.$executeRaw`
+    DELETE FROM disruptions;
+  `;
+
+  return {
+    deleted_disruptions_count: totalDisruptions,
+    restored_segments_count: restoredSegments.length,
+  };
+}
+
+/**
  * Reduces current_speed of specified segments to a fraction (e.g. 0.007 for 0.7%) of base_speed.
  */
 export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {

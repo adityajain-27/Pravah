@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CommandNav } from "@/components/command/CommandNav";
-import { createDisruption, deleteDisruption, type CreateDisruptionResponse } from "@/lib/api/incidents";
+import {
+  createDisruption,
+  deleteDisruption,
+  deleteAllDisruptions,
+  type CreateDisruptionResponse,
+} from "@/lib/api/incidents";
 import { http } from "@/lib/api/http";
 import type { Disruption } from "@/lib/types/api";
 import { timeAgo } from "@/lib/format";
@@ -17,6 +22,7 @@ export default function DisruptionsPage() {
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<CreateDisruptionResponse | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [deletingAll, setDeletingAll] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,7 +41,7 @@ export default function DisruptionsPage() {
     load();
   }, [load]);
 
-  const canSubmit = text.trim().length >= 5 && !creating;
+  const canSubmit = text.trim().length >= 5 && !creating && !deletingAll;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,6 +82,20 @@ export default function DisruptionsPage() {
     }
   };
 
+  const handleDeleteAll = async () => {
+    setDeletingAll(true);
+    setLoadError(null);
+    try {
+      await deleteAllDisruptions();
+      setCreatedResult(null);
+      await load();
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "Failed to bulk delete disruptions.");
+    } finally {
+      setDeletingAll(false);
+    }
+  };
+
   return (
     <div className="bg-command flex min-h-dvh flex-col">
       <CommandNav />
@@ -87,13 +107,22 @@ export default function DisruptionsPage() {
               Log Type-A corridor landslide disruptions (sets segment speeds to 1 km/h and triggers OSRM customization).
             </p>
           </div>
-          <button
-            onClick={load}
-            disabled={loading}
-            className="rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-neutral-500 ring-1 ring-neutral-200 hover:text-neutral-900 disabled:opacity-50"
-          >
-            {loading ? "Refreshing…" : "Refresh"}
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              onClick={handleDeleteAll}
+              disabled={deletingAll || loading || disruptions.length === 0}
+              className="rounded-full bg-red-600 px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+            >
+              {deletingAll ? "Deleting All & Resetting OSRM…" : "Delete All Disruptions"}
+            </button>
+            <button
+              onClick={load}
+              disabled={loading || deletingAll}
+              className="rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-neutral-500 ring-1 ring-neutral-200 hover:text-neutral-900 disabled:opacity-50"
+            >
+              {loading ? "Refreshing…" : "Refresh"}
+            </button>
+          </div>
         </div>
 
         {loadError && (
@@ -168,7 +197,7 @@ export default function DisruptionsPage() {
             </button>
           </form>
 
-          {/* Right Panel: Active Disruptions List with Delete Button */}
+          {/* Right Panel: Active Disruptions List with Delete & Bulk Delete */}
           <div className="glass-panel-light flex flex-col overflow-hidden rounded-2xl">
             <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-3.5">
               <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
@@ -219,7 +248,7 @@ export default function DisruptionsPage() {
 
                       <button
                         onClick={() => handleDelete(d.disruption_id)}
-                        disabled={isDeleting}
+                        disabled={isDeleting || deletingAll}
                         className="shrink-0 rounded-full bg-red-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                       >
                         {isDeleting ? "Resetting & Customizing…" : "Delete"}

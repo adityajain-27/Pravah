@@ -37,3 +37,8 @@ export async function deleteDisruption(req, res) {
   const result = await service.deleteDisruption(req.params.id);
   res.json(ok(result));
 }
+
+export async function deleteAllDisruptions(req, res) {
+  const result = await service.deleteAllDisruptions();
+  res.json(ok(result));
+}

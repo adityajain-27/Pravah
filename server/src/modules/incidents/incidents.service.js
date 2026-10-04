@@ -854,3 +854,62 @@ export async function deleteDisruption(disruption_id) {
     pipeline_logs: pipelineLogs,
   };
 }
+
+/**
+ * Bulk deletes ALL disruptions, resets all road segment speeds to base_speed in DB,
+ * and triggers a single OSRM customization with an empty segments list to restore
+ * the entire OSRM routing graph to baseline speeds.
+ */
+export async function deleteAllDisruptions() {
+  const pipelineLogs = [];
+  const logStep = (msg) => {
+    pipelineLogs.push(msg);
+    console.log(msg);
+    logger.info(msg);
+  };
+
+  logStep("================================================================================");
+  logStep(`[DISRUPTION PIPELINE] 1. BULK DELETING ALL DISRUPTIONS & RESTORING ALL BASE SPEEDS`);
+
+  const restored = await prisma.$transaction(
+    async (tx) => {
+      return repo.deleteAllDisruptionsAndRestoreSegments(tx);
+    },
+    { timeout: 30000, maxWait: 10000 },
+  );
+
+  logStep(
+    `  -> Deleted ${restored.deleted_disruptions_count} disruptions and restored ${restored.restored_segments_count} road segments to base_speed (status = open)`,
+  );
+
+  logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (CLEAN BASELINE, 0 DISRUPTED EDGES)`);
+
+  const webhookRes = await osrmClient.sendDisruptionWebhook({
+    disruption_id: 0,
+    segments: [],
+  });
+  const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
+
+  if (customized) {
+    logStep(`[DISRUPTION PIPELINE] ✅ 3. OSRM CUSTOMIZATION COMPLETED (CLEAN BASELINE)!`);
+    logStep(
+      `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
+    );
+    logStep(`  -> READY TO ROUTE: All disruptions cleared and baseline speeds are now live in OSRM!`);
+  } else {
+    logStep(`[DISRUPTION PIPELINE] ⚠️ 3. OSRM CUSTOMIZATION WARNING / FAILED AFTER BULK DELETE`);
+    logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
+  }
+  logStep("================================================================================");
+
+  return {
+    ...restored,
+    osrm_webhook: {
+      sent: true,
+      customized,
+      synced_segments_count: 0,
+      response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
+    },
+    pipeline_logs: pipelineLogs,
+  };
+}

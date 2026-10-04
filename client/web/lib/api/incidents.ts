@@ -95,6 +95,18 @@ export interface DeleteDisruptionResponse {
   pipeline_logs?: string[];
 }
 
+export interface DeleteAllDisruptionsResponse {
+  deleted_disruptions_count: number;
+  restored_segments_count: number;
+  osrm_webhook: {
+    sent: boolean;
+    customized?: boolean;
+    synced_segments_count: number;
+    response: any;
+  };
+  pipeline_logs?: string[];
+}
+
 // "disruption:rerouted" WS payload — emitted once by
 // ws.emitter.js#emitRerouteBatchComplete when the background reroute batch
 // for a disruption finishes, whether it ran off a manual map-click or an
@@ -129,6 +141,16 @@ export async function createDisruption(payload: CreateDisruptionPayload): Promis
 
 export async function deleteDisruption(id: number): Promise<DeleteDisruptionResponse> {
   const res = await http.del<DeleteDisruptionResponse>(`/disruptions/${id}`);
+  if (res?.pipeline_logs?.length) {
+    for (const line of res.pipeline_logs) {
+      console.log(line);
+    }
+  }
+  return res;
+}
+
+export async function deleteAllDisruptions(): Promise<DeleteAllDisruptionsResponse> {
+  const res = await http.del<DeleteAllDisruptionsResponse>("/disruptions");
   if (res?.pipeline_logs?.length) {
     for (const line of res.pipeline_logs) {
       console.log(line);
