@@ -41,8 +41,7 @@ class AuthRepository {
       throw UnsupportedRoleException(user.role);
     }
 
-    if (expectedPersona != null &&
-        !expectedPersona.matches(user.role)) {
+    if (expectedPersona != null && !expectedPersona.matches(user.role)) {
       throw PersonaMismatchException(
         expected: expectedPersona,
         actual: user.role,
@@ -148,12 +147,7 @@ class AuthRepository {
     }
 
     try {
-      // IMPORTANT:
-      // Wrap the request inside apiCall() so DioException
-      // gets converted into ApiException.
-      final res = await apiCall(
-        () => _dio.get('/auth/me'),
-      );
+      final res = await apiCall(() => _dio.get('/auth/me'));
 
       final user = AppUser.fromJson(
         res.data['data'] as Map<String, dynamic>,
@@ -166,15 +160,16 @@ class AuthRepository {
       }
 
       return user;
-    } on ApiException {
-      // Invalid/expired access token or any API failure.
-      // Clear the stale session and continue to login screen.
-      await SecureStorage.clear();
+    } on ApiException catch (e) {
+      // Only wipe the session on a real auth failure. Offline / timeout /
+      // server down keeps the tokens so the user isn't logged out for
+      // having no signal.
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        await SecureStorage.clear();
+      }
       return null;
     } catch (_) {
-      // Extra safety so startup can NEVER remain stuck
-      // on the loading screen because of an unexpected error.
-      await SecureStorage.clear();
+      // Never leave startup stuck on the loading screen.
       return null;
     }
   }
