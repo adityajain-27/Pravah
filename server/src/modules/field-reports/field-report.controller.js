@@ -29,7 +29,7 @@ export async function getById(req, res) {
 }
 
 export async function updateStatus(req, res) {
-  const report = await service.updateStatus(req.params.id, req.body.status, req.user);
+  const report = await service.updateStatus(req.params.id, req.body, req.user);
   res.json(ok(report));
 }
 

@@ -78,7 +78,7 @@ type DashboardState = {
 
   updateDisruptionStatus: (id: number, status: Disruption["status"]) => Promise<void>;
   deleteDisruption: (id: number) => Promise<void>;
-  updateFieldReportStatus: (id: number, status: FieldReport["status"]) => Promise<void>;
+  updateFieldReportStatus: (id: number, status: FieldReport["status"], note?: string) => Promise<void>;
 };
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
@@ -280,8 +280,8 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     await get().refreshDisruptions();
   },
 
-  updateFieldReportStatus: async (id, status) => {
-    await http.patch(`/field-reports/${id}/status`, { status });
+  updateFieldReportStatus: async (id, status, note) => {
+    await http.patch(`/field-reports/${id}/status`, note ? { status, note } : { status });
     await get().refreshFieldReports();
   },
 }));
