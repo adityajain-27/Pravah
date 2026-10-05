@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { CommandNav } from "@/components/command/CommandNav";
 import {
   assignTrip,
@@ -381,7 +382,14 @@ export default function DispatchPage() {
                     </span>
                   </button>
 
-                  {open && <TripRoutePanel trip={t} onRouteRetried={load} />}
+                  {open && (
+                    <>
+                      <Link href={`/trips/${t.trip_id}`} className="-mb-1 self-end text-[11.5px] font-medium text-teal-600 hover:text-teal-500">
+                        Open full trip details
+                      </Link>
+                      <TripRoutePanel trip={t} onRouteRetried={load} />
+                    </>
+                  )}
                 </div>
               );
             })}
