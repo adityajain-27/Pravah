@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import { CommandNav } from "@/components/command/CommandNav";
 import {
   createDisruption,
@@ -246,6 +247,12 @@ export default function DisruptionsPage() {
                         </p>
                       </div>
 
+                      <Link
+                        href={`/disruptions/${d.disruption_id}`}
+                        className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-[12px] font-medium text-teal-600 ring-1 ring-neutral-200 hover:text-teal-500"
+                      >
+                        Details
+                      </Link>
                       <button
                         onClick={() => handleDelete(d.disruption_id)}
                         disabled={isDeleting || deletingAll}

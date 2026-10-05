@@ -66,3 +66,7 @@ export function retryTripRoute(tripId: number): Promise<Trip> {
 export function fetchTripReroutes(tripId: number): Promise<TripReroute[]> {
   return http.get<TripReroute[]>(`/deliveries/${tripId}/reroutes`);
 }
+
+export function fetchTrip(tripId: number): Promise<Trip> {
+  return http.get<Trip>(`/deliveries/${tripId}`);
+}
