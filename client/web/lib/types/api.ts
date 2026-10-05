@@ -41,6 +41,25 @@ export function lineCoords(geom: GeoJsonGeometry | null | undefined): [number, n
 }
 
 /**
+ * LineString | MultiLineString → array of Leaflet [lat, lon][] polylines for
+ * Type-A corridor disruptions (ST_Union of matched road_segments).
+ */
+export function multiLineCoords(geom: GeoJsonGeometry | null | undefined): [number, number][][] | null {
+  if (!geom) return null;
+  if (geom.type === "LineString") {
+    const single = lineCoords(geom);
+    return single ? [single] : null;
+  }
+  if (geom.type === "MultiLineString") {
+    const lines = (geom.coordinates as number[][][])
+      .filter((line) => Array.isArray(line) && line.length >= 2)
+      .map((line) => line.map(([lon, lat]) => [lat, lon] as [number, number]));
+    return lines.length > 0 ? lines : null;
+  }
+  return null;
+}
+
+/**
  * Polygon → Leaflet's outer-ring [lat, lon][] — the disruption buffer shape
  * created by incidents.repository.js#createWith1KmBuffer/createWith1KmBuffer.
  * Only the outer ring is drawn (index 0); this schema has no holed polygons.
@@ -194,6 +213,16 @@ export type FieldReport = {
   captured_at: string;
   status: FieldReportStatus;
   created_at: string;
+  // Present when the server SELECT includes them; all optional.
+  description?: string | null;
+  ai_caption?: string | null;
+  incident_type?: string | null;
+  highway_ref?: string | null;
+  landmark_a?: string | null;
+  landmark_b?: string | null;
+  confidence_score?: number | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
 };
 
 // GET /vehicles — server/src/modules/vehicles

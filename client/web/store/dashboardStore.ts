@@ -9,7 +9,12 @@ import { create } from "zustand";
 import { http } from "@/lib/api/http";
 import { useAuthStore } from "@/store/authStore";
 import { getSocket, disconnectSocket } from "@/lib/socket";
-import { fetchDisruptionDetail, fetchDisruptionImpact, type RerouteBatchResult } from "@/lib/api/incidents";
+import {
+  fetchDisruptionDetail,
+  fetchDisruptionImpact,
+  deleteDisruption as apiDeleteDisruption,
+  type RerouteBatchResult,
+} from "@/lib/api/incidents";
 import { fetchBottlenecks, fetchSupplyGaps } from "@/lib/api/network";
 import type {
   Alert, Bottleneck, Disruption, DisruptionDetail, DisruptionImpact,
@@ -72,7 +77,8 @@ type DashboardState = {
   connect: () => () => void;
 
   updateDisruptionStatus: (id: number, status: Disruption["status"]) => Promise<void>;
-  updateFieldReportStatus: (id: number, status: FieldReport["status"]) => Promise<void>;
+  deleteDisruption: (id: number) => Promise<void>;
+  updateFieldReportStatus: (id: number, status: FieldReport["status"], note?: string) => Promise<void>;
 };
 
 export const useDashboardStore = create<DashboardState>((set, get) => ({
@@ -266,8 +272,16 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
     if (get().selectedDisruptionId === id) await get().refreshDetail(id);
   },
 
-  updateFieldReportStatus: async (id, status) => {
-    await http.patch(`/field-reports/${id}/status`, { status });
+  deleteDisruption: async (id) => {
+    await apiDeleteDisruption(id);
+    if (get().selectedDisruptionId === id) {
+      set({ selectedDisruptionId: null, detail: null, impact: null });
+    }
+    await get().refreshDisruptions();
+  },
+
+  updateFieldReportStatus: async (id, status, note) => {
+    await http.patch(`/field-reports/${id}/status`, note ? { status, note } : { status });
     await get().refreshFieldReports();
   },
 }));

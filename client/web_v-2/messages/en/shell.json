@@ -1,0 +1,114 @@
+{
+  "app": {
+    "name": "PRAVAH",
+    "skipToContent": "Skip to main content",
+    "mainNav": "Main navigation",
+    "mobileNav": "Primary navigation",
+    "topBar": "Top bar",
+    "menu": "Menu",
+    "menuTitle": "Navigation"
+  },
+  "status": {
+    "connecting": "Connecting",
+    "live": "Live",
+    "offline": "Reconnecting",
+    "label": "Live updates: {status}",
+    "browserOffline": "You are offline. Showing the last data received."
+  },
+  "search": {
+    "label": "Search places",
+    "placeholder": "Search a place",
+    "searching": "Searching…",
+    "noResults": "No places found",
+    "error": "Place search is unavailable right now",
+    "minChars": "Type at least 3 characters",
+    "results": "{count} places found",
+    "resultsLabel": "Place results",
+    "open": "Search"
+  },
+  "bell": {
+    "label": "Alerts",
+    "labelUnread": "Alerts, {count} unread",
+    "overflow": "99+"
+  },
+  "alerts": {
+    "title": "Alerts",
+    "description": "Live alerts from the North East road network.",
+    "markAllRead": "Mark all as read",
+    "unread": "{count} unread",
+    "allRead": "All caught up",
+    "empty": "No alerts right now",
+    "emptyBody": "New alerts appear here as soon as they are raised.",
+    "loadError": "Could not load alerts",
+    "loadErrorBody": "Check your connection and try again.",
+    "offline": "You are offline. Showing the last alerts received.",
+    "loading": "Loading alerts…",
+    "viewDisruption": "View disruption",
+    "zone": "Zone: {zone}",
+    "noZone": "Zone not specified",
+    "untitled": "Untitled alert",
+    "announce": "{severity} alert: {type} in {zone}.",
+    "announceNoZone": "{severity} alert: {type}.",
+    "type": {
+      "blocked_road": "Blocked road",
+      "high_risk": "High risk",
+      "delay": "Delay",
+      "district_cutoff": "District cut off"
+    },
+    "disruption": {
+      "landslide": "Landslide",
+      "flood": "Flood",
+      "road_damage": "Road damage",
+      "bridge_damage": "Bridge damage",
+      "congestion": "Congestion",
+      "road_blockage": "Road blockage",
+      "traffic_disruption": "Traffic disruption",
+      "other": "Other"
+    },
+    "markFailed": "Could not mark alerts as read. Check your connection and try again.",
+    "errorTone": "Error"
+  },
+  "language": {
+    "label": "Language",
+    "current": "Language: {language}"
+  },
+  "theme": {
+    "toDark": "Switch to dark theme",
+    "toLight": "Switch to light theme"
+  },
+  "user": {
+    "menu": "Account menu",
+    "signedInAs": "Signed in as",
+    "signOut": "Sign out",
+    "profile": "Profile"
+  },
+  "palette": {
+    "open": "Open command palette",
+    "title": "Command palette",
+    "description": "Jump to a page, run an action, or find a place.",
+    "placeholder": "Type a command or place",
+    "listLabel": "Commands",
+    "groupNavigate": "Go to",
+    "groupActions": "Actions",
+    "groupPlaces": "Places",
+    "toggleTheme": "Toggle theme",
+    "switchLanguage": "Switch language to {language}",
+    "openAlerts": "Open alert feed",
+    "noResults": "No matching commands",
+    "hint": "Up and down to move, Enter to select, Esc to close",
+    "focusPlace": "Show on map"
+  },
+  "gate": {
+    "loading": "Checking your session…",
+    "expiredTitle": "Session expired",
+    "expiredBody": "For your security you were signed out. Sign in again to continue.",
+    "signIn": "Sign in",
+    "forbiddenTitle": "Access denied",
+    "forbiddenBody": "Your role does not have access to this page.",
+    "goHome": "Go to your home page"
+  },
+  "providers": {
+    "dismissToast": "Dismiss notification",
+    "toastRegion": "Notifications"
+  }
+}

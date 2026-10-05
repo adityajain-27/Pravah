@@ -1337,6 +1337,151 @@ async def update_report_credibility(
     return new_cr
 
 
+async def ensure_sachet_alerts_schema(db: AsyncSession) -> None:
+    """
+    Idempotently ensure sachet_alerts has all CAP 1.2 columns required by the
+    7-state NER SACHET RSS ingestion pipeline.
+    """
+    ddl_statements = [
+        """
+        CREATE TABLE IF NOT EXISTS sachet_alerts (
+            alert_id        serial PRIMARY KEY,
+            identifier      varchar(255) UNIQUE NOT NULL,
+            event           varchar(100) NOT NULL,
+            event_name      varchar(150),
+            category        varchar(50),
+            severity        varchar(50)  NOT NULL DEFAULT 'Unknown',
+            certainty       varchar(50)  NOT NULL DEFAULT 'Unknown',
+            urgency         varchar(50)  NOT NULL DEFAULT 'Unknown',
+            headline        text,
+            description     text,
+            area_desc       text,
+            state           varchar(50),
+            references_id   text,
+            geom            geometry(Geometry, 4326),
+            district_codes  text[],
+            sent            timestamp,
+            effective       timestamp    NOT NULL DEFAULT now(),
+            onset           timestamp,
+            expires         timestamp,
+            ingested_at     timestamp    NOT NULL DEFAULT now()
+        )
+        """,
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS event_name varchar(150)",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS category varchar(50)",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS onset timestamp",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS sent timestamp",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS state varchar(50)",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS area_desc text",
+        "ALTER TABLE sachet_alerts ADD COLUMN IF NOT EXISTS references_id text",
+        "CREATE INDEX IF NOT EXISTS sachet_alerts_geom_gist_idx ON sachet_alerts USING GiST(geom)",
+        "CREATE INDEX IF NOT EXISTS sachet_alerts_identifier_idx ON sachet_alerts(identifier)",
+        "CREATE INDEX IF NOT EXISTS sachet_alerts_state_idx ON sachet_alerts(state)",
+        "CREATE INDEX IF NOT EXISTS sachet_alerts_effective_expires_idx ON sachet_alerts(effective, expires)",
+    ]
+    for stmt in ddl_statements:
+        await db.execute(text(stmt))
+    await db.commit()
+
+
+async def get_existing_sachet_identifiers(
+    db: AsyncSession, identifiers: list[str]
+) -> set[str]:
+    """
+    Return the subset of `identifiers` (exact or matching numeric suffix)
+    already stored in `sachet_alerts`.
+    """
+    if not identifiers:
+        return set()
+    sql = text("""
+        SELECT identifier
+        FROM sachet_alerts
+        WHERE identifier = ANY(:ids)
+    """)
+    result = await db.execute(sql, {"ids": identifiers})
+    return {row[0] for row in result.fetchall() if row[0]}
+
+
+async def resolve_sachet_polygon_from_db(
+    db: AsyncSession,
+    district_codes: list[str],
+    area_desc: str | None = None,
+    description: str | None = None,
+    state: str | None = None,
+) -> dict | None:
+    """
+    Fallback polygon resolver using local PostGIS `administrative_zones`:
+      1. Match LGD District Codes (`source = 'lgd' AND source_ref = ANY(:codes)`)
+      2. Match district names appearing in `area_desc` or `description` (`level = 'district'`)
+      3. Fallback to state-level polygon (`level = 'state'`) when alert is state-wide
+    Returns a GeoJSON geometry dict (Polygon / MultiPolygon), or None.
+    """
+    if district_codes:
+        res = await db.execute(
+            text("""
+                SELECT ST_AsGeoJSON(
+                    ST_SimplifyPreserveTopology(ST_UnaryUnion(ST_Collect(geom)), 0.005)
+                )::text AS geojson
+                FROM administrative_zones
+                WHERE source = 'lgd'::"ZoneSource"
+                  AND source_ref = ANY(:codes)
+                  AND geom IS NOT NULL
+            """),
+            {"codes": [str(c) for c in district_codes]},
+        )
+        row = res.fetchone()
+        if row and row[0]:
+            try:
+                return json.loads(row[0])
+            except Exception:
+                pass
+
+    search_blob = f"{area_desc or ''} {description or ''}".strip()
+    if search_blob:
+        res = await db.execute(
+            text("""
+                SELECT ST_AsGeoJSON(
+                    ST_SimplifyPreserveTopology(ST_UnaryUnion(ST_Collect(geom)), 0.005)
+                )::text AS geojson
+                FROM administrative_zones
+                WHERE level = 'district'::"ZoneLevel"
+                  AND geom IS NOT NULL
+                  AND LENGTH(TRIM(name)) >= 3
+                  AND STRPOS(LOWER(:search_blob), LOWER(TRIM(name))) > 0
+            """),
+            {"search_blob": search_blob},
+        )
+        row = res.fetchone()
+        if row and row[0]:
+            try:
+                return json.loads(row[0])
+            except Exception:
+                pass
+
+    if state:
+        state_pattern = f"%{state.lower().strip()}%"
+        res = await db.execute(
+            text("""
+                SELECT ST_AsGeoJSON(
+                    ST_SimplifyPreserveTopology(ST_UnaryUnion(ST_Collect(geom)), 0.008)
+                )::text AS geojson
+                FROM administrative_zones
+                WHERE level = 'state'::"ZoneLevel"
+                  AND geom IS NOT NULL
+                  AND LOWER(name) LIKE :state_pattern
+            """),
+            {"state_pattern": state_pattern},
+        )
+        row = res.fetchone()
+        if row and row[0]:
+            try:
+                return json.loads(row[0])
+            except Exception:
+                pass
+
+    return None
+
+
 async def insert_sachet_alert(
     db: AsyncSession,
     identifier: str,
@@ -1349,37 +1494,69 @@ async def insert_sachet_alert(
     district_codes: list[str],
     effective: datetime,
     expires: datetime | None,
+    *,
+    event_name: str | None = None,
+    category: str | None = None,
+    description: str | None = None,
+    onset: datetime | None = None,
+    sent: datetime | None = None,
+    state: str | None = None,
+    area_desc: str | None = None,
+    references_id: str | None = None,
 ) -> int:
     """
     Insert a SACHET CAP alert into sachet_alerts. Returns alert_id.
     Uses ON CONFLICT DO UPDATE to handle re-ingestion of updated CAP alerts.
     """
-    import json
-    geom_expr = "ST_GeomFromGeoJSON(:geom_json)" if geojson else "NULL::geometry"
+    geom_expr = "ST_SetSRID(ST_GeomFromGeoJSON(:geom_json), 4326)" if geojson else "NULL::geometry"
+    resolved_event_name = (event_name or event or "Unknown")[:150]
+    resolved_event = (event or event_name or "Unknown")[:100]
+
     sql = text(f"""
         INSERT INTO sachet_alerts
-            (identifier, event, severity, certainty, urgency, headline,
-             geom, district_codes, effective, expires)
+            (identifier, event, event_name, category, severity, certainty, urgency,
+             headline, description, area_desc, state, references_id,
+             geom, district_codes, sent, effective, onset, expires)
         VALUES
-            (:identifier, :event, :severity, :certainty, :urgency, :headline,
+            (:identifier, :event, :event_name, :category, :severity, :certainty, :urgency,
+             :headline, :description, :area_desc, :state, :references_id,
              {geom_expr},
-             :district_codes, :effective, :expires)
+             :district_codes, :sent, :effective, :onset, :expires)
         ON CONFLICT (identifier) DO UPDATE
-            SET severity       = EXCLUDED.severity,
+            SET event          = EXCLUDED.event,
+                event_name     = EXCLUDED.event_name,
+                category       = COALESCE(EXCLUDED.category, sachet_alerts.category),
+                severity       = EXCLUDED.severity,
                 certainty      = EXCLUDED.certainty,
+                urgency        = EXCLUDED.urgency,
+                headline       = COALESCE(EXCLUDED.headline, sachet_alerts.headline),
+                description    = COALESCE(EXCLUDED.description, sachet_alerts.description),
+                area_desc      = COALESCE(EXCLUDED.area_desc, sachet_alerts.area_desc),
+                state          = COALESCE(EXCLUDED.state, sachet_alerts.state),
+                references_id  = COALESCE(EXCLUDED.references_id, sachet_alerts.references_id),
+                geom           = COALESCE(EXCLUDED.geom, sachet_alerts.geom),
+                onset          = COALESCE(EXCLUDED.onset, sachet_alerts.onset),
                 expires        = EXCLUDED.expires,
                 ingested_at    = now()
         RETURNING alert_id
     """)
     params = {
         "identifier": identifier,
-        "event": event,
-        "severity": severity,
-        "certainty": certainty,
-        "urgency": urgency,
+        "event": resolved_event,
+        "event_name": resolved_event_name,
+        "category": category,
+        "severity": severity or "Unknown",
+        "certainty": certainty or "Unknown",
+        "urgency": urgency or "Unknown",
         "headline": headline,
-        "district_codes": district_codes,
+        "description": description,
+        "area_desc": area_desc,
+        "state": state,
+        "references_id": references_id,
+        "district_codes": district_codes or [],
+        "sent": _as_naive_utc(sent) if sent else None,
         "effective": _as_naive_utc(effective),
+        "onset": _as_naive_utc(onset) if onset else None,
         "expires": _as_naive_utc(expires) if expires else None,
     }
     if geojson:

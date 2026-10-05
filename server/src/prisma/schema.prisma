@@ -343,6 +343,11 @@ model FieldReport {
 
   quality_score     Float?
   credibility_score Float?  @default(0.0)
+  // Officer review state (PATCH /field-reports/:id/status). review_note is required when rejecting.
+  status            FieldReportStatus @default(pending)
+  review_note       String?
+  reviewed_by       String?           @db.Uuid
+  reviewed_at       DateTime?         @db.Timestamptz(6)
   description       String?
   ai_caption        String?
   highway_ref       String? @db.VarChar(50)
@@ -361,6 +366,12 @@ model FieldReport {
 
   @@index([reporter_id])
   @@map("field_reports")
+}
+
+enum FieldReportStatus {
+  pending
+  confirmed
+  rejected
 }
 
 enum DisruptionStatus {
@@ -418,19 +429,28 @@ model SachetAlert {
   alert_id       Int                                      @id @default(autoincrement())
   identifier     String                                   @unique @db.VarChar(255)
   event          String                                   @db.VarChar(100)
+  event_name     String?                                  @db.VarChar(150)
+  category       String?                                  @db.VarChar(50)
   severity       String                                   @default("Unknown") @db.VarChar(50)
   certainty      String                                   @default("Unknown") @db.VarChar(50)
   urgency        String                                   @default("Unknown") @db.VarChar(50)
   headline       String?
   description    String?
+  area_desc      String?
+  state          String?                                  @db.VarChar(50)
+  references_id  String?
   // geom — geometry(Geometry,4326) — access via $queryRaw only
   geom           Unsupported("geometry(Geometry, 4326)")?
   district_codes String[]
+  sent           DateTime?
   effective      DateTime
+  onset          DateTime?
   expires        DateTime?
   ingested_at    DateTime                                 @default(now())
   evidence       DisruptionEvidence[]
 
+  @@index([state])
+  @@index([effective, expires])
   @@map("sachet_alerts")
 }
 

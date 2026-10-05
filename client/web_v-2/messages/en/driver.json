@@ -1,0 +1,120 @@
+{
+  "title": "My trip",
+  "description": "Your current delivery, one tap at a time.",
+  "stale": "Could not refresh. Showing the last data received.",
+  "details": "Full trip details",
+  "trip": {
+    "number": "Trip #{id}",
+    "from": "From",
+    "to": "To"
+  },
+  "status": {
+    "assigned": "Assigned",
+    "in_transit": "In transit",
+    "delayed": "Delayed",
+    "delivered": "Delivered",
+    "changed": "Status is now {status}."
+  },
+  "statusHelp": {
+    "assigned": "Waiting for you to start.",
+    "in_transit": "You are on the way.",
+    "delayed": "Running late. Tell dispatch when you move again.",
+    "delivered": "This trip is finished."
+  },
+  "steps": {
+    "label": "Trip progress",
+    "done": "Done",
+    "current": "Now",
+    "upcoming": "Next"
+  },
+  "actions": {
+    "start": "Start trip",
+    "deliver": "Mark delivered",
+    "delay": "Mark delayed",
+    "resume": "Resume trip",
+    "done": "Nothing more to do. Thank you."
+  },
+  "confirm": {
+    "title": "Mark this trip delivered?",
+    "body": "This closes the trip and cannot be undone from this screen.",
+    "yes": "Yes, delivered"
+  },
+  "queue": {
+    "chip": "Will send when online",
+    "announce": "No connection. Your update will be sent when you are back online.",
+    "sent": "Sent: {status}",
+    "expired": "An update waited more than 24 hours offline and was dropped. Check the trip status and set it again.",
+    "rejected": "An offline update was not accepted. {message}",
+    "alreadyDelivered": "The trip was already delivered."
+  },
+  "errors": {
+    "unknown": "Please try again.",
+    "statusFailed": "Status not changed."
+  },
+  "tone": {
+    "success": "Done",
+    "danger": "Error"
+  },
+  "empty": {
+    "title": "No trip assigned",
+    "body": "When dispatch assigns you a trip it will show up here."
+  },
+  "reroute": {
+    "title": "Route changed",
+    "km": "{delta} km",
+    "min": "{delta} min",
+    "noDelta": "Distance and time change not available",
+    "noReason": "No reason given"
+  },
+  "alerts": {
+    "title": "Serious alerts",
+    "none": "No critical alerts right now."
+  },
+  "gps": {
+    "label": "Share my location",
+    "help": "Off by default. Sends your position to dispatch every 15 seconds while this trip is active.",
+    "off": "Not sharing.",
+    "starting": "Waiting for a GPS fix…",
+    "on": "Sharing your location.",
+    "retrying": "Sharing, but the last send failed. Retrying.",
+    "lastSent": "Sharing. Last sent {time}.",
+    "unavailable": "Cannot read your position right now. Check that GPS is on.",
+    "unsupported": "This device cannot share location.",
+    "needsTrip": "Available once a trip and vehicle are assigned.",
+    "denied": "Location permission was denied. Allow location for this site in your browser settings, then turn this on again."
+  },
+  "info": {
+    "route": "Route",
+    "unknown": "Not available",
+    "noName": "Place name not available",
+    "arrived": "Arrived",
+    "eta": "Expected arrival",
+    "etaNone": "Not estimated yet",
+    "latest": "Latest likely",
+    "left": "Time left",
+    "due": "Due now",
+    "distance": "Distance",
+    "duration": "Drive time",
+    "cargo": "Cargo",
+    "qty": "qty {qty}",
+    "vehicle": "Vehicle"
+  },
+  "duration": {
+    "m": "{m} min",
+    "hm": "{h} h {m} min"
+  },
+  "route": {
+    "missingTitle": "Route not ready",
+    "missingBody": "No route has been saved for this trip yet. Dispatch can retry it. You can check again here.",
+    "check": "Check again"
+  },
+  "map": {
+    "truckLive": "Truck position is live.",
+    "truckStale": "Truck position is old. Waiting for a new GPS update.",
+    "noTruck": "No GPS position yet.",
+    "roadsTitle": "Roads in view",
+    "roadsError": "Road conditions could not be loaded.",
+    "roadsNote": "Counts of road pieces by condition in the map view.",
+    "roadsTruncated": "Too many roads in view. Zoom in for complete counts."
+  }
+}

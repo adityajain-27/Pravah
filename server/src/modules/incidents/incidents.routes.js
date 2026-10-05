@@ -37,4 +37,14 @@ r.patch(
   c.updateStatus,
 );
 
+r.delete("/", optionalAuth, c.deleteAllDisruptions);
+r.delete("/all", optionalAuth, c.deleteAllDisruptions);
+
+r.delete(
+  "/:id",
+  optionalAuth,
+  validate({ params: v.idParamSchema }),
+  c.deleteDisruption,
+);
+
 export default r;

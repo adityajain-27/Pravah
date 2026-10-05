@@ -59,21 +59,20 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> _restore() async {
+    // Splash kam se kam itni der dikhe, warna flash jaisa lagta hai
+    final minSplash = Future.delayed(const Duration(milliseconds: 1600));
+    AuthState next;
     try {
       final user = await _repo.restoreSession();
-
-      if (user != null) {
-        state = AuthLoggedIn(user);
-      } else {
-        state = const AuthLoggedOut();
-      }
+      next = user != null ? AuthLoggedIn(user) : const AuthLoggedOut();
     } catch (err) {
-      // Startup auth must never leave the app stuck
-      // on AuthLoading.
-      state = AuthLoggedOut(
-        error: _friendlyError(err),
-      );
+      // Startup auth kabhi AuthLoading me stuck nahi hona chahiye
+      next = AuthLoggedOut(error: _friendlyError(err));
     }
+
+    await minSplash; // agar auth pehle khatam hua to baaki wait
+    if (!mounted) return;
+    state = next;
   }
 
   Future<void> login(

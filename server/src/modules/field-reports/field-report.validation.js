@@ -51,9 +51,15 @@ export const listQuerySchema = z.object({
   type: z.enum(REPORT_TYPES).optional(),
 });
 
-export const updateStatusSchema = z.object({
-  status: z.enum(["confirmed", "rejected"]),
-});
+export const updateStatusSchema = z
+  .object({
+    status: z.enum(["confirmed", "rejected"]),
+    note: z.string().trim().max(500).optional(),
+  })
+  .refine((b) => b.status !== "rejected" || (b.note && b.note.length > 0), {
+    path: ["note"],
+    message: "A reason is required when rejecting a report",
+  });
 
 // The reporter picks between the ambiguous candidates the snap attempt
 // returned (see field-report.service.js#resolveSnapAmbiguity) — segment_id

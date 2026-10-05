@@ -16,6 +16,12 @@ export const DISRUPTION_TYPES = [
 
 export const createDisruptionSchema = z
   .object({
+    text: z.string().min(3).optional(),
+    description: z.string().optional(),
+    title: z.string().max(255).optional(),
+    highway_ref: z.string().max(50).optional(),
+    landmark_a: z.string().max(100).optional(),
+    landmark_b: z.string().max(100).optional(),
     lon: z.coerce.number().min(-180).max(180).optional(),
     lat: z.coerce.number().min(-90).max(90).optional(),
     lng: z.coerce.number().min(-180).max(180).optional(),
@@ -31,14 +37,12 @@ export const createDisruptionSchema = z
         }),
       ])
       .optional(),
-    type: z.enum(DISRUPTION_TYPES).default("landslide"),
+    type: z.enum(["landslide"]).default("landslide"),
     severity: z.enum(["unknown", "low", "medium", "high", "critical"]).default("critical"),
     buffer_km: z.coerce.number().positive().default(1),
     buffer_m: z.coerce.number().positive().optional(),
     speed_factor: z.coerce.number().positive().max(1).default(0.007),
     speed_reduction_percent: z.coerce.number().positive().optional(),
-    title: z.string().max(255).optional(),
-    description: z.string().optional(),
     source_ref: z.string().max(255).optional(),
     zone_id: z.coerce.number().int().positive().optional(),
     started_at: z.coerce.date().optional(),
@@ -46,11 +50,13 @@ export const createDisruptionSchema = z
   })
   .refine(
     (data) => {
+      const hasText = Boolean((data.text || data.description || data.title || "").trim());
+      const hasCorridor = Boolean(data.highway_ref || (data.landmark_a && data.landmark_b));
       const hasDirect = (data.lat ?? data.latitude) != null && (data.lon ?? data.lng ?? data.longitude) != null;
       const hasCoords = data.coordinates != null;
-      return hasDirect || hasCoords;
+      return hasText || hasCorridor || hasDirect || hasCoords;
     },
-    { message: "Coordinates (lat and lon, or coordinates array [lon, lat]) are required" }
+    { message: "Disruption text (e.g. 'Landslide on NH-13 between Bomdila and Dirang') is required" }
   );
 
 export const idParamSchema = z.object({

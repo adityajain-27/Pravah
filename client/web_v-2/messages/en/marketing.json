@@ -1,0 +1,87 @@
+{
+  "header": {
+    "nav": "Main",
+    "home": "PRAVAH home",
+    "liveMap": "Live map",
+    "signIn": "Sign in",
+    "openApp": "Open your workspace"
+  },
+  "footer": {
+    "tagline": "Disruption-aware logistics for the North East.",
+    "liveMap": "Live map",
+    "signIn": "Sign in",
+    "note": "Road and disruption data comes from PRAVAH's public services. Hindi and Assamese text is machine-drafted and still needs review by native speakers."
+  },
+  "hero": {
+    "title": "Know which roads are failing before your freight is on them",
+    "lead": "PRAVAH watches the roads and bridges of the North East, shows the evidence behind every disruption, and reroutes freight before it is stuck.",
+    "ctaMap": "Open the live map",
+    "ctaSignIn": "Sign in",
+    "figureLabel": "The North East road network, drawn from live public data. {count} frayed points mark active disruptions.",
+    "figureLabelNone": "The North East road network, drawn from live public data. No active disruptions are marked.",
+    "loading": "Drawing the road network",
+    "caption": "{segments} road segments drawn from the public PRAVAH API. {disruptions} active disruptions marked.",
+    "truncated": "The server returned its maximum of {segments} segments, so some roads may be missing.",
+    "disruptionsUnavailable": "The disruption feed could not be reached, so no disruptions are marked.",
+    "errorTitle": "The road network could not be loaded",
+    "errorBody": "Nothing is drawn rather than guessing. Check your connection and try again.",
+    "keyTitle": "How to read it",
+    "keyRoad": "Each thread is a road",
+    "keyMajor": "Thicker threads are major highways",
+    "keyFray": "A snapped, frayed thread is an active disruption",
+    "liveNow": "Live now",
+    "liveNowEmpty": "No active disruptions are reported right now.",
+    "zoneUnknown": "zone not recorded",
+    "viewOnMap": "See all on the live map"
+  },
+  "what": {
+    "title": "What PRAVAH does",
+    "aTitle": "See it fast",
+    "aBody": "Field reports, weather alerts and fleet telemetry feed one map. A landslide or a flooded bridge shows up as soon as someone reports it.",
+    "bTitle": "Trust it, with evidence",
+    "bBody": "Every disruption carries a confidence score and the evidence behind it, so an officer can tell a confirmed blockage from a single unverified message.",
+    "cTitle": "Reroute before you are stuck",
+    "cBody": "When a road a trip depends on is disrupted, PRAVAH finds a route that avoids it and shows the old and new paths side by side."
+  },
+  "trust": {
+    "title": "Trust is weighted, not counted",
+    "body1": "A report from a PWD engineer counts for more than an anonymous message. A report from this morning counts for more than one from last week.",
+    "body2": "Independent reports that agree raise confidence. Reports that contradict lower it. The breakdown is shown on every disruption, so nobody has to take the number on faith.",
+    "sampleBadge": "Sample data",
+    "sampleTitle": "Example: a possible landslide on a hill road",
+    "sampleNote": "These numbers are made up to show the layout. Real breakdowns appear on each disruption in the live map.",
+    "confidence": "Confidence",
+    "factors": "How this score was built",
+    "weight": "weight",
+    "authority": "Source authority",
+    "authorityNote": "An engineer's field report",
+    "reliability": "Reporter reliability",
+    "reliabilityNote": "Based on past confirmed reports",
+    "recency": "Recency",
+    "recencyNote": "Reported two hours ago"
+  },
+  "status": {
+    "title": "Four road states, never shown by colour alone",
+    "intro": "Each state has its own line style, shape and name, so the map stays readable in grey, in sunlight and for colour-blind readers.",
+    "open": "Traffic is flowing normally.",
+    "soft_avoid": "Usable, but route around it if you can.",
+    "heavy_avoid": "Strongly discouraged. Expect long delays or risk.",
+    "impassable": "Closed. Freight will not be routed through it."
+  },
+  "roles": {
+    "title": "Who it is for",
+    "citizen": "Check which roads are open and report a problem you can see.",
+    "driver": "Follow one trip at a time and update its status from the road.",
+    "logistician": "Create shipments, assign vehicles and watch every trip for reroutes.",
+    "state_officer": "See the whole state, review field reports and act on disruptions.",
+    "district_officer": "The same view, scoped to your district.",
+    "pwd_engineer": "Check bridges and roads, and add engineering evidence to a disruption.",
+    "admin": "Manage staff and roles and keep the prediction job running."
+  },
+  "signin": {
+    "title": "Signing in",
+    "body": "Driver, officer and administrator accounts are seeded demo accounts for now. Ask the PRAVAH team for one. Single sign-on is not available yet. Citizens can create an account on the sign-in page to report problems.",
+    "ctaSignIn": "Go to sign in",
+    "ctaMap": "Open the live map first"
+  }
+}

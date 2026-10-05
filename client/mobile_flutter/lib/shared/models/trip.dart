@@ -111,6 +111,31 @@ class TripEndpoint {
       TripEndpoint(lat: (json['lat'] as num).toDouble(), lng: (json['lng'] as num).toDouble());
 }
 
+/// A single [lat, lng] point on the server-computed route line.
+/// Deliberately a plain value (not latlong2's LatLng) so this model has no
+/// dependency on the maps package — live_map_screen.dart converts it.
+class RoutePoint {
+  final double lat;
+  final double lng;
+  const RoutePoint(this.lat, this.lng);
+}
+
+/// Parses `planned_route_geom` — a GeoJSON LineString
+/// (`{type:"LineString", coordinates:[[lng,lat],...]}`) written by
+/// deliveries.repository.js and read back via ST_AsGeoJSON. Coordinates
+/// are [lng, lat] per the GeoJSON spec, so they're flipped here once,
+/// centrally, instead of by every screen that wants the route.
+List<RoutePoint> _parsePlannedRoute(dynamic geom) {
+  if (geom is! Map<String, dynamic>) return const [];
+  final coords = geom['coordinates'];
+  if (coords is! List) return const [];
+  return coords
+      .whereType<List>()
+      .where((pair) => pair.length >= 2)
+      .map((pair) => RoutePoint((pair[1] as num).toDouble(), (pair[0] as num).toDouble()))
+      .toList();
+}
+
 /// Matches TRIP_INCLUDE in deliveries.repository.js exactly: shipment,
 /// vehicle (with current_driver), driver — plus the enrichment
 /// deliveries.service.js#present adds on top (origin/destination place
@@ -131,6 +156,7 @@ class Trip {
   final DateTime? eta;
   final DateTime? etaP90;
   final DateTime? actualArrivedAt;
+  final List<RoutePoint> plannedRoute;
 
   const Trip({
     required this.id,
@@ -146,6 +172,7 @@ class Trip {
     this.eta,
     this.etaP90,
     this.actualArrivedAt,
+    this.plannedRoute = const [],
   });
 
   factory Trip.fromJson(Map<String, dynamic> json) {
@@ -172,6 +199,7 @@ class Trip {
       actualArrivedAt: json['actual_arrived_at'] != null
           ? DateTime.tryParse(json['actual_arrived_at'] as String)
           : null,
+      plannedRoute: _parsePlannedRoute(json['planned_route_geom']),
     );
   }
 

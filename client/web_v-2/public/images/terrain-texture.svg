@@ -1,0 +1,17 @@
+<svg width="1600" height="900" viewBox="0 0 1600 900" xmlns="http://www.w3.org/2000/svg">
+  <g fill="none" stroke="#0B4A3F" stroke-width="1.4" opacity="0.055">
+    <path d="M-50 620 L120 420 L230 520 L360 300 L480 480 L620 260 L760 500 L900 340 L1040 540 L1180 360 L1330 520 L1460 380 L1650 560" />
+    <path d="M-50 700 L100 560 L260 660 L420 460 L560 640 L720 440 L880 620 L1040 460 L1200 640 L1360 480 L1520 620 L1650 520" />
+    <path d="M-50 780 L180 660 L340 760 L520 600 L700 760 L900 620 L1080 760 L1280 620 L1460 760 L1650 660" />
+  </g>
+  <g fill="none" stroke="#0B4A3F" stroke-width="1.2" opacity="0.05">
+    <path d="M-50 640 L110 470 L220 555 L350 350 L470 520 L610 320 L750 540 L890 390 L1030 570 L1170 400 L1320 550 L1450 420 L1650 580" />
+  </g>
+  <g fill="#14B899" opacity="0.045">
+    <ellipse cx="230" cy="180" rx="180" ry="34" />
+    <ellipse cx="340" cy="200" rx="120" ry="26" />
+    <ellipse cx="1180" cy="120" rx="210" ry="38" />
+    <ellipse cx="1300" cy="145" rx="130" ry="24" />
+    <ellipse cx="760" cy="90" rx="160" ry="28" />
+  </g>
+</svg>

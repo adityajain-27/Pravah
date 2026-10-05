@@ -24,6 +24,9 @@ const SELECT_COLUMNS = Prisma.sql`
   f.quality_score,
   f.credibility_score,
   f.confidence_score,
+  f.status,
+  f.review_note,
+  f.reviewed_at,
   f.captured_at,
   f.created_at
 `;
@@ -124,6 +127,7 @@ export async function setSnap(tx, report_id, { segment_id, dist_m }) {
 export async function list({ where, districtId, skip, take }) {
   const conditions = [districtFilter(districtId)];
   if (where.type) conditions.push(Prisma.sql`f.type = ${where.type}::"DisruptionOrReportType"`);
+  if (where.status) conditions.push(Prisma.sql`f.status = ${where.status}::"FieldReportStatus"`);
 
   const whereClause = Prisma.join(conditions, " AND ");
 
@@ -139,6 +143,7 @@ export async function list({ where, districtId, skip, take }) {
 export async function count({ where, districtId }) {
   const conditions = [districtFilter(districtId)];
   if (where.type) conditions.push(Prisma.sql`f.type = ${where.type}::"DisruptionOrReportType"`);
+  if (where.status) conditions.push(Prisma.sql`f.status = ${where.status}::"FieldReportStatus"`);
 
   const whereClause = Prisma.join(conditions, " AND ");
 
@@ -161,10 +166,19 @@ export async function findById(report_id, districtId = undefined) {
   return rows[0] ?? null;
 }
 
-export async function updateStatus(report_id, status) {
-  // Status column is removed from field_reports in favor of credibility_score & votes; no-op return
-  void status;
-  return findById(report_id);
+// Only moves a still-pending report, so two officers deciding at once can't both win.
+// Returns null when it lost the race (or the id doesn't exist).
+export async function updateStatus(report_id, status, { note, reviewerId }) {
+  const rows = await prisma.$queryRaw`
+    UPDATE field_reports
+       SET status = ${status}::"FieldReportStatus",
+           review_note = ${note ?? null},
+           reviewed_by = ${reviewerId}::uuid,
+           reviewed_at = now()
+     WHERE report_id = ${report_id} AND status = 'pending'
+    RETURNING report_id
+  `;
+  return rows.length ? findById(report_id) : null;
 }
 
 export function findReporterById(reporter_id) {

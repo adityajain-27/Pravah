@@ -1,4 +1,5 @@
 import '../widgets/status_pill.dart';
+import 'package:flutter/material.dart';
 
 /// Prisma `DisruptionStatus` enum (schema.prisma) — only 3 values, unlike
 /// the 5-value UI status vocabulary in StatusPill (which also covers
@@ -22,12 +23,9 @@ enum DisruptionApiStatus {
     }
   }
 }
-
 extension DisruptionApiStatusX on DisruptionApiStatus {
-  /// Server confidence (`disruption.confidence`, Decimal 0..1, nullable)
-  /// isn't folded in here — "confirmed vs predicted" in the pill widget
-  /// was a UI-only distinction on the old sample data; the server only
-  /// ever hands back active/monitoring/resolved, so that's what's shown.
+  /// Maps the server status to the UI status vocabulary.
+  /// The server only returns active/monitoring/resolved.
   DisruptionStatus get pillStatus {
     switch (this) {
       case DisruptionApiStatus.active:
@@ -38,6 +36,9 @@ extension DisruptionApiStatusX on DisruptionApiStatus {
         return DisruptionStatus.resolved;
     }
   }
+
+  /// Colour used for map pins and other compact disruption indicators.
+  Color get color => pillStatus.color;
 }
 
 /// One row from GET /disruptions (public, no auth) — the same feed the

@@ -12,32 +12,10 @@ import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/profile/presentation/profile_screen.dart';
 import '../../features/reports/presentation/report_detail_screen.dart';
 import '../../features/reports/presentation/report_disruption_screen.dart';
+import '../../features/trips/presentation/trip_navigation_screen.dart';
+import 'page_transitions.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>();
-
-/// A smooth fade+slide-up transition (the same family used by
-/// Instagram/WhatsApp for pushed screens) instead of go_router's default
-/// platform transition, applied to the stack-pushed screens below. The
-/// bottom-nav tabs deliberately do NOT get this — StatefulShellRoute's
-/// IndexedStack swap is instant by design, matching how every major app
-/// switches bottom-tab content (no slide between Home/Map/Alerts/Profile).
-CustomTransitionPage<void> _fadeSlidePage(Widget child) {
-  return CustomTransitionPage<void>(
-    child: child,
-    transitionDuration: const Duration(milliseconds: 320),
-    reverseTransitionDuration: const Duration(milliseconds: 260),
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutCubic);
-      return FadeTransition(
-        opacity: curved,
-        child: SlideTransition(
-          position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(curved),
-          child: child,
-        ),
-      );
-    },
-  );
-}
 
 final routerProvider = Provider<GoRouter>((ref) {
   // read (not watch) — the GoRouter instance itself must stay stable across
@@ -50,7 +28,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 
   return GoRouter(
     navigatorKey: _rootNavigatorKey,
-    initialLocation: '/login',
+    initialLocation: '/splash',
     refreshListenable: authListenable,
     redirect: (context, state) {
       final authState = ref.read(authControllerProvider);
@@ -59,7 +37,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       final loc = state.matchedLocation;
       final atAuthRoute = loc == '/login' || loc == '/forgot-password';
 
-      if (loading) return '/splash';
+      if (loading) return loc == '/splash' ? null : '/splash';
       if (!loggedIn && !atAuthRoute) return '/login';
       if (loggedIn && (loc == '/login' || loc == '/splash')) return '/home';
 
@@ -74,16 +52,29 @@ final routerProvider = Provider<GoRouter>((ref) {
     },
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
-      GoRoute(path: '/login', pageBuilder: (context, state) => _fadeSlidePage(const LoginScreen())),
+      GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/forgot-password',
-        pageBuilder: (context, state) => _fadeSlidePage(const ForgotPasswordScreen()),
+        pageBuilder: (context, state) =>
+            buildFadeScalePage(context: context, state: state, child: const ForgotPasswordScreen()),
       ),
       GoRoute(
         path: '/report/:id',
         parentNavigatorKey: _rootNavigatorKey,
-        pageBuilder: (context, state) =>
-            _fadeSlidePage(ReportDetailScreen(reportId: int.parse(state.pathParameters['id']!))),
+        pageBuilder: (context, state) => buildSlidePage(
+          context: context,
+          state: state,
+          child: ReportDetailScreen(reportId: int.parse(state.pathParameters['id']!)),
+        ),
+      ),
+      GoRoute(
+        path: '/trip/:id/navigate',
+        parentNavigatorKey: _rootNavigatorKey,
+        pageBuilder: (context, state) => buildSlidePage(
+          context: context,
+          state: state,
+          child: TripNavigationScreen(tripId: int.parse(state.pathParameters['id']!)),
+        ),
       ),
       StatefulShellRoute.indexedStack(
         builder: (context, state, navigationShell) => HomeShell(navigationShell: navigationShell),

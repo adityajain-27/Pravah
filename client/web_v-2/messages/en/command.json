@@ -1,0 +1,317 @@
+{
+  "toast": {
+    "success": "Success",
+    "error": "Error"
+  },
+  "metrics": {
+    "title": "Key figures",
+    "activeDisruptions": "Active disruptions",
+    "impassable": "Impassable segments",
+    "heavyAvoid": "Heavy-avoid segments",
+    "tripsInTransit": "Trips in transit",
+    "pendingReports": "Pending field reports",
+    "unreadAlerts": "Unread alerts",
+    "criticalCount": "{n} critical or emergency",
+    "na": "Not available",
+    "updated": "Last updated {time}.",
+    "refreshFailed": "The latest refresh failed; showing the previous value.",
+    "forbidden": "Your role cannot view this figure.",
+    "neverLoaded": "No data received yet.",
+    "partial": "Partial: first {n} segments only"
+  },
+  "events": {
+    "title": "Live events",
+    "filterLabel": "Filter by severity",
+    "listLabel": "Recent alerts",
+    "empty": {
+      "title": "No alerts yet",
+      "body": "New alerts appear here the moment they are raised."
+    },
+    "emptyFiltered": {
+      "title": "No alerts match",
+      "body": "No alerts have the selected severity."
+    },
+    "clearFilter": "Show all severities",
+    "zone": "Zone: {zone}",
+    "noZone": "Zone not specified",
+    "confidence": "Confidence {value}",
+    "noDisruption": "No linked disruption"
+  },
+  "types": {
+    "landslide": "Landslide",
+    "flood": "Flood",
+    "road_damage": "Road damage",
+    "bridge_damage": "Bridge damage",
+    "congestion": "Congestion",
+    "road_blockage": "Road blockage",
+    "traffic_disruption": "Traffic disruption",
+    "other": "Other"
+  },
+  "alertTypes": {
+    "blocked_road": "Blocked road",
+    "high_risk": "High risk",
+    "delay": "Delay",
+    "district_cutoff": "District cut off"
+  },
+  "severityLevel": {
+    "unknown": "Severity unknown",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "critical": "Critical"
+  },
+  "status": {
+    "active": "Active",
+    "monitoring": "Monitoring",
+    "resolved": "Resolved",
+    "title": "Status",
+    "markMonitoring": "Mark monitoring",
+    "markResolved": "Mark resolved",
+    "alreadyResolved": "This disruption is resolved.",
+    "resolvedDone": "Disruption marked resolved",
+    "monitoringDone": "Disruption marked monitoring",
+    "forbidden": "Your role cannot change this status.",
+    "failed": "Could not update the status. Try again.",
+    "confirmResolvedTitle": "Mark as resolved?",
+    "confirmResolvedBody": "The disruption will be closed and no new evidence can be added. Affected roads may reopen.",
+    "confirmMonitoringTitle": "Mark as monitoring?",
+    "confirmMonitoringBody": "The disruption stays on record but is treated as under observation."
+  },
+  "detail": {
+    "notFound": {
+      "title": "Disruption not found",
+      "body": "It may have been removed, or the link is wrong."
+    },
+    "started": "Started {time}",
+    "expectedClear": "Expected clear {time}"
+  },
+  "confidence": {
+    "title": "How sure are we?",
+    "label": "Confidence",
+    "none": "No confidence score has been computed for this disruption yet.",
+    "factorsHeading": "What drives this score",
+    "noBreakdown": "No breakdown is recorded for this score.",
+    "factors": {
+      "authority": {
+        "label": "Source authority",
+        "meaning": "How much we trust the most authoritative source that supports this."
+      },
+      "reliability": {
+        "label": "Reporter reliability",
+        "meaning": "Track record of the most reliable reporter, blended with the typical trust for their role."
+      },
+      "recency": {
+        "label": "Recency",
+        "meaning": "How fresh the best evidence is. Older evidence counts for less."
+      },
+      "corroboration": {
+        "label": "Corroboration boost",
+        "meaning": "Multiplier for independent sources agreeing. 1 means no extra boost."
+      },
+      "independent_reports": {
+        "label": "Independent sources",
+        "meaning": "Distinct reporters or source types that support this. Repeats from one source count once."
+      },
+      "contradicting": {
+        "label": "Contradicting evidence",
+        "meaning": "Pieces of evidence that say this is not happening. They lower the score."
+      }
+    }
+  },
+  "evidence": {
+    "title": "Evidence ledger",
+    "empty": "No evidence recorded yet.",
+    "source": {
+      "field_report": "Field report",
+      "weather": "Weather",
+      "fleet_telemetry": "Fleet telemetry",
+      "ml_prediction": "ML prediction",
+      "news": "News"
+    },
+    "supports": "Supports",
+    "contradicts": "Contradicts",
+    "captured": "Captured {time}",
+    "weight": "Weight {value}",
+    "resolvedNote": "This disruption is resolved, so evidence can no longer be added.",
+    "added": "Evidence added",
+    "addedBody": "The confidence score was recalculated.",
+    "conflict": "This disruption is already resolved. Evidence cannot be added.",
+    "failed": "Could not add the evidence. Check the details and try again.",
+    "form": {
+      "title": "Add evidence",
+      "source": "Source type",
+      "stance": "Does it support the disruption?",
+      "capturedAt": "Captured at (optional)",
+      "capturedAtHint": "Leave empty to use the current time.",
+      "submit": "Add evidence"
+    }
+  },
+  "impact": {
+    "title": "Impact",
+    "failed": "Could not load the impact.",
+    "trips": "{n} trips run over the affected segments.",
+    "trip": "Trip #{id}",
+    "noTrips": "No live trips are affected.",
+    "reroutesNote": "Affected trips are rerouted automatically when a safe path exists. Open a trip to see its reroute history.",
+    "tripStatus": {
+      "assigned": "Assigned",
+      "in_transit": "In transit",
+      "delayed": "Delayed",
+      "delivered": "Delivered"
+    }
+  },
+  "segments": {
+    "title": "Affected segments ({n})",
+    "none": "No road segments are linked to this disruption.",
+    "unnamed": "Unnamed road (segment {id})",
+    "noState": "No state recorded",
+    "someFailed": "{n} segments could not be loaded.",
+    "capped": "Showing {shown} of {total}."
+  },
+  "drawer": {
+    "title": "Disruption details",
+    "description": "Confidence, evidence and impact for the selected disruption.",
+    "openFull": "Open full page"
+  },
+  "page": {
+    "title": "Disruption",
+    "description": "Why we believe this, what supports it, and who it affects.",
+    "back": "Back to Command Center"
+  },
+  "segment": {
+    "title": "Road segment",
+    "description": "Current state and predicted risk for the selected road.",
+    "noState": "No state recorded (treated as open)",
+    "confidence": "State confidence",
+    "confidenceNone": "No confidence recorded for this segment.",
+    "risk": {
+      "title": "Predicted risk, next 24 hours",
+      "low": "Lower risk",
+      "high": "Higher risk",
+      "scale": "Risk scale",
+      "none": "No prediction available for this segment.",
+      "softNote": "Predicted risk is only a soft routing cost. It never closes a road; only confirmed evidence or an officer can do that."
+    },
+    "history": {
+      "title": "Latest risk scores",
+      "none": "No risk scores recorded.",
+      "type": {
+        "landslide": "Landslide",
+        "flood": "Flood",
+        "congestion": "Congestion"
+      }
+    },
+    "facts": {
+      "highway": "Road class",
+      "surface": "Surface",
+      "length": "Length",
+      "bridgeRating": "Bridge rating",
+      "updated": "State updated"
+    },
+    "form": {
+      "title": "Update state",
+      "status": "Status",
+      "statusPlaceholder": "Choose a status",
+      "confidence": "Confidence (0 to 100)",
+      "confidenceHint": "Percent. Leave as is to keep the current value.",
+      "confidenceInvalid": "Enter a number from 0 to 100.",
+      "nothingChanged": "Change the status or confidence first.",
+      "noteUnsupported": "Notes are not supported yet; the change is recorded without one.",
+      "submit": "Review change",
+      "confirmTitle": "Confirm state change",
+      "confirmStatus": "Set {name} to {status}? This overrides the automatic state.",
+      "confirmBody": "Update the confidence for {name}? This overrides the automatic value.",
+      "saved": "Segment state updated",
+      "forbidden": "Your role cannot update segment state.",
+      "failed": "Could not update the segment. Try again."
+    }
+  },
+  "canvas": {
+    "title": "Command Center map",
+    "connection": {
+      "live": "Live",
+      "connecting": "Reconnecting",
+      "offline": "Offline"
+    },
+    "updated": "Updated {time}",
+    "retry": "Retry",
+    "layers": {
+      "title": "Map layers",
+      "segments": "Road segments",
+      "disruptions": "Disruptions",
+      "trucks": "Live trucks",
+      "heat": "Risk heat layer",
+      "riskType": "Risk type",
+      "horizon": "Forecast horizon",
+      "risk": {
+        "landslide": "Landslide",
+        "flood": "Flood",
+        "congestion": "Congestion"
+      },
+      "horizonOption": {
+        "24h": "Next 24 hours",
+        "72h": "Next 72 hours"
+      }
+    },
+    "metrics": {
+      "show": "Show metrics",
+      "hide": "Hide metrics"
+    },
+    "events": {
+      "show": "Show events",
+      "hide": "Hide events"
+    },
+    "trucks": {
+      "cap": "Showing {shown} of {total} trucks"
+    },
+    "errors": {
+      "disruptions": "Disruptions could not be loaded",
+      "trips": "Live trucks could not be loaded",
+      "segments": "Roads could not be loaded"
+    },
+    "errorKind": {
+      "generic": "Something went wrong. Try again.",
+      "forbidden": "Your role cannot see this.",
+      "rate_limited": "Too many requests. Wait a moment, then retry.",
+      "unavailable": "The service is not reachable. Retry shortly.",
+      "no_safe_route": "No safe route found.",
+      "session_expired": "Sign in again to continue."
+    },
+    "list": {
+      "open": "List view",
+      "close": "Back to map",
+      "title": "Active disruptions",
+      "description": "Sorted by confidence, highest first. Select a disruption to open its details on the map.",
+      "emptyTitle": "No active disruptions",
+      "emptyBody": "Nothing is disrupted in your area right now. New reports appear here as they arrive.",
+      "type": "Disruption",
+      "status": "Status",
+      "severity": "Severity",
+      "confidence": "Confidence",
+      "zone": "Zone",
+      "started": "Started",
+      "severityLevel": {
+        "unknown": "Unknown",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "critical": "Critical"
+      }
+    },
+    "refresh": {
+      "button": "Refresh predictions",
+      "title": "Refresh risk predictions?",
+      "body": "This re-runs the risk scoring job for the {horizon} horizon. It can take a while and is rate limited.",
+      "confirm": "Refresh now",
+      "toneSuccess": "Success",
+      "toneError": "Error",
+      "success": "Predictions refreshed. {count} segments scored.",
+      "forbiddenTitle": "Not allowed",
+      "forbiddenBody": "Only administrators and state officers can refresh predictions.",
+      "rateLimitedTitle": "Too many requests",
+      "rateLimitedBody": "Predictions were refreshed recently. Wait a few minutes and try again.",
+      "failedTitle": "Refresh failed",
+      "failedBody": "The scoring service did not respond. Try again shortly."
+    }
+  }
+}

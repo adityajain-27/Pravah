@@ -37,10 +37,11 @@ export function addDisruptionEvidence(
 }
 
 export interface CreateDisruptionPayload {
+  text?: string;
   coordinates?: [number, number]; // [lon, lat]
   lat?: number;
   lon?: number;
-  type: string;
+  type?: string;
   severity?: string;
   title?: string;
   description?: string;
@@ -49,15 +50,16 @@ export interface CreateDisruptionPayload {
   speed_factor?: number;
 }
 
-// Truck rerouting now runs in the BACKGROUND after this call returns
-// (incidents.service.js#createDisruptionAndRerouteTrucks) — the disruption
-// itself and the road-speed reduction are already committed by the time
-// this response lands, but no truck has necessarily rerouted yet.
-// rerouting is always "in_progress" here; completion (with per-truck
-// results) arrives later over the "disruption:rerouted" WS event, see
-// store/dashboardStore.ts.
 export interface CreateDisruptionResponse {
   disruption: any;
+  corridor?: {
+    highway_ref?: string | null;
+    landmark_a?: { name: string; lat: number; lon: number; provider?: string } | null;
+    landmark_b?: { name: string; lat: number; lon: number; provider?: string } | null;
+    resolution_mode?: string;
+    span_start?: { lat: number; lon: number };
+    span_end?: { lat: number; lon: number };
+  };
   snapped_road?: {
     snapped: boolean;
     snapped_segment_id?: string;
@@ -66,12 +68,43 @@ export interface CreateDisruptionResponse {
     snapped_point?: { lon: number; lat: number };
     original_point?: { lon: number; lat: number };
   };
-  buffer_km: number;
+  buffer_km?: number;
   impacted_segments_count: number;
   impacted_nodes_count: number;
   impacted_segment_ids: string[];
-  osrm_webhook: any;
+  osrm_webhook: {
+    sent: boolean;
+    customized?: boolean;
+    synced_segments_count: number;
+    response: any;
+  };
+  pipeline_logs?: string[];
   rerouting: "in_progress";
+}
+
+export interface DeleteDisruptionResponse {
+  deleted_disruption_id: number;
+  restored_segment_ids: string[];
+  restored_segments_count: number;
+  osrm_webhook: {
+    sent: boolean;
+    customized?: boolean;
+    synced_segments_count: number;
+    response: any;
+  };
+  pipeline_logs?: string[];
+}
+
+export interface DeleteAllDisruptionsResponse {
+  deleted_disruptions_count: number;
+  restored_segments_count: number;
+  osrm_webhook: {
+    sent: boolean;
+    customized?: boolean;
+    synced_segments_count: number;
+    response: any;
+  };
+  pipeline_logs?: string[];
 }
 
 // "disruption:rerouted" WS payload — emitted once by
@@ -96,6 +129,32 @@ export interface RerouteBatchResult {
   }>;
 }
 
-export function createDisruption(payload: CreateDisruptionPayload): Promise<CreateDisruptionResponse> {
-  return http.post<CreateDisruptionResponse>("/disruptions", payload);
+export async function createDisruption(payload: CreateDisruptionPayload): Promise<CreateDisruptionResponse> {
+  const res = await http.post<CreateDisruptionResponse>("/disruptions", payload);
+  if (res?.pipeline_logs?.length) {
+    for (const line of res.pipeline_logs) {
+      console.log(line);
+    }
+  }
+  return res;
+}
+
+export async function deleteDisruption(id: number): Promise<DeleteDisruptionResponse> {
+  const res = await http.del<DeleteDisruptionResponse>(`/disruptions/${id}`);
+  if (res?.pipeline_logs?.length) {
+    for (const line of res.pipeline_logs) {
+      console.log(line);
+    }
+  }
+  return res;
+}
+
+export async function deleteAllDisruptions(): Promise<DeleteAllDisruptionsResponse> {
+  const res = await http.del<DeleteAllDisruptionsResponse>("/disruptions");
+  if (res?.pipeline_logs?.length) {
+    for (const line of res.pipeline_logs) {
+      console.log(line);
+    }
+  }
+  return res;
 }

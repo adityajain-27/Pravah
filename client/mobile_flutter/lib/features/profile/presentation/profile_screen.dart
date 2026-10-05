@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/haptics.dart';
 import '../../../shared/models/user.dart';
 import '../../auth/state/auth_controller.dart';
 import '../../vehicles/state/vehicle_providers.dart';
 import '../data/users_repository.dart';
-import 'package:pravaah/core/utils/vehicle_utils.dart';
+import '../../../shared/models/vehicle.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -20,7 +21,7 @@ class ProfileScreen extends ConsumerWidget {
           children: PreferredLanguage.values
               .map((l) => ListTile(
                     title: Text(l.label),
-                    trailing: l == user.preferredLanguage ? const Icon(Icons.check_rounded, color: AppColors.teal600) : null,
+                    trailing: l == user.preferredLanguage ? Icon(Icons.check_rounded, color: AppColors.teal600) : null,
                     onTap: () => Navigator.pop(context, l),
                   ))
               .toList(),
@@ -112,7 +113,7 @@ class ProfileScreen extends ConsumerWidget {
                         ),
                       ),
                       if (user.isVerified)
-                        const Icon(Icons.verified_rounded, color: AppColors.teal300, size: 20),
+                        Icon(Icons.verified_rounded, color: AppColors.teal300, size: 20),
                     ],
                   ),
                 ),
@@ -148,7 +149,7 @@ class ProfileScreen extends ConsumerWidget {
                             decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.md)),
                             child: Row(
                               children: [
-                                const Icon(Icons.local_shipping_outlined, color: AppColors.teal600),
+                                Icon(Icons.local_shipping_outlined, color: AppColors.teal600),
                                 const SizedBox(width: 12),
                                 Expanded(
                                   child: Column(
@@ -156,7 +157,7 @@ class ProfileScreen extends ConsumerWidget {
                                     children: [
                                       Text(vehicle.regNo, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
                                       Text(
-                                        '${vehicleTypeLabel(vehicleTypeFromString(vehicle.type))} · ${vehicleStatusLabel(vehicleStatusFromString(vehicle.status))}',
+                                        '${vehicleTypeLabel(vehicle.type)} · ${vehicleStatusLabel(vehicle.status)}',
                                         style: const TextStyle(color: AppColors.neutral600, fontSize: 11.5),
                                       ),
                                     ],
@@ -167,39 +168,6 @@ class ProfileScreen extends ConsumerWidget {
                           ),
                   ),
                 ],
-
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(AppRadius.md),
-                  child: Stack(
-                    children: [
-                      Image.asset('assets/images/map-terrain.jpg', height: 90, width: double.infinity, fit: BoxFit.cover),
-                      Positioned.fill(
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.centerLeft,
-                              end: Alignment.centerRight,
-                              colors: [Colors.black.withValues(alpha: 0.55), Colors.black.withValues(alpha: 0.1)],
-                            ),
-                          ),
-                        ),
-                      ),
-                      const Positioned(
-                        left: 14,
-                        top: 0,
-                        bottom: 0,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Covering North East India',
-                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 20),
 
                 _SettingsTile(
                   icon: Icons.language_rounded,
@@ -216,7 +184,10 @@ class ProfileScreen extends ConsumerWidget {
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton(
-                    onPressed: () => ref.read(authControllerProvider.notifier).logout(),
+                    onPressed: () {
+                      AppHaptics.warn();
+                      ref.read(authControllerProvider.notifier).logout();
+                    },
                     style: OutlinedButton.styleFrom(foregroundColor: AppColors.confirmed),
                     child: const Text('Log out'),
                   ),
@@ -239,7 +210,7 @@ class _StatTile extends StatelessWidget {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(AppRadius.md)),
       child: Column(
         children: [
-          Text(value, style: const TextStyle(color: AppColors.teal600, fontSize: 18, fontWeight: FontWeight.w800)),
+          Text(value, style: TextStyle(color: AppColors.teal600, fontSize: 18, fontWeight: FontWeight.w800)),
           const SizedBox(height: 2),
           Text(label, style: const TextStyle(color: AppColors.neutral600, fontSize: 10.5)),
         ],

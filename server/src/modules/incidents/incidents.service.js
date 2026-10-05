@@ -4,6 +4,7 @@ import { AppError } from "../../shared/errors/app.error.js";
 import { LADDER, IMPACT_BUFFER_M, DEDUPE_RADIUS_M, DEDUPE_WINDOW_HOURS } from "../../shared/constants/index.js";
 import { computeConfidence } from "./incidents.confidence.js";
 import * as repo from "./incidents.repository.js";
+import { extractCorridorSpec, geocodeLandmark, segmentsAlongHighwayCorridor } from "./incidents.corridor.js";
 import * as osrmClient from "../../integrations/osrm/osrm.client.js";
 import { getLatestLocation } from "../../integrations/redis/redis.gps.js";
 import { emitToUser, emitRerouteBatchComplete } from "../../integrations/websocket/ws.emitter.js";
@@ -571,141 +572,142 @@ export async function rerouteTrucksNearDisruption(
 }
 
 /**
- * Handles disruption creation from frontend:
- * 1. Takes coordinates (lon, lat)
- * 2. Draws a 1km geodesic buffer around it and assigns as geom in table disruptions
- * 3. Calculates which segment nodes are impacted and reduces current speed to 0.7% of base speed
- * 4. Sends a webhook to OSRM containing all segments where speed coefficient != 1
- * 5. Current location and destination of all trucks using those segments are sent 1 by 1 to OSRM for re-routing
+ * Handles Type-A (segment-specific) disruption creation from the web dashboard:
+ * 1. Uses FRP regex + PostGIS gazetteer logic in Express to extract highway + landmarks
+ *    (e.g. "Landslide on NH-13 between Bomdila and Dirang") and resolve segment coordinates.
+ * 2. Sets current_speed = 1.0 km/h and status = 'impassable' on those specific corridor segments in DB.
+ * 3. Sends customization webhook to OSRM router containing all segments where current_speed < base_speed.
+ * 4. Prints step-by-step terminal logs confirming when OSRM customization has completed.
  */
 export async function createDisruptionAndRerouteTrucks(dto, requester) {
-  // 1. Resolve coordinates
-  let lon = dto.lon ?? dto.lng ?? dto.longitude;
-  let lat = dto.lat ?? dto.latitude;
+  const pipelineLogs = [];
+  const logStep = (msg) => {
+    pipelineLogs.push(msg);
+    console.log(msg);
+    logger.info(msg);
+  };
 
-  if (dto.coordinates) {
-    if (Array.isArray(dto.coordinates) && dto.coordinates.length >= 2) {
-      lon = dto.coordinates[0];
-      lat = dto.coordinates[1];
-    } else if (typeof dto.coordinates === "object") {
-      lat = dto.coordinates.lat ?? lat;
-      lon = dto.coordinates.lng ?? dto.coordinates.lon ?? lon;
-    }
+  const inputText = (dto.text || dto.description || dto.title || "").trim();
+  const type = "landslide";
+  const severity = "critical";
+
+  logStep("================================================================================");
+  logStep(`[DISRUPTION PIPELINE] 1. EXTRACTING LOCATION (FRP REGEX + GAZETTEER)`);
+  logStep(`  -> Input Text: "${inputText}"`);
+
+  const corridorSpec = extractCorridorSpec(inputText, {
+    highway_ref: dto.highway_ref,
+    landmark_a: dto.landmark_a,
+    landmark_b: dto.landmark_b,
+  });
+
+  if (!corridorSpec || (!corridorSpec.landmark_a && !corridorSpec.highway_ref)) {
+    throw AppError.badRequest(
+      `Could not extract corridor/landmarks from "${inputText}". Expected format like: "Landslide on NH-13 between Bomdila and Dirang"`,
+    );
   }
 
-  if (lon == null || lat == null) {
-    throw AppError.badRequest("Disruption coordinates (lon, lat) are required");
-  }
-
-  lon = Number(lon);
-  lat = Number(lat);
-
-  // Buffer: default 1km (1000m)
-  const bufferM = Number(dto.buffer_m ?? (dto.buffer_km != null ? dto.buffer_km * 1000 : 1000));
-
-  // Speed factor: 0.7% of base_speed = 0.007
-  const speedFactor = Number(
-    dto.speed_factor ?? (dto.speed_reduction_percent != null ? dto.speed_reduction_percent / 100 : 0.007)
+  logStep(
+    `  -> Regex Extracted: highway_ref=${corridorSpec.highway_ref || "N/A"}, landmark_a=${corridorSpec.landmark_a || "N/A"}, landmark_b=${corridorSpec.landmark_b || "N/A"}`,
   );
 
-  logger.info({ lon, lat, bufferM, speedFactor }, "Processing new disruption with buffer and re-routing");
+  // Geocode landmarks via Gazetteer
+  const ptA = corridorSpec.landmark_a ? await geocodeLandmark(prisma, corridorSpec.landmark_a) : null;
+  const ptB = corridorSpec.landmark_b ? await geocodeLandmark(prisma, corridorSpec.landmark_b) : null;
 
-  // 2 & 3. Create disruption in DB with 1km buffer geom and reduce speeds of impacted segments
-  const { disruption, impactedSegments, impactedSegmentIds, impactedNodes, snappedInfo } = await prisma.$transaction(
+  if (corridorSpec.landmark_a && !ptA) {
+    throw AppError.badRequest(`Gazetteer could not resolve landmark A: "${corridorSpec.landmark_a}"`);
+  }
+  if (corridorSpec.landmark_b && !ptB) {
+    throw AppError.badRequest(`Gazetteer could not resolve landmark B: "${corridorSpec.landmark_b}"`);
+  }
+
+  if (ptA) {
+    logStep(
+      `  -> Gazetteer Landmark A: "${corridorSpec.landmark_a}" => (${ptA.lat.toFixed(5)}, ${ptA.lon.toFixed(5)}) [via ${ptA.provider}]`,
+    );
+  }
+  if (ptB) {
+    logStep(
+      `  -> Gazetteer Landmark B: "${corridorSpec.landmark_b}" => (${ptB.lat.toFixed(5)}, ${ptB.lon.toFixed(5)}) [via ${ptB.provider}]`,
+    );
+  }
+
+  // Resolve Type-A corridor segments between Landmark A and Landmark B
+  const { segments: resolvedSegments, resolution_mode: resolutionMode } = await segmentsAlongHighwayCorridor(prisma, {
+    highwayRef: corridorSpec.highway_ref,
+    ptA,
+    ptB,
+  });
+
+  if (!resolvedSegments.length) {
+    throw AppError.badRequest(
+      `No road segments found for corridor ${corridorSpec.highway_ref || ""} between ${corridorSpec.landmark_a || "N/A"} and ${corridorSpec.landmark_b || "N/A"}`,
+    );
+  }
+
+  const impactedSegmentIds = resolvedSegments.map((s) => s.segment_id);
+  const firstSeg = resolvedSegments[0];
+  const lastSeg = resolvedSegments[resolvedSegments.length - 1];
+
+  logStep(`[DISRUPTION PIPELINE] 2. TYPE-A CORRIDOR SEGMENTS RESOLVED (${resolutionMode})`);
+  logStep(`  -> Matched Segments Count: ${impactedSegmentIds.length}`);
+  logStep(
+    `  -> Segment Span Coordinates: (${Number(firstSeg.start_lat).toFixed(5)}, ${Number(firstSeg.start_lon).toFixed(5)}) <-> (${Number(lastSeg.end_lat).toFixed(5)}, ${Number(lastSeg.end_lon).toFixed(5)})`,
+  );
+  logStep(
+    `  -> Segment IDs: [${impactedSegmentIds.slice(0, 20).join(", ")}${impactedSegmentIds.length > 20 ? `, ... (${impactedSegmentIds.length} total)` : ""}]`,
+  );
+
+  // Collect impacted node IDs
+  const nodeSet = new Set();
+  for (const s of resolvedSegments) {
+    if (s.source_node) nodeSet.add(s.source_node);
+    if (s.target_node) nodeSet.add(s.target_node);
+  }
+  const impactedNodes = Array.from(nodeSet);
+
+  // Create Type-A disruption in DB and set segment speeds to 1.0 km/h
+  const { disruption, updatedSegments } = await prisma.$transaction(
     async (tx) => {
-      // Snap to nearest road segment within 1.5km to ensure buffer anchors onto the actual road
-      const snapped = await repo.snapToNearestRoad(tx, { lon, lat, maxDistanceM: 1500 });
-      const centerLon = snapped ? snapped.snapped_lon : lon;
-      const centerLat = snapped ? snapped.snapped_lat : lat;
+      const updated = await repo.setSegmentSpeedsToOne(tx, impactedSegmentIds);
+      await repo.bulkUpsertSegmentState(tx, impactedSegmentIds, { status: "impassable", confidence: 0.95 });
 
-      // Create disruption with 1km buffer
-      const disRow = await repo.createWith1KmBuffer(tx, {
-        type: dto.type || "landslide",
-        severity: dto.severity || "critical",
-        lon: centerLon,
-        lat: centerLat,
-        bufferM,
-        zone_id: dto.zone_id ?? null,
-        source_ref: dto.source_ref ?? null,
+      const disRow = await repo.createTypeADisruption(tx, {
+        type,
+        severity,
+        title: inputText,
+        description: inputText,
+        segmentIds: impactedSegmentIds,
         confidence: 0.95,
         started_at: dto.started_at ?? new Date(),
-        expected_clear_at: dto.expected_clear_at ?? null,
         breakdown: {
-          source: "disruption_controller",
-          title: dto.title ?? null,
-          description: dto.description ?? null,
-          buffer_m: bufferM,
-          speed_factor: speedFactor,
+          source: "dashboard_type_a_corridor",
+          corridor_type: "TYPE_A",
+          resolution_mode: resolutionMode,
+          highway_ref: corridorSpec.highway_ref,
+          landmark_a: corridorSpec.landmark_a ? { name: corridorSpec.landmark_a, ...ptA } : null,
+          landmark_b: corridorSpec.landmark_b ? { name: corridorSpec.landmark_b, ...ptB } : null,
+          target_speed_kmh: 1.0,
           reported_by: requester?.id ?? null,
-          snapped_to_road: !!snapped,
-          snapped_segment_id: snapped?.segment_id ?? null,
-          snapped_segment_name: snapped?.name ?? null,
-          snap_distance_m: snapped?.snap_distance_m ?? 0,
-          original_coordinates: { lon, lat },
-          buffer_center_coordinates: { lon: centerLon, lat: centerLat },
         },
       });
 
-      // Find intersecting segments and nodes within the 1km buffer around the road center
-      const segments = await repo.findImpactedSegmentsAndNodes(tx, { lon: centerLon, lat: centerLat, bufferM });
-      const segmentIds = segments.map((s) => s.segment_id);
-
-      // Collect impacted node IDs
-      const nodeSet = new Set();
-      for (const s of segments) {
-        if (s.source_node) nodeSet.add(s.source_node);
-        if (s.target_node) nodeSet.add(s.target_node);
-      }
-      const nodes = Array.from(nodeSet);
-
-      // Reduce speed to 0.7% of base_speed (minimum 0.10 km/h)
-      if (segmentIds.length > 0) {
-        await repo.reduceSegmentSpeeds(tx, segmentIds, speedFactor);
-        await repo.setAffectedSegments(tx, disRow.disruption_id, segmentIds.map((id) => BigInt(id)));
-
-        // Update segment_state to impassable
-        await repo.bulkUpsertSegmentState(tx, segmentIds, { status: "impassable", confidence: 0.95 });
-      }
-
-      return {
-        disruption: disRow,
-        impactedSegments: segments,
-        impactedSegmentIds: segmentIds,
-        impactedNodes: nodes,
-        snappedInfo: snapped
-          ? {
-              snapped: true,
-              snapped_segment_id: snapped.segment_id,
-              segment_name: snapped.name,
-              snap_distance_m: +snapped.snap_distance_m.toFixed(1),
-              snapped_point: { lon: centerLon, lat: centerLat },
-              original_point: { lon, lat },
-            }
-          : {
-              snapped: false,
-              snap_distance_m: 0,
-              original_point: { lon, lat },
-            },
-      };
+      return { disruption: disRow, updatedSegments: updated };
     },
-    { timeout: 30000, maxWait: 10000 }
+    { timeout: 30000, maxWait: 10000 },
   );
 
-  logger.info(
-    {
-      disruption_id: disruption.disruption_id,
-      snapped: snappedInfo.snapped,
-      impactedSegmentsCount: impactedSegmentIds.length,
-      impactedNodesCount: impactedNodes.length,
-    },
-    "Disruption saved with road-snapped 1km buffer and segment speeds reduced"
+  logStep(`[DISRUPTION PIPELINE] 3. DB SPEED UPDATE COMMITTED`);
+  logStep(
+    `  -> Disruption #${disruption.disruption_id} created (Type-A linear corridor, ${updatedSegments.length} segments set to current_speed = 1.0 km/h, status = impassable)`,
   );
 
-  // 4. Query all segments where speed coefficient is not 1 (current_speed < base_speed)
+  // 4. Query all segments where current_speed < base_speed and send OSRM customization webhook
   const nonUnitSegments = await repo.findAllNonUnitSpeedSegments(prisma);
-  logger.info({ nonUnitSegmentsCount: nonUnitSegments.length }, "Queried segments with speed coefficient != 1");
+  logStep(`[DISRUPTION PIPELINE] 4. SENDING CUSTOMIZATION REQUEST TO OSRM ROUTER`);
+  logStep(`  -> Total non-unit directed OSRM edges (from_node -> to_node @ 1.0 km/h): ${nonUnitSegments.length}`);
 
-  // Send webhook to OSRM / router service
   const webhookPayload = {
     disruption_id: disruption.disruption_id,
     segments: nonUnitSegments.map((s) => ({
@@ -715,29 +717,31 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
       base_speed: s.base_speed,
       current_speed: s.current_speed,
       speed_coefficient: s.speed_coefficient,
-      speed: s.speed, // clamped to >= 1.0 for OSRM graph
+      speed: s.speed,
     })),
   };
 
   const webhookRes = await osrmClient.sendDisruptionWebhook(webhookPayload);
+  const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
 
-  // 5 & 6. Find trucks near the disruption and reroute each one via OSRM —
-  // same logic ladder-triggered auto-reroute uses (see
-  // rerouteTrucksNearDisruption above). Fired in the BACKGROUND, not
-  // awaited: this loop calls OSRM once per affected truck, sequentially,
-  // and awaiting it here made the whole request (and the dashboard's
-  // "logging disruption" spinner) hang until every truck was done — for a
-  // handful of trucks that's several seconds of a frozen screen for
-  // something the officer doesn't need to watch happen. The disruption is
-  // already fully created and the roads already slowed by this point;
-  // rerouting is a consequence that can finish after the response, same as
-  // the WS notification per truck already does. emitRerouteBatchComplete
-  // tells the dashboard when it's actually done.
-  const centerPoint = snappedInfo.snapped ? snappedInfo.snapped_point : { lon, lat };
+  if (customized) {
+    logStep(`[DISRUPTION PIPELINE] ✅ 5. OSRM CUSTOMIZATION COMPLETED SUCCESSFULLY!`);
+    logStep(
+      `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
+    );
+    logStep(`  -> READY TO ROUTE: OSRM graph has been hot-swapped with the 1.0 km/h disruption weights!`);
+  } else {
+    logStep(`[DISRUPTION PIPELINE] ⚠️ 5. OSRM CUSTOMIZATION WARNING / FAILED`);
+    logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
+  }
+  logStep("================================================================================");
+
+  // Trigger background truck rerouting around the corridor midpoint
+  const centerPoint = ptA || ptB || { lon: Number(firstSeg.start_lon), lat: Number(firstSeg.start_lat) };
   rerouteTrucksNearDisruption(disruption.disruption_id, {
     lon: centerPoint.lon,
     lat: centerPoint.lat,
-    bufferM,
+    bufferM: 1000,
     segmentIds: impactedSegmentIds,
     disruptionType: disruption.type,
   })
@@ -750,23 +754,162 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
 
   return {
     disruption: present(disruption),
-    snapped_road: snappedInfo,
-    buffer_km: bufferM / 1000,
+    corridor: {
+      highway_ref: corridorSpec.highway_ref,
+      landmark_a: corridorSpec.landmark_a ? { name: corridorSpec.landmark_a, ...ptA } : null,
+      landmark_b: corridorSpec.landmark_b ? { name: corridorSpec.landmark_b, ...ptB } : null,
+      resolution_mode: resolutionMode,
+      span_start: { lat: Number(firstSeg.start_lat), lon: Number(firstSeg.start_lon) },
+      span_end: { lat: Number(lastSeg.end_lat), lon: Number(lastSeg.end_lon) },
+    },
     impacted_segments_count: impactedSegmentIds.length,
     impacted_nodes_count: impactedNodes.length,
     impacted_segment_ids: impactedSegmentIds,
     impacted_node_ids: impactedNodes,
     speed_reduction: {
-      speed_factor: speedFactor,
-      description: `${(speedFactor * 100).toFixed(2)}% of base speed`,
+      target_speed_kmh: 1.0,
+      description: "1.0 km/h (Type-A corridor blockage)",
     },
     osrm_webhook: {
       sent: true,
+      customized,
       synced_segments_count: nonUnitSegments.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
-    // Rerouting hasn't run yet at response time — the dashboard finds out
-    // it's done via the "disruption:rerouted" WS event below, not this field.
+    pipeline_logs: pipelineLogs,
     rerouting: "in_progress",
+  };
+}
+
+/**
+ * Deletes a disruption, resets its segments' current_speed back to base_speed in DB,
+ * and triggers OSRM customization so the router restores baseline speeds.
+ */
+export async function deleteDisruption(disruption_id) {
+  const pipelineLogs = [];
+  const logStep = (msg) => {
+    pipelineLogs.push(msg);
+    console.log(msg);
+    logger.info(msg);
+  };
+
+  logStep("================================================================================");
+  logStep(`[DISRUPTION PIPELINE] 1. DELETING DISRUPTION #${disruption_id} & RESTORING BASE SPEEDS`);
+
+  const restored = await prisma.$transaction(
+    async (tx) => {
+      return repo.deleteDisruptionAndRestoreSegments(tx, disruption_id);
+    },
+    { timeout: 30000, maxWait: 10000 },
+  );
+
+  if (!restored) {
+    throw AppError.notFound("Disruption not found");
+  }
+
+  logStep(
+    `  -> Deleted Disruption #${disruption_id} and restored ${restored.restored_segments_count} segments to base_speed (status = open)`,
+  );
+
+  const nonUnitSegments = await repo.findAllNonUnitSpeedSegments(prisma);
+  logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION AFTER DELETION`);
+  logStep(`  -> Remaining non-unit directed OSRM edges in DB: ${nonUnitSegments.length}`);
+
+  const webhookPayload = {
+    disruption_id,
+    segments: nonUnitSegments.map((s) => ({
+      segment_id: s.segment_id,
+      from_node: s.from_node,
+      to_node: s.to_node,
+      base_speed: s.base_speed,
+      current_speed: s.current_speed,
+      speed_coefficient: s.speed_coefficient,
+      speed: s.speed,
+    })),
+  };
+
+  const webhookRes = await osrmClient.sendDisruptionWebhook(webhookPayload);
+  const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
+
+  if (customized) {
+    logStep(`[DISRUPTION PIPELINE] ✅ 3. OSRM CUSTOMIZATION COMPLETED AFTER DELETION!`);
+    logStep(
+      `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
+    );
+    logStep(`  -> READY TO ROUTE: Restored speeds are now live in OSRM!`);
+  } else {
+    logStep(`[DISRUPTION PIPELINE] ⚠️ 3. OSRM CUSTOMIZATION WARNING / FAILED AFTER DELETION`);
+    logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
+  }
+  logStep("================================================================================");
+
+  return {
+    ...restored,
+    osrm_webhook: {
+      sent: true,
+      customized,
+      synced_segments_count: nonUnitSegments.length,
+      response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
+    },
+    pipeline_logs: pipelineLogs,
+  };
+}
+
+/**
+ * Bulk deletes ALL disruptions, resets all road segment speeds to base_speed in DB,
+ * and triggers a single OSRM customization with an empty segments list to restore
+ * the entire OSRM routing graph to baseline speeds.
+ */
+export async function deleteAllDisruptions() {
+  const pipelineLogs = [];
+  const logStep = (msg) => {
+    pipelineLogs.push(msg);
+    console.log(msg);
+    logger.info(msg);
+  };
+
+  logStep("================================================================================");
+  logStep(`[DISRUPTION PIPELINE] 1. BULK DELETING ALL DISRUPTIONS & RESTORING ALL BASE SPEEDS`);
+
+  const restored = await prisma.$transaction(
+    async (tx) => {
+      return repo.deleteAllDisruptionsAndRestoreSegments(tx);
+    },
+    { timeout: 30000, maxWait: 10000 },
+  );
+
+  logStep(
+    `  -> Deleted ${restored.deleted_disruptions_count} disruptions and restored ${restored.restored_segments_count} road segments to base_speed (status = open)`,
+  );
+
+  logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (CLEAN BASELINE, 0 DISRUPTED EDGES)`);
+
+  const webhookRes = await osrmClient.sendDisruptionWebhook({
+    disruption_id: 0,
+    segments: [],
+  });
+  const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
+
+  if (customized) {
+    logStep(`[DISRUPTION PIPELINE] ✅ 3. OSRM CUSTOMIZATION COMPLETED (CLEAN BASELINE)!`);
+    logStep(
+      `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
+    );
+    logStep(`  -> READY TO ROUTE: All disruptions cleared and baseline speeds are now live in OSRM!`);
+  } else {
+    logStep(`[DISRUPTION PIPELINE] ⚠️ 3. OSRM CUSTOMIZATION WARNING / FAILED AFTER BULK DELETE`);
+    logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
+  }
+  logStep("================================================================================");
+
+  return {
+    ...restored,
+    osrm_webhook: {
+      sent: true,
+      customized,
+      synced_segments_count: 0,
+      response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
+    },
+    pipeline_logs: pipelineLogs,
   };
 }

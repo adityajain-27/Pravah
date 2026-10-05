@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/models/notification_item.dart';
+import '../../../core/utils/haptics.dart';
+import '../../../shared/widgets/pravaah_refresh_indicator.dart';
 import '../../../shared/widgets/skeleton.dart';
 import '../state/notification_providers.dart';
 
@@ -15,7 +17,7 @@ class NotificationsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Alerts')),
-      body: RefreshIndicator(
+      body: PravaahRefreshIndicator(
         onRefresh: () => ref.read(notificationsControllerProvider.notifier).refresh(),
         child: itemsAsync.when(
           loading: () => ListView(
@@ -57,6 +59,7 @@ class NotificationsScreen extends ConsumerWidget {
                       direction: DismissDirection.endToStart,
                       confirmDismiss: (_) async {
                         if (!item.isRead) {
+                          AppHaptics.confirm();
                           ref.read(notificationsControllerProvider.notifier).markRead(item.id);
                         }
                         return false; // stays in the list, styled as read — matches "mark read", not delete
@@ -158,7 +161,7 @@ class _NotificationTile extends StatelessWidget {
               width: 8,
               height: 8,
               margin: const EdgeInsets.only(right: 8),
-              decoration: const BoxDecoration(color: AppColors.teal600, shape: BoxShape.circle),
+              decoration: BoxDecoration(color: AppColors.teal600, shape: BoxShape.circle),
             ),
           Text(_timeAgo, style: const TextStyle(color: AppColors.neutral400, fontSize: 11)),
         ],

@@ -4,10 +4,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { MapContextMenu } from "@/components/command/MapContextMenu";
-import { LogDisruptionDialog } from "@/components/command/LogDisruptionDialog";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { lineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
+import { lineCoords, multiLineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
 import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
@@ -484,7 +482,6 @@ export function CommandMapView() {
   const disruptions = useDashboardStore((s) => s.disruptions);
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
-  const refreshDisruptions = useDashboardStore((s) => s.refreshDisruptions);
 
   const activeTrips = useActiveTrips();
 
@@ -493,10 +490,6 @@ export function CommandMapView() {
   const [zoom, setZoom] = useState(7.5);
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
   const [netStatus, setNetStatus] = useState({ loading: false, truncated: false, roads: 0, risk: 0 });
-
-  const [contextCoords, setContextCoords] = useState<{ lat: number; lng: number; zoom: number } | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [zoomToast, setZoomToast] = useState<string | null>(null);
 
   // Legend/list panels (road-status key, dispatch list) hidden via the
   // layers icon, independent of whether their map layer is actually on —
@@ -546,8 +539,13 @@ export function CommandMapView() {
     () =>
       disruptions
         .filter((d) => d.status === "active")
-        .map((d) => ({ d, ring: polygonCoords(d.geom), point: pointCoords(d.geom_centroid) }))
-        .filter((x) => x.ring || x.point),
+        .map((d) => ({
+          d,
+          lines: multiLineCoords(d.geom),
+          ring: polygonCoords(d.geom),
+          point: pointCoords(d.geom_centroid),
+        }))
+        .filter((x) => x.lines || x.ring || x.point),
     [disruptions],
   );
 
@@ -555,7 +553,7 @@ export function CommandMapView() {
   const tooFarOut = networkOn && zoom < NETWORK_MIN_ZOOM;
 
   return (
-    <div ref={containerRef} className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
+    <div ref={containerRef} data-lenis-prevent className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
       <MapContainer
         center={NER_CENTER}
         zoom={7.5}
@@ -573,31 +571,6 @@ export function CommandMapView() {
         />
         <ZoomControls containerRef={containerRef} />
         <ZoomWatcher onZoom={handleZoom} />
-        <MapContextMenu
-          onRightClick={(coords) => {
-            setContextCoords(coords);
-            setDialogOpen(true);
-          }}
-          onZoomToast={(msg) => {
-            setZoomToast(msg);
-            setTimeout(() => setZoomToast(null), 3500);
-          }}
-        />
-
-        {/* 1km Buffer preview circle when logging dialog is open */}
-        {dialogOpen && contextCoords && (
-          <Circle
-            center={[contextCoords.lat, contextCoords.lng]}
-            radius={1000}
-            pathOptions={{
-              color: "#dc2626",
-              fillColor: "#ef4444",
-              fillOpacity: 0.25,
-              weight: 2,
-              dashArray: "5 5",
-            }}
-          />
-        )}
 
         <NetworkLayers
           roadsEnabled={active.has("roads")}
@@ -608,8 +581,22 @@ export function CommandMapView() {
         />
 
         {active.has("hazards") &&
-          bufferShapes.map(({ d, ring, point }) =>
-            ring ? (
+          bufferShapes.map(({ d, lines, ring, point }) => {
+            if (lines && lines.length > 0) {
+              return lines.map((lineCoordsArr, idx) => (
+                <Polyline
+                  key={`corridor-${d.disruption_id}-${idx}`}
+                  positions={lineCoordsArr}
+                  pathOptions={{
+                    color: SEVERITY_COLOR[d.severity],
+                    weight: d.disruption_id === selectedId ? 8 : 6,
+                    opacity: 0.9,
+                  }}
+                  eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
+                />
+              ));
+            }
+            return ring ? (
               <Polygon
                 key={`buffer-${d.disruption_id}`}
                 positions={ring}
@@ -636,8 +623,8 @@ export function CommandMapView() {
                 }}
                 eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
               />
-            ),
-          )}
+            );
+          })}
 
         {active.has("hazards") &&
           plottable.map(({ d, coords }) => (
@@ -652,26 +639,6 @@ export function CommandMapView() {
         {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} onRouteReady={handleRouteReady} />}
         <FlyToFocusedTrip focused={focused} trips={activeTrips} routeCache={routeCache} />
       </MapContainer>
-
-      {/* Floating Zoom Guidance Toast */}
-      {zoomToast && (
-        <div className="pointer-events-none absolute bottom-8 left-1/2 -translate-x-1/2 z-[1500] rounded-full bg-neutral-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur-xs">
-          {zoomToast}
-        </div>
-      )}
-
-      {/* Log Disruption Modal Dialog */}
-      <LogDisruptionDialog
-        isOpen={dialogOpen}
-        coords={contextCoords}
-        onClose={() => {
-          setDialogOpen(false);
-          setContextCoords(null);
-        }}
-        onDisruptionCreated={() => {
-          refreshDisruptions();
-        }}
-      />
 
       <div className="pointer-events-none absolute inset-0">
         <div className="pointer-events-auto absolute left-4 top-4 z-[1000] flex flex-col gap-1.5">
@@ -698,9 +665,6 @@ export function CommandMapView() {
                 {l.label}
               </button>
             ))}
-            <span className="hidden md:inline-block ml-1 mr-2 rounded-full bg-neutral-100 px-2.5 py-1 text-[10px] text-neutral-500 font-normal">
-              Right-click to report disruption
-            </span>
           </div>
 
           {/* Honest status line: says when the layer is off because of zoom,

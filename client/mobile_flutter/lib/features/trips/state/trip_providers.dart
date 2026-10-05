@@ -40,8 +40,9 @@ final upcomingTripsProvider = Provider.autoDispose<List<Trip>>((ref) {
 });
 
 class TripStatusController extends StateNotifier<AsyncValue<void>> {
-  TripStatusController(this._repo) : super(const AsyncData(null));
+  TripStatusController(this._repo, this._ref) : super(const AsyncData(null));
   final TripsRepository _repo;
+  final Ref _ref;
 
   Future<Trip?> advance(Trip trip) async {
     final next = trip.nextStatus;
@@ -50,6 +51,12 @@ class TripStatusController extends StateNotifier<AsyncValue<void>> {
     try {
       final updated = await _repo.updateStatus(trip.id, next);
       state = const AsyncData(null);
+      // BUG FIX: the PATCH succeeded but nothing ever told myTripsProvider
+      // to refetch, so the swipe card kept showing "Swipe to start trip"
+      // (the old, pre-update status) until the driver manually pulled to
+      // refresh or left and reopened the tab. Invalidating here is what
+      // makes the swipe visibly do something immediately.
+      _ref.invalidate(myTripsProvider);
       return updated;
     } catch (err, st) {
       state = AsyncError(err, st);
@@ -62,6 +69,7 @@ class TripStatusController extends StateNotifier<AsyncValue<void>> {
     try {
       final updated = await _repo.updateStatus(trip.id, TripStatus.delayed);
       state = const AsyncData(null);
+      _ref.invalidate(myTripsProvider);
       return updated;
     } catch (err, st) {
       state = AsyncError(err, st);
@@ -72,5 +80,5 @@ class TripStatusController extends StateNotifier<AsyncValue<void>> {
 
 final tripStatusControllerProvider =
     StateNotifierProvider.autoDispose<TripStatusController, AsyncValue<void>>((ref) {
-  return TripStatusController(ref.watch(tripsRepositoryProvider));
+  return TripStatusController(ref.watch(tripsRepositoryProvider), ref);
 });

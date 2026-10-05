@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PRAVAH — Architecture Flowchart</title>
+<style>
+  :root{
+    --src:#fde68a; --edge:#bfdbfe; --api:#bbf7d0; --ai:#e9d5ff; --rt:#fed7aa; --db:#fecaca; --out:#a5f3fc; --usr:#e5e7eb;
+  }
+  *{box-sizing:border-box}
+  body{font-family:Segoe UI,Arial,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px}
+  h1{text-align:center;margin:0 0 4px} .sub{text-align:center;color:#94a3b8;margin-bottom:24px}
+  h2{border-left:6px solid #38bdf8;padding-left:10px;margin:48px 0 14px;color:#f8fafc}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-bottom:20px;font-size:13px}
+  .legend span{padding:4px 10px;border-radius:12px;color:#111}
+  .layer{border:2px dashed #475569;border-radius:14px;padding:12px 14px;margin:0 auto;max-width:1250px;background:#111c33}
+  .layer>.title{font-weight:700;color:#cbd5e1;margin-bottom:8px;letter-spacing:.5px;font-size:13px;text-transform:uppercase}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+  .box{color:#111;border-radius:10px;padding:8px 12px;min-width:170px;max-width:290px;font-size:12.5px;border:2px solid #0006;flex:1 1 190px}
+  .box b{display:block;font-size:13.5px;margin-bottom:3px}
+  .box small{display:block;opacity:.8;margin-top:3px}
+  .src{background:var(--src)} .edge{background:var(--edge)} .api{background:var(--api)} .ai{background:var(--ai)}
+  .rt{background:var(--rt)} .db{background:var(--db)} .out{background:var(--out)} .usr{background:var(--usr)}
+  .arrow{text-align:center;font-size:12px;color:#7dd3fc;margin:6px auto;line-height:1.2}
+  .arrow:before{content:"▼";display:block;font-size:20px;color:#38bdf8}
+  .arrow.up:before{content:"▲"}
+  .arrow.both:before{content:"▲▼"}
+  /* Step-by-step flows */
+  .flow{max-width:760px;margin:0 auto}
+  .step{background:#1e293b;border:2px solid #334155;border-radius:10px;padding:9px 14px;font-size:13px;position:relative}
+  .step .n{display:inline-block;background:#38bdf8;color:#0f172a;font-weight:700;border-radius:50%;width:22px;height:22px;text-align:center;line-height:22px;margin-right:8px;font-size:12px}
+  .step code{background:#0f172a;padding:1px 5px;border-radius:4px;color:#fcd34d}
+  .step.dec{border-color:#f59e0b;background:#2a2312;border-radius:24px}
+  .step.end{border-color:#22c55e;background:#10281a}
+  .step.start{border-color:#fde047}
+  .branch{display:flex;gap:12px;justify-content:center}
+  .branch>div{flex:1}
+  .lbl{font-size:11px;color:#fbbf24;text-align:center}
+  table{border-collapse:collapse;margin:0 auto;font-size:12.5px;max-width:1100px;width:100%}
+  td,th{border:1px solid #334155;padding:6px 10px;text-align:left} th{background:#1e293b}
+  .note{max-width:1100px;margin:12px auto;font-size:13px;color:#cbd5e1;background:#1e293b;padding:10px 14px;border-radius:8px;border-left:4px solid #f59e0b}
+  .pipe{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;align-items:center}
+  .pipe .step{padding:6px 10px;font-size:12px} .pipe .a{color:#38bdf8;font-size:18px}
+</style>
+</head>
+<body>
+<h1>🌊 PRAVAH — System Architecture Flowchart</h1>
+<div class="sub">AI + GIS logistics &amp; accessibility intelligence for North-East India · Read top → bottom</div>
+
+<div class="legend">
+  <span style="background:var(--src)">Evidence source</span>
+  <span style="background:var(--usr)">User / Client</span>
+  <span style="background:var(--edge)">Edge / Infra</span>
+  <span style="background:var(--api)">Node API (server/)</span>
+  <span style="background:var(--ai)">AI server (ai_server/)</span>
+  <span style="background:var(--rt)">Router (router/ + OSRM)</span>
+  <span style="background:var(--db)">Datastore</span>
+  <span style="background:var(--out)">Delivery channel</span>
+</div>
+
+<h2>PART 1 · Big picture (all layers)</h2>
+
+<div class="layer"><div class="title">① Evidence sources — where information enters</div>
+<div class="row">
+  <div class="box src"><b>SACHET / NDMA CAP feed</b>Official government disaster alerts per state<small>Authority: very high</small></div>
+  <div class="box src"><b>IMD</b>Rainfall + district weather warnings<small>Poller off by default (IMD_ENABLED)</small></div>
+  <div class="box src"><b>Field reports</b>Geotagged photo + type + severity from PWD engineer / district officer (mobile)<small>Authority = reporter role prior × track record</small></div>
+  <div class="box src"><b>Fleet telemetry</b>Driver GPS pings (single + offline batch)</div>
+</div></div>
+
+<div class="arrow">ingested via pollers / mobile submit / GPS API</div>
+
+<div class="layer"><div class="title">② Clients &amp; edge</div>
+<div class="row">
+  <div class="box usr"><b>Command Center (Next.js 16)</b>admin · state_officer · district_officer<small>Live map, verification queue, route planner, convoy strip. BFF proxy holds httpOnly refresh cookie. Deployed on Cloudflare Workers.</small></div>
+  <div class="box usr"><b>Public portal (Next.js)</b>Anyone — read-only disruption map, roads, predictions</div>
+  <div class="box usr"><b>Officer app (Expo RN)</b>Capture + submit field reports<small>Photo → presign → PUT → photo_keys</small></div>
+  <div class="box usr"><b>Driver app (Expo RN)</b>Trips, map, alerts, mark delivered<small>Socket.IO + FCM + SMS</small></div>
+</div>
+<div class="arrow">HTTPS → Cloudflare (DNS · TLS · CDN · DDoS) → nginx :443 (only public surface)</div>
+<div class="row">
+  <div class="box edge"><b>Cloudflare</b>DNS, TLS, CDN, DDoS</div>
+  <div class="box edge"><b>nginx on EC2 app box</b><code>/api/ → api:8000</code><br><code>/socket.io/ → api:8000 (WS)</code><br><code>/ml/ → ai:8001</code></div>
+  <div class="box edge"><b>Cloudflare R2</b>Photo storage, presigned PUT, zero egress — bytes go phone → R2 directly, never through Express</div>
+</div></div>
+
+<div class="arrow">/api/v1/*</div>
+
+<div class="layer"><div class="title">③ Node API — Express 5 · Node 22 · :8000 (server/)</div>
+<div class="row">
+  <div class="box api"><b>Middleware chain</b>helmet → cors → json(1mb) → globalRateLimit (300/min/IP) → /api/v1 router → notFound → errorHandler<small>Per-route: rate-limit → Zod validate → controller</small></div>
+  <div class="box api"><b>Auth</b>15-min JWT, 30-day rotating refresh (SHA-256 at rest, reuse-detection revokes all), Argon2id, RBAC (7 roles)</div>
+  <div class="box api"><b>Module pattern</b>routes → controller → service → repository → Prisma/raw SQL → Postgres</div>
+</div>
+<div class="arrow"></div>
+<div class="row">
+  <div class="box api"><b>data_ingestion</b>SACHET CAP poller + IMD poller → normalizers → repositories</div>
+  <div class="box api"><b>field-reports</b>Submit, presign, verification queue, confirm/reject, snap-to-segment</div>
+  <div class="box api"><b>incidents (confidence engine)</b>Mounted at <code>/disruptions</code>. Pure function: evidence → confidence + breakdown</div>
+  <div class="box api"><b>predictions</b>Risk scores, heatmap (24h / 72h)</div>
+  <div class="box api"><b>routing</b>Vehicle-aware route orchestration + pgRouting fallback</div>
+  <div class="box api"><b>gps · vehicles · shipments · trips</b>Fleet + consignments + live tracking</div>
+  <div class="box api"><b>alerts → notifications</b>Alert creation + dispatch worker</div>
+  <div class="box api"><b>situational-awareness</b>supply-gaps, bottlenecks (connectivity/accessibility = 501)</div>
+</div>
+<div class="arrow"></div>
+<div class="row">
+  <div class="box api"><b>Background workers (single instance)</b>dispatch.worker · government-alert.poller · data_ingestion/poller</div>
+  <div class="box api"><b>Internal routes</b><code>/api/v1/internal/{alerts, field-reports, data-ingestion}</code> guarded by <code>x-internal-token</code></div>
+  <div class="box api"><b>Socket.IO server</b>Rooms: user:&lt;id&gt;, zone:&lt;district&gt;, statewide, trip:&lt;id&gt;</div>
+</div></div>
+
+<div class="row" style="max-width:1250px;margin:0 auto">
+  <div style="flex:1"><div class="arrow">internal webhook / HTTP</div>
+    <div class="layer"><div class="title">④ AI server — FastAPI :8001</div>
+      <div class="box ai"><b>/frp — Field Report Processor</b>Text NLP (highway + landmark regex) + gazetteer geocoding · Qwen2.5-VL / CV fallback · reporter trust R, quality Q, agreement A · Type A corridor slicing / Type B UTM buffer · disruption merging · α speed degradation · peer votes · decay. Writes DB + <code>road_segments.current_speed</code> itself.<small>Endpoints: POST /frp/reports, POST+GET /frp/reports/{id}/votes, POST /frp/decay/run</small></div>
+      <div style="height:8px"></div>
+      <div class="box ai"><b>/analysis — Analysis Engine</b><code>POST /flood-prediction</code> (segment risk, 24h/72h)<br><code>POST /district-connectivity</code> (which districts are cut off)</div>
+    </div></div>
+  <div style="flex:1"><div class="arrow">HTTP (OSRM_URL)</div>
+    <div class="layer"><div class="title">⑤ Router — FastAPI + OSRM</div>
+      <div class="box rt"><b>router/api</b><code>GET /route · /table · /health</code> annotates each leg with <code>base_terrain_risk</code></div>
+      <div style="height:8px"></div>
+      <div class="box rt"><b>osrm-routed :5000 (MLD)</b>Built with <code>ner_truck_profile.lua</code>: bridge load, vehicle height/GVW, hill-road terrain risk. Must run on x86_64 EC2.</div>
+    </div></div>
+</div>
+
+<div class="arrow both">read / write</div>
+
+<div class="layer"><div class="title">⑥ Datastore</div>
+<div class="row">
+  <div class="box db"><b>PostgreSQL 17 + PostGIS 3.5 + pgRouting 3.6 (RDS)</b>24 Prisma models: Geography · Road network · Evidence &amp; trust (User, FieldReport, Disruption, DisruptionEvidence) · Prediction · Routing · Logistics · Comms<small>Geometry columns accessed via $queryRaw only</small></div>
+  <div class="box db"><b>Redis</b>Live GPS cache, health checks (optional locally)</div>
+</div></div>
+
+<div class="arrow"></div>
+
+<div class="layer"><div class="title">⑦ Delivery channels back to users</div>
+<div class="row">
+  <div class="box out"><b>WebSocket (Socket.IO)</b><code>alert:new</code>, <code>notification:new</code>, <code>gps:update</code>, <code>trip:assigned</code></div>
+  <div class="box out"><b>FCM push</b>Critical/emergency, only if user has fcm_token (Android)</div>
+  <div class="box out"><b>SMS fallback</b>Critical/emergency, only if user has phone — reaches 2G drivers</div>
+  <div class="box out"><b>Email (Brevo)</b>OTP + password reset (console log in dev)</div>
+</div></div>
+
+<h2>PART 2 · Flow A — Field report → disruption + road-speed degradation (FRP pipeline)</h2>
+<div class="note">Source: <code>ai_server/field_report_processor/README.md</code>. Reports are <b>never discarded</b> (continuous soft degradation): every report adds weighted evidence to a ledger; free text is parsed, no landmark dropdowns needed.</div>
+<div class="flow">
+  <div class="step start"><span class="n">1</span><b>Mobile (Officer / Driver)</b> captures free text + optional photo + GPS (lat/lon + accuracy). No structured <code>from_landmark</code>/<code>to_landmark</code> fields.</div><div class="arrow"></div>
+  <div class="step"><span class="n">2</span>Photo: <code>POST /field-reports/photo-upload-url</code> → presigned R2 PUT → phone uploads bytes straight to <b>Cloudflare R2</b> (bypasses Express).</div><div class="arrow"></div>
+  <div class="step"><span class="n">3</span><b>Express</b> <code>POST /api/v1/field-reports</code> (rate-limit → Zod → service) writes the <b>base record</b> to <code>field_reports</code> via <code>field-report.repository.js</code>.</div><div class="arrow">Express calls FRP: <code>POST /frp/reports</code> {report_id, text, image_url, latitude, longitude, gps_accuracy_meters, metadata.reporter_id}</div>
+
+  <div class="layer" style="max-width:100%"><div class="title">ai_server /frp — 10-step pipeline (pipeline.py)</div>
+  <div class="flow" style="max-width:100%">
+    <div class="step"><span class="n">F1</span><b>Reporter trust &amp; jurisdiction.</b> <code>R(u) = T_b(role) × α/(α+β)</code>, bounded 0.05 ≤ R ≤ T_b. Role baselines: state_officer 0.95 · district_officer 0.92 · pwd/nhai 0.88 · logistician/automated 0.85 · driver 0.60 · citizen/unknown 0.40. If an official reports <i>outside</i> their <code>jurisdiction_geom</code> → <code>R = min(R, 0.50)</code>.</div><div class="arrow"></div>
+    <div class="step"><span class="n">F2</span><b>Multimodal understanding</b> (multimodal.py): EXIF GPS from photo · hazard type &amp; severity keywords from text · Qwen2.5-VL (or classical-CV fallback) caption · regex extraction of highway (<code>NH-13</code>) and landmarks (<i>"between A and B"</i>, <i>"from A to B"</i>, <i>"near A"</i>).</div><div class="arrow"></div>
+    <div class="step"><span class="n">F2b</span><b>Gazetteer verification &amp; geocoding.</b> Landmarks looked up in PostGIS <code>gazetteer</code> view (38,337 settlements/POIs/facilities, full-text match). If phone GPS missing → use resolved landmark coordinates.</div><div class="arrow"></div>
+    <div class="step"><span class="n">F3</span><b>Quality Q</b> = 0.20 payload + 0.20 text density + 0.20 image + 0.15 location trust + 0.15 cross-modal consistency + 0.10 class. EXIF vs phone GPS differ &gt; 500 m → location trust penalised to 0.25. Text and vision contradict → consistency 0.20.</div><div class="arrow"></div>
+    <div class="step"><span class="n">F4</span><b>Spatial evidence &amp; corroboration A</b> (spatial_evidence.py): fetch peer <code>field_reports</code> within <b>25 km / 72 h</b> + active SACHET alerts. Freshness half-life 12 h. No neighbours → <code>A = 0</code> (cold start never penalised).</div><div class="arrow"></div>
+    <div class="step dec">F5 · Highway + landmarks resolved?</div>
+    <div class="branch">
+      <div><div class="arrow"><span class="lbl">yes → Type A (corridor)</span></div><div class="step">PostGIS <code>ST_LineMerge</code> of highway segments → <code>ST_LineLocatePoint</code> of A and B → <code>ST_LineSubstring</code> → pick segments within 50 m. Clips exactly the road between landmarks.</div></div>
+      <div><div class="arrow"><span class="lbl">no → Type B (radial)</span></div><div class="step">Project to <b>UTM 46N (EPSG:32646)</b>; base radius landslide 500 m · flood 1500 m · blockage 200 m; <code>R = R_base × (1 + 0.5(1−A)) + σ_gps</code>; reproject to 4326 and <code>ST_Intersects</code> segments.</div></div>
+    </div><div class="arrow"></div>
+    <div class="step"><span class="n">F6</span><b>Confidence &amp; evidentiary weight.</b> <code>C = 0.30·R + 0.30·Q + 0.25·A + 0.15·P</code> (P = peer upvote proportion). <code>W = clamp(R·Q·(1 + 0.5·Cr), 0, 1)</code>; Cr starts at 0.</div><div class="arrow"></div>
+    <div class="step"><span class="n">F7</span><b>GIS segment scoring &amp; alpha</b> (segment_scoring.py): segments tagged DIRECT / SECONDARY. <code>α = max(α_floor, 1 − D_s^0.6 · ES^0.5)</code>. Hard floor α = 0 for blockage / landslide / flood / bridge-damage at Critical/High. OSRM clamp: <code>v = max(1 km/h, v_base·α)</code>.</div><div class="arrow"></div>
+    <div class="step dec">F8 · Active disruption already within 5 km (same highway ref or <code>ST_DWithin</code>)?</div>
+    <div class="branch">
+      <div><div class="arrow"><span class="lbl">yes → merge</span></div><div class="step"><code>ST_Union</code> geometry (grows, never shrinks) · union <code>affected_segment_ids</code> · append <code>disruption_evidence</code> · credit prior reporters (<code>1.5·R·Q</code>) · recompute <code>ES = 1 − Π(1 − W_k)</code> and α.</div></div>
+      <div><div class="arrow"><span class="lbl">no → create</span></div><div class="step">Insert new <code>disruptions</code> row (status <code>active</code>) + first evidence row.</div></div>
+    </div>
+    <div class="arrow"></div>
+    <div class="step end"><span class="n">F8</span><b>Atomic DB persistence:</b> <code>field_reports</code> (ai_caption, highway_ref, quality/credibility/confidence scores), <code>disruptions</code> (evidence_score, speed_alpha, decay_time_hrs, buffer_polygon), <code>disruption_evidence</code>, batch update <code>road_segments.current_speed</code> + <code>segment_state</code> (open / soft_avoid / heavy_avoid / impassable).</div><div class="arrow"></div>
+    <div class="step"><span class="n">F9</span><b>Async alert dispatch:</b> insert into <code>alerts</code> for new disruptions / escalations; push notifications to nearby peers to verify.</div>
+  </div></div>
+
+  <div class="arrow">FRP response: corridor_type, disruption_id, is_new_disruption, confidence_score + breakdown (reporter_trust, report_quality, agreement_score, upvote_proportion), gis_impact.segments[]</div>
+  <div class="step"><span class="n">4</span><b>Router speed sync:</b> <code>road_segments.current_speed</code> → <code>router/pipeline/sync_disruptions.py</code> → OSRM speed override file (Flow D) → trucks re-routed.</div><div class="arrow"></div>
+  <div class="step"><span class="n">5</span><b>Peer voting</b> (<code>POST /frp/reports/{id}/votes</code>): drivers/officers vote ±1 weighted by voter <code>R(v)</code>. <code>Cr = tanh(Σ vote·R(v))</code>, then W and ES are recomputed. Voting is open only for <code>min(T_clear, 2·τ)</code>.</div><div class="arrow"></div>
+  <div class="step"><span class="n">6</span><b>Officer confirm / reject</b> in Command Center updates the reporter's <code>reliability_alpha</code> (+1 confirmed) or <code>reliability_beta</code> (+1 rejected) → changes <i>R(u)</i> of all their future reports.</div><div class="arrow"></div>
+  <div class="step end"><span class="n">7</span><b>Decay sweep</b> (<code>POST /frp/decay/run</code>): <code>α(t) = 1 − (1 − α₀)·exp(−ln2·(t−t₀)/τ)</code>. When α ≥ 0.99 or elapsed ≥ T_clear → status <code>resolved</code>, segment speeds restored.<br><small>τ / T_clear examples: traffic 45 min / 4 h · landslide crit-high 96 h / 14 d · flood crit-high 48 h / 21 d · bridge damage 30 d / 365 d.</small></div>
+</div>
+
+<h2>PART 3 · Flow B — Government &amp; weather ingestion</h2>
+<div class="flow">
+  <div class="step start"><span class="n">1</span><code>government-alert.poller</code> polls <b>SACHET (NDMA CAP)</b> per state in <code>SACHET_STATES</code> every <code>SACHET_POLL_INTERVAL_MS</code>. <code>data_ingestion/poller</code> polls <b>IMD</b> rainfall + warnings (if enabled).</div><div class="arrow"></div>
+  <div class="step"><span class="n">2</span><b>Normalizers</b> convert CAP/IMD payloads into internal evidence; dedupe by <code>source_ref</code>.</div><div class="arrow"></div>
+  <div class="step"><span class="n">3</span>Stored as <code>weather_observations</code> / evidence rows; weather evidence authority is fixed per source type.</div><div class="arrow"></div>
+  <div class="step"><span class="n">4</span>Confidence engine updates / creates disruptions → Flow C (alerts) and Flow D (OSRM sync).</div><div class="arrow"></div>
+  <div class="step"><span class="n">5</span>Weather + terrain feed <b>ai_server /analysis</b> flood-prediction → <code>risk_scores</code> (24h / 72h) per segment → <code>/predictions</code> heatmap and routing risk.</div>
+</div>
+
+<h2>PART 4 · Flow C — Alert fan-out</h2>
+<div class="flow">
+  <div class="step start"><span class="n">1</span>New / escalated disruption → <code>alerts</code> row created (severity-tagged, geofenced by district or <code>ALERT_PROXIMITY_RADIUS_M</code>).</div><div class="arrow"></div>
+  <div class="step"><span class="n">2</span>Per-recipient <code>notifications</code> rows queued.</div><div class="arrow"></div>
+  <div class="step"><span class="n">3</span><b>dispatch.worker</b> drains queue every <code>NOTIFICATION_DISPATCH_INTERVAL_MS</code>.</div><div class="arrow"></div>
+  <div class="step dec">Severity critical / emergency?</div>
+  <div class="branch">
+    <div><div class="arrow"><span class="lbl">any severity</span></div><div class="step end">WebSocket: <code>alert:new</code> to zone/statewide, <code>notification:new</code> to user room → Command Center + apps update live.</div></div>
+    <div><div class="arrow"><span class="lbl">critical / emergency only</span></div><div class="step end">+ FCM push (if fcm_token) + SMS (if phone). Driver on 2G still gets warned.</div></div>
+  </div>
+</div>
+
+<h2>PART 5 · Flow D — Live disruptions into the routing graph</h2>
+<div class="pipe">
+  <div class="step">Active disruptions in PostGIS</div><span class="a">➜</span>
+  <div class="step"><code>pipeline/sync_disruptions.py</code> writes <b>ALL</b> slowed segments → <code>segment_weights.csv</code></div><span class="a">➜</span>
+  <div class="step"><code>osrm-customize --segment-speed-file</code></div><span class="a">➜</span>
+  <div class="step"><code>osrm-datastore</code> hot-swaps into shared memory (ipc: host)</div><span class="a">➜</span>
+  <div class="step end"><code>osrm-routed</code> now avoids / slows those segments — no downtime</div>
+</div>
+<div class="note">Why ALL disruptions, not the 30-min delta: <code>osrm-customize</code> rebuilds from base extraction each run, so any omitted segment silently reverts to baseline speed.</div>
+<div class="note"><b>Base graph build (one-off):</b> raw PBF (<code>ner_tagged.osm.pbf</code>) → <code>osrm-extract</code> (ner_truck_profile.lua) → <code>osrm-partition</code> → <code>osrm-customize</code> → <code>osrm-routed --algorithm mld</code>. <code>build_segments_gpkg.py</code> derives OSM-way → edge mapping from the PBF (populates <code>segment_osm_nodes</code>).</div>
+
+<h2>PART 6 · Flow E — Route request &amp; dispatch</h2>
+<div class="flow">
+  <div class="step start"><span class="n">1</span>Logistician / officer picks origin, destination, vehicle (height, GVW) in <b>Command Center /routes</b> (or dispatch creates a trip).</div><div class="arrow"></div>
+  <div class="step"><span class="n">2</span><code>POST /routes</code> → auth + validation → <b>routing.service</b> loads vehicle restrictions.</div><div class="arrow"></div>
+  <div class="step"><span class="n">3</span>Calls <b>router/ FastAPI</b> <code>GET /route</code> → <code>osrm-routed</code> with NER truck profile → route legs.</div><div class="arrow"></div>
+  <div class="step"><span class="n">4</span>Router annotates each leg with <code>base_terrain_risk</code>; API overlays active disruptions &amp; predicted risk.</div><div class="arrow"></div>
+  <div class="step dec">Router reachable AND route respects height / GVW / bridge rating?</div>
+  <div class="branch">
+    <div><div class="arrow"><span class="lbl">yes</span></div><div class="step end">Use OSRM route.</div></div>
+    <div><div class="arrow"><span class="lbl">no</span></div><div class="step">Fallback: live <b>pgRouting</b> query on PostGIS.</div></div>
+  </div>
+  <div class="arrow"></div>
+  <div class="step"><span class="n">5</span>Saved to <code>route_requests</code> + <code>route_geometries</code>; ranked alternatives returned. ETA = <code>osrm_duration × learned_multiplier</code> (P90).</div><div class="arrow"></div>
+  <div class="step"><span class="n">6</span>Trip assigned → Socket.IO <code>trip:assigned</code> to driver's room → <b>Driver app</b> shows route overlay (WebView + OSM).</div><div class="arrow"></div>
+  <div class="step"><span class="n">7</span>Driver app posts GPS pings (<code>/gps</code>, batch for offline flush) → <code>gps:update</code> on <code>trip:&lt;id&gt;</code> → convoy strip in Command Center. Proximity alerts fire near disruptions. Driver marks <b>delivered</b>.</div>
+</div>
+
+<h2>PART 7 · Confidence engine (the core idea)</h2>
+<div class="flow">
+  <div class="step start">For <b>each piece of evidence</b>: <code>weight = authority × reliability × recency</code></div>
+  <div class="branch">
+    <div class="step"><b>authority</b><br>Fixed per source (weather, fleet_telemetry, ml_prediction, news). For field_report = reporter's <i>role prior</i>.</div>
+    <div class="step"><b>reliability</b><br>Reporter Beta(α,β) of confirmed vs rejected, shrunk to role prior with pseudo-count 5.</div>
+    <div class="step"><b>recency</b><br><code>exp(−age_hours / τ)</code>, τ per disruption type (landslide ≠ congestion).</div>
+  </div><div class="arrow"></div>
+  <div class="step"><b>Corroboration</b>: <code>1 + k·ln(1 + max(0, independent − 1))</code> — independence deduped by <code>reporter_id</code> (5 people in one convoy ≠ 5 observers).</div><div class="arrow"></div>
+  <div class="step"><b>Contradiction (asymmetric)</b>: lower-authority contradiction gets half weight, can't flip a higher-authority active disruption — only raises <code>needs_verification</code>.</div><div class="arrow"></div>
+  <div class="step end">Output: <code>confidence (0–1)</code> + <code>breakdown</code> → saved to <code>disruptions.confidence_breakdown</code> → drives the dashboard's "why 0.82?" chart. Confirm/reject feeds back into reporter reliability (trust model learns).</div>
+</div>
+
+<h2>PART 8 · Flow F — Authentication &amp; real-time session</h2>
+<div class="flow">
+  <div class="step start"><span class="n">1</span>Login (<code>/auth/login</code>, rate-limited per IP <b>and</b> per identifier) → Argon2id verify.</div><div class="arrow"></div>
+  <div class="step"><span class="n">2</span>Server issues 15-min access JWT + 30-day opaque refresh token. Web BFF (<code>app/api/auth</code>) stores refresh in <b>httpOnly cookie</b>; access token kept in memory (Zustand); separate ROLE_COOKIE lets <code>middleware.ts</code> gate pages. Mobile stores in <code>expo-secure-store</code>.</div><div class="arrow"></div>
+  <div class="step"><span class="n">3</span>Client connects Socket.IO with <code>handshake.auth.token</code> → auto-joins <code>user:&lt;id&gt;</code>, <code>zone:&lt;district&gt;</code>, <code>statewide</code> (admin/state).</div><div class="arrow"></div>
+  <div class="step"><span class="n">4</span>Mobile registers FCM token: <code>PATCH /users/:id { fcm_token }</code>.</div><div class="arrow"></div>
+  <div class="step dec">Refresh token replayed after rotation?</div>
+  <div class="branch">
+    <div><div class="arrow"><span class="lbl">no</span></div><div class="step end">New pair issued (rotation).</div></div>
+    <div><div class="arrow"><span class="lbl">yes</span></div><div class="step end">All user's sessions revoked → <code>TOKEN_REUSED</code>.</div></div>
+  </div>
+</div>
+
+<h2>PART 9 · Deployment &amp; CI/CD</h2>
+<div class="pipe">
+  <div class="step">Push to <code>Staging</code> touching server/** or ai_server/**</div><span class="a">➜</span>
+  <div class="step">GitHub Actions builds Docker image</div><span class="a">➜</span>
+  <div class="step">Push to GHCR (SHA + latest)</div><span class="a">➜</span>
+  <div class="step">SSH to EC2 app box (EC2_HOST/USER/SSH_KEY)</div><span class="a">➜</span>
+  <div class="step end">Pull &amp; restart one container (~20s)</div>
+</div>
+<br>
+<table>
+  <tr><th>Host</th><th>Runs</th><th>Notes</th></tr>
+  <tr><td>Cloudflare Workers</td><td>Next.js web (pravah-ner.tech)</td><td>Calls API at api.pravah-ner.tech</td></tr>
+  <tr><td>EC2 app box (t3a.medium)</td><td>nginx, api (Express), ai (FastAPI), redis</td><td>nginx is the only public surface</td></tr>
+  <tr><td>EC2 OSRM box (x86_64)</td><td>osrm-routed :5000 + router wrapper</td><td>Deployed with router/deploy_router.sh</td></tr>
+  <tr><td>RDS</td><td>PostgreSQL 17 + PostGIS + pgRouting</td><td>Shared datastore, :5432</td></tr>
+  <tr><td>Cloudflare R2</td><td>Report photos</td><td>Direct presigned upload</td></tr>
+</table>
+
+<h2>PART 10 · Known limits (from README)</h2>
+<div class="note">
+Workers &amp; Socket.IO are single-instance (no Redis adapter) · connectivity/accessibility endpoints return 501 · mobile offline sync and presign upload not wired · FCM Android only · trust model constants not calibrated · <code>trust proxy</code> set for 1 hop but prod has 2 (Cloudflare + nginx).
+</div>
+</body>
+</html>

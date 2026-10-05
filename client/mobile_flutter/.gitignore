@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+#Large sized videos
+client/mobile_flutter/assets/videos/12111113_3840_2160_24fps.mp4
+client/mobile_flutter/assets/videos/20658433-uhd_4096_2160_24fps.mp4

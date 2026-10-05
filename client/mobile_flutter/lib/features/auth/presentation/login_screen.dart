@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:google_fonts/google_fonts.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_images.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/haptics.dart';
 import '../../../shared/models/user.dart';
+import '../../../shared/widgets/ambient_background.dart';
 import '../../../shared/widgets/gradient_button.dart';
 import '../state/auth_controller.dart';
 
@@ -45,27 +46,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     return Scaffold(
       backgroundColor: AppColors.deepNavy,
-      body: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Real field photo (a truck working an NE India mountain road
-          // in the rain) instead of an abstract gradient — sets the
-          // scene before the person has even read a word.
-          Image.asset('assets/images/hero-valley-poster.jpg', fit: BoxFit.cover),
-          // Scrim: near-black at the bottom where the form sits (for
-          // text contrast), fading to a lighter teal-tinted dark at the
-          // top so the photo still reads as a photo, not a black box.
-          Container(
-            decoration: const BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0xCC0B1120), Color(0xE60B1120), Color(0xFA0B1120)],
-                stops: [0.0, 0.45, 1.0],
-              ),
-            ),
-          ),
-          SafeArea(
+      body: AmbientBackground(
+        backgroundImage: AppImages.heroValley,
+        backgroundVideo: 'assets/videos/login.mp4',
+        child: SafeArea(
         child: SingleChildScrollView(
           padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 32),
           child: Column(
@@ -73,14 +57,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             children: [
               const SizedBox(height: 12),
               ShaderMask(
-                shaderCallback: (bounds) => const LinearGradient(
+                shaderCallback: (bounds) => LinearGradient(
                   colors: [Colors.white, AppColors.teal300],
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                 ).createShader(bounds),
-                child: Text(
+                child: const Text(
                   'प्रवाह',
-                  style: GoogleFonts.notoSansDevanagari(
+                  style: TextStyle(
+                    fontFamily: 'Devanagari',
                     fontSize: 52,
                     fontWeight: FontWeight.w700,
                     color: Colors.white,
@@ -168,7 +153,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ),
       ),
-        ],
       ),
     );
   }
@@ -189,7 +173,7 @@ class _PersonaSelector extends StatelessWidget {
             padding: EdgeInsets.only(right: p == MobilePersona.driver ? 10 : 0),
             child: GestureDetector(
               onTap: () {
-                if (!isSelected) HapticFeedback.selectionClick();
+                AppHaptics.tap();
                 onChanged(p);
               },
               child: AnimatedContainer(
@@ -281,7 +265,7 @@ class _DarkField extends StatelessWidget {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppRadius.md),
-          borderSide: const BorderSide(color: AppColors.teal400, width: 1.5),
+          borderSide: BorderSide(color: AppColors.teal400, width: 1.5),
         ),
       ),
     );

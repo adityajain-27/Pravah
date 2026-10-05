@@ -51,3 +51,6 @@ key/
 districts_t_base.csv
 districts_t_base.csvt
 route_baseline.json
+
+#idea
+.idea/

@@ -100,6 +100,19 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 from field_report_processor.app.db import get_db
 from analysis_engine.decay_runner import run_decay_sweep
+from analysis_engine.sachet_ingest import (
+    run_sachet_ingestion,
+    get_scheduler_status,
+    record_job_run,
+    set_master_scheduler_state,
+)
+
+
+class SachetIngestRequest(BaseModel):
+    states: Optional[List[str]] = Field(
+        default=None,
+        description="Optional list of SACHET state slugs to poll. Defaults to all 7 NER states: assam, arunachal, meghalaya, manipur, mizoram, nagaland, tripura.",
+    )
 
 
 @router.post("/decay/run", tags=["scheduled-jobs"])
@@ -110,5 +123,54 @@ async def trigger_decay_sweep(db: AsyncSession = Depends(get_db)):
     updates road_segments.current_speed and segment_state accordingly.
     Disruptions that have fully recovered (alpha >= 0.99) are marked resolved.
     """
-    return await run_decay_sweep(db)
+    res = await run_decay_sweep(db)
+    record_job_run("disruption_decay", status="success", result=res, trigger="manual_api")
+    return res
+
+
+@router.post("/sachet/run", tags=["scheduled-jobs"])
+async def trigger_sachet_ingestion(
+    req: SachetIngestRequest = SachetIngestRequest(),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Manually trigger SACHET CAP RSS feed ingestion across the 7 NER states.
+    Filters for Geo/Met/Transport/Infra categories, deduplicates newer versions
+    of the same alert within the unread RSS batch, resolves polygons, and writes
+    into `sachet_alerts`.
+    """
+    res = await run_sachet_ingestion(db, states=req.states)
+    record_job_run("sachet_ingestion", status="success", result=res, trigger="manual_api")
+    return res
+
+
+@router.post("/scheduler/off", tags=["scheduled-jobs"])
+async def turn_master_scheduler_off():
+    """
+    Turn OFF (pause) the Master APScheduler (`scheduler.pause()`), freezing all
+    background jobs (`sachet_ingestion`, `disruption_decay`, `district_connectivity`,
+    `flood_prediction`) while developing/testing other features.
+    """
+    return set_master_scheduler_state(enabled=False)
+
+
+@router.post("/scheduler/on", tags=["scheduled-jobs"])
+async def turn_master_scheduler_on():
+    """
+    Turn ON (resume) the Master APScheduler (`scheduler.resume()`).
+    Immediately schedules catch-up ticks across all registered jobs and resumes
+    their normal periodic intervals.
+    """
+    return set_master_scheduler_state(enabled=True)
+
+
+@router.get("/scheduler/status", tags=["scheduled-jobs"])
+async def scheduler_status():
+    """
+    Method B live scheduler telemetry: returns `master_scheduler_state` ("ON"/"OFF"),
+    run_count, scheduled_run_count, last_run_at, next_run_at, last_status,
+    last_result, and execution history for all APScheduler jobs.
+    """
+    return get_scheduler_status()
+
 

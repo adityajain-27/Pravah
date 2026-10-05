@@ -56,6 +56,32 @@ final socketLifecycleProvider = Provider<void>((ref) {
     ref.invalidate(notificationsControllerProvider);
   });
 
+  // A disruption's reroute batch finished somewhere in the zone — the
+  // disruption feed (map pins) and this device's own trip list (in case
+  // one of *its* trips was in that batch) both need a fresh look.
+  final disruptionSub = socket.onDisruptionRerouted.listen((_) {
+    ref.invalidate(disruptionsListProvider);
+    ref.invalidate(myTripsProvider);
+  });
+
+  // This device's own active trip specifically got rerouted — trip list
+  // refresh covers the driver-home card; TripNavigationScreen listens to
+  // the raw stream itself (via socketServiceProvider) so it can react
+  // with a live re-route + banner instead of waiting on a provider poll.
+  final rerouteSub = socket.onTripRerouted.listen((_) => ref.invalidate(myTripsProvider));
+
+  // Socket.IO's own reconnection can silently miss events emitted during
+  // the gap (server doesn't replay missed room broadcasts) — refetch the
+  // live-data providers whenever the connection comes back up, as a
+  // catch-all for whatever was missed while disconnected.
+  final connectionSub = socket.onConnectionChange.listen((up) {
+    if (up) {
+      ref.invalidate(disruptionsListProvider);
+      ref.invalidate(myTripsProvider);
+      ref.invalidate(notificationsControllerProvider);
+    }
+  });
+
   ref.listen(authControllerProvider, (previous, next) async {
     if (next is AuthLoggedIn) {
       final token = await SecureStorage.accessToken;
@@ -69,5 +95,8 @@ final socketLifecycleProvider = Provider<void>((ref) {
     tripSub.cancel();
     alertSub.cancel();
     notificationSub.cancel();
+    disruptionSub.cancel();
+    rerouteSub.cancel();
+    connectionSub.cancel();
   });
 });

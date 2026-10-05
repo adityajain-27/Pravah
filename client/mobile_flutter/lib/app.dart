@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'core/network/push_providers.dart';
 import 'core/network/socket_providers.dart';
 import 'core/router/app_router.dart';
 import 'core/storage/secure_storage.dart';
@@ -53,9 +54,10 @@ class _PravaahAppState extends ConsumerState<PravaahApp> with WidgetsBindingObse
     ref.watch(gpsQueueFlusherProvider);
     ref.watch(reportQueueFlusherProvider);
     ref.watch(socketLifecycleProvider);
+    ref.watch(pushNotificationLifecycleProvider);
 
     return MaterialApp.router(
-      title: 'Pravaah',
+      title: 'Pravah',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

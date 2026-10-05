@@ -1,0 +1,122 @@
+{
+  "title": "Field reports",
+  "description": "Review reports from the field and confirm or reject them.",
+  "staleNotice": "Could not refresh. Showing the last data received.",
+  "type": {
+    "landslide": "Landslide",
+    "flood": "Flood",
+    "road_damage": "Road damage",
+    "bridge_damage": "Bridge damage",
+    "congestion": "Congestion",
+    "road_blockage": "Road blockage",
+    "traffic_disruption": "Traffic disruption",
+    "other": "Other"
+  },
+  "severity": {
+    "unknown": "Unknown",
+    "low": "Low",
+    "medium": "Medium",
+    "high": "High",
+    "critical": "Critical"
+  },
+  "status": {
+    "pending": "Pending",
+    "confirmed": "Confirmed",
+    "rejected": "Rejected",
+    "unknown": "Status not reported"
+  },
+  "filters": {
+    "status": "Status",
+    "type": "Type",
+    "allTypes": "All types"
+  },
+  "list": {
+    "label": "Field reports queue",
+    "type": "Type",
+    "severity": "Severity",
+    "status": "Status",
+    "captured": "Captured"
+  },
+  "pager": {
+    "label": "Pages",
+    "summary": "Page {page} of {pages} ({total} reports)"
+  },
+  "keys": {
+    "hint": "Keyboard, when the list has focus:",
+    "move": "move",
+    "confirm": "confirm",
+    "reject": "reject"
+  },
+  "empty": {
+    "clearTitle": "The queue is clear",
+    "clearBody": "No reports are waiting for review. New ones will be announced here.",
+    "noMatchTitle": "No reports match these filters",
+    "noMatchBody": "Try another status or type."
+  },
+  "live": {
+    "new": "New reports available ({n} new alerts).",
+    "refresh": "Refresh list",
+    "refreshed": "Report list refreshed"
+  },
+  "toast": {
+    "successLabel": "Success",
+    "errorLabel": "Error",
+    "confirmed": "{type} report confirmed.",
+    "rejected": "{type} report rejected.",
+    "confirmFailed": "Could not confirm the report",
+    "rejectFailed": "Could not reject the report",
+    "conflict": "It may already be decided or scored. The change was undone.",
+    "networkError": "Network problem. The change was undone. Check your connection and try again."
+  },
+  "detail": {
+    "label": "Report details",
+    "sheetDescription": "Details and actions for the selected report",
+    "selectTitle": "Select a report",
+    "selectBody": "Pick a report from the list to see its details and decide.",
+    "captured": "Captured",
+    "location": "Location",
+    "coords": "Lat {lat}, lon {lon}",
+    "noLocation": "No location recorded",
+    "accuracy": "GPS accuracy about {m} m",
+    "snapped": "Matched to a road segment",
+    "notSnapped": "Not matched to a road segment yet",
+    "note": "Note",
+    "caption": "Photo caption (AI)",
+    "incident": "Incident type (AI)",
+    "openMap": "Open on map"
+  },
+  "score": {
+    "heading": "ML score",
+    "none": "Not scored yet",
+    "noneBody": "This report has no score from the model yet. You can still decide it yourself.",
+    "label": "Report score",
+    "factors": "Contributing scores",
+    "explain": "Reports scored above the system's automatic threshold are confirmed without an officer. Lower scores stay here for review. The score is an estimate, not a verdict.",
+    "quality": "Report quality",
+    "credibility": "Credibility",
+    "agreement": "Agreement with other reports",
+    "trust": "Reporter trust at submission"
+  },
+  "reporter": {
+    "heading": "Reporter reliability",
+    "none": "No reporter is linked to this report.",
+    "notAllowed": "Reliability is not available for this reporter, possibly because they are outside your district.",
+    "failed": "Could not load reporter reliability.",
+    "reliability": "Reporter reliability",
+    "counts": "{confirmed} confirmed, {rejected} rejected",
+    "explain": "Each confirmed report raises alpha and each rejected one raises beta. Reliability is alpha divided by alpha plus beta, starting from a neutral prior."
+  },
+  "photos": {
+    "heading": "Photo evidence",
+    "unavailable": "{n} photo(s) attached. Photos can't be viewed yet.",
+    "none": "No photos attached."
+  },
+  "actions": {
+    "heading": "Decision",
+    "confirm": "Confirm",
+    "reject": "Reject",
+    "decided": "This report has already been decided.",
+    "noPermission": "Your role cannot confirm or reject reports.",
+    "scoreGated": "Approval depends on the report's score as well as your decision. If the server refuses, the reason is shown and nothing changes."
+  }
+}

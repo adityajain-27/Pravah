@@ -350,7 +350,7 @@ class _ReportDisruptionScreenState extends ConsumerState<ReportDisruptionScreen>
               onTap: busy ? null : _pickLocationOnMap,
               child: Row(
                 children: [
-                  const Icon(Icons.map_rounded, size: 14, color: AppColors.teal600),
+                  Icon(Icons.map_rounded, size: 14, color: AppColors.teal600),
                   const SizedBox(width: 6),
                   Text(
                     "Not at the incident? Pin it on the map",
@@ -452,7 +452,7 @@ class _TypePhotoCard extends StatelessWidget {
                   right: 8,
                   child: Container(
                     padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(color: AppColors.teal500, shape: BoxShape.circle),
+                    decoration: BoxDecoration(color: AppColors.teal500, shape: BoxShape.circle),
                     child: const Icon(Icons.check_rounded, color: Colors.white, size: 14),
                   ),
                 ),

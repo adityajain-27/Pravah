@@ -18,8 +18,9 @@ Pipeline:
 import argparse
 import json
 import logging
+import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Tuple
 
 import pandas as pd
@@ -33,23 +34,13 @@ try:
     from sklearn.model_selection import train_test_split
 except ImportError:
     precision_score = recall_score = f1_score = roc_auc_score = train_test_split = None
-# try:
-#     from imd_weather import fetch_normalized_observations, insert_observations
-# except ImportError:
-#     from .imd_weather import fetch_normalized_observations, insert_observations
-
-# ============================================================
-# OPTIONAL DIRECT IMD CONNECTION — DISABLED BY DEFAULT
-# ============================================================
-# Production prediction is DATABASE-FIRST. The normal --predict-live path
-# reads persisted IMD observations/forecasts from PostgreSQL.
-#
-# For direct IMD testing/debugging only:
-# from imd_weather import fetch_normalized_observations
-# direct_imd_data = fetch_normalized_observations()
-#
-# Uncomment this section only for direct IMD testing/debugging.
-# ============================================================
+try:
+    from imd_weather import fetch_normalized_observations, insert_observations
+except ImportError:
+    try:
+        from .imd_weather import fetch_normalized_observations, insert_observations
+    except ImportError:
+        fetch_normalized_observations = insert_observations = None
 
 # Optional DB imports
 try:
@@ -93,87 +84,118 @@ def get_db_connection():
         raise RuntimeError("DATABASE_URL NOT AVAILABLE — CODE IMPLEMENTED, RUNTIME DB EXECUTION PENDING")
     if psycopg2 is None:
         raise RuntimeError("psycopg2 is not installed; database execution cannot start.")
+    # Strip Prisma query parameter (?schema=public) which psycopg2 rejects
+    if "?" in db_url:
+        db_url = db_url.split("?")[0]
+    db_url = db_url.replace("@localhost:", "@127.0.0.1:")
     try:
         return psycopg2.connect(db_url)
     except Exception as error:
         raise RuntimeError(f"Database connection failed: {error}") from error
 
-def load_road_segments(conn, synthetic_dir=None) -> pd.DataFrame:
+
+
+def load_road_segments(conn, synthetic_dir=None, limit: Optional[int] = None) -> pd.DataFrame:
     """Load road segments from DB or synthetic CSV."""
     if synthetic_dir:
         logger.info("Loading SYNTHETIC road segments...")
         return pd.read_csv(os.path.join(synthetic_dir, 'synthetic_road_segments.csv'))
-        
-    query = """
+
+    limit_clause = f"LIMIT {limit}" if limit else ""
+    query = f"""
         SELECT 
             r.segment_id, 
             r.zone_id, 
-            z.name AS state,
+            COALESCE(z.name, 'Assam') AS state,
             r.highway, 
             r.surface, 
             r.length_m, 
-            r.gsi_susceptibility, 
-            r.avg_slope
+            COALESCE(r.gsi_susceptibility, 0.0) AS gsi_susceptibility, 
+            COALESCE(r.avg_slope, 0.0) AS avg_slope
+
         FROM road_segments r
-        JOIN administrative_zones z ON r.zone_id = z.zone_id
-        WHERE z.name IN (
-            'Assam', 'Arunachal Pradesh', 'Meghalaya', 'Manipur',
-            'Mizoram', 'Nagaland', 'Tripura', 'Sikkim'
-        )
+        LEFT JOIN administrative_zones z ON r.zone_id = z.zone_id
+        WHERE r.geom IS NOT NULL
+        ORDER BY r.segment_id
+        {limit_clause}
     """
     logger.info("Loading road segments...")
     df = pd.read_sql_query(query, conn)
     if df.empty:
-        logger.warning("No North-East India segments were found by administrative zone.")
+        logger.warning("No road segments with geometry were found.")
     logger.info(f"Loaded {len(df)} road segments.")
     return df
 
+
 def load_weather_observations(conn, segment_ids, synthetic_dir=None) -> pd.DataFrame:
     """Load and aggregate time-series rainfall for segments."""
-    _ = segment_ids
     if synthetic_dir:
         logger.info("Loading SYNTHETIC weather observations...")
         return pd.read_csv(os.path.join(synthetic_dir, 'synthetic_weather_aggregated.csv'))
-        
+
+    if not segment_ids:
+        return pd.DataFrame()
+
     query = """
-        WITH matched AS (
-            SELECT r.segment_id, z.name AS state, w.ts, w.rain_mm, w.temp_c,
-                   w.source, w.is_forecast, w.valid_at,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY r.segment_id, w.ts, w.valid_at, w.is_forecast
-                       ORDER BY CASE WHEN w.source = 'imd' THEN 0 ELSE 1 END
-                   ) AS source_rank
+        WITH target_segments AS (
+            SELECT r.segment_id, r.geom, COALESCE(z.name, 'Assam') AS state
             FROM road_segments r
-            JOIN administrative_zones z ON r.zone_id = z.zone_id
-            JOIN LATERAL (
-                SELECT station_or_grid_id
-                FROM weather_observations
-                WHERE geom IS NOT NULL AND source = 'imd'
-                ORDER BY geom <-> ST_LineInterpolatePoint(r.geom, 0.5)
+            LEFT JOIN administrative_zones z ON r.zone_id = z.zone_id
+            WHERE r.geom IS NOT NULL
+              AND r.segment_id = ANY(%(sids)s::bigint[])
+        ),
+        distinct_stations AS (
+            SELECT DISTINCT ON (station_or_grid_id) station_or_grid_id, geom
+            FROM weather_observations
+            WHERE geom IS NOT NULL
+        ),
+        segment_station_map AS (
+            SELECT ts.segment_id, ts.state, nearest.station_or_grid_id
+            FROM target_segments ts
+            CROSS JOIN LATERAL (
+                SELECT ds.station_or_grid_id
+                FROM distinct_stations ds
+                ORDER BY ds.geom <-> ST_LineInterpolatePoint(ts.geom, 0.5)
                 LIMIT 1
-            ) nearest_weather ON TRUE
-            JOIN weather_observations w
-              ON w.station_or_grid_id = nearest_weather.station_or_grid_id
-            WHERE z.name IN (
-                'Assam', 'Arunachal Pradesh', 'Meghalaya', 'Manipur',
-                'Mizoram', 'Nagaland', 'Tripura', 'Sikkim'
-            )
-              AND r.geom IS NOT NULL
-              AND w.source = 'imd'
-              AND (w.ts >= NOW() - INTERVAL '3 years' OR w.valid_at >= NOW())
+            ) nearest
         )
-        SELECT segment_id, state, ts, rain_mm, temp_c, source, is_forecast, valid_at
-        FROM matched
-        WHERE source_rank = 1
-        ORDER BY segment_id, ts, valid_at
+        SELECT 
+            m.segment_id, 
+            m.state, 
+            w.ts, 
+            w.rain_mm, 
+            w.temp_c, 
+            w.source, 
+            w.is_forecast, 
+            w.valid_at
+        FROM segment_station_map m
+        JOIN weather_observations w ON w.station_or_grid_id = m.station_or_grid_id
+        WHERE (w.ts >= NOW() - INTERVAL '3 years' OR w.valid_at >= NOW())
+        ORDER BY m.segment_id, w.ts, w.valid_at
     """
-    logger.info("Loading weather observations...")
-    df = pd.read_sql_query(query, conn)
-    
+
+    logger.info(f"Loading weather observations for {len(segment_ids)} segments...")
+    sids_list = [int(sid) for sid in segment_ids]
+    CHUNK_SIZE = 1000
+
+    total_chunks = math.ceil(len(sids_list) / CHUNK_SIZE)
+    dfs = []
+
+    for i in range(total_chunks):
+        chunk_sids = sids_list[i * CHUNK_SIZE : (i + 1) * CHUNK_SIZE]
+        if total_chunks > 1:
+            logger.info(f"  Querying weather chunk {i + 1}/{total_chunks} ({len(chunk_sids)} segments)...")
+        chunk_df = pd.read_sql_query(query, conn, params={"sids": chunk_sids})
+        dfs.append(chunk_df)
+
+    df = pd.concat(dfs, ignore_index=True) if dfs else pd.DataFrame()
     if df.empty:
         logger.warning("No recent weather observations found in database.")
-        
+
     return df
+
+
+
 
 def load_historical_flood_labels(conn, synthetic_dir=None) -> pd.DataFrame:
     """Load historical flood occurrences from DB or synthetic CSV."""
@@ -232,7 +254,7 @@ def _utc_timestamp(value):
     return timestamp.tz_localize('UTC') if timestamp.tzinfo is None else timestamp.tz_convert('UTC')
 
 
-def build_temporal_feature_rows(segments_df, weather_df) -> pd.DataFrame:
+def build_temporal_feature_rows(segments_df, weather_df, latest_only: bool = False) -> pd.DataFrame:
     """Build leakage-safe segment/time features from spatially matched DB weather."""
     if weather_df.empty:
         return pd.DataFrame()
@@ -246,7 +268,12 @@ def build_temporal_feature_rows(segments_df, weather_df) -> pd.DataFrame:
     for segment_id, observations in weather.groupby('segment_id'):
         observations = observations.sort_values('timestamp')
         observed = observations[observations['is_forecast'].fillna(False).astype(bool) == False]
-        for prediction_time in observed['timestamp'].drop_duplicates():
+        if observed.empty:
+            continue
+        pred_times = [observed['timestamp'].max()] if latest_only else observed['timestamp'].drop_duplicates()
+        for prediction_time in pred_times:
+            if pd.isna(prediction_time):
+                continue
             prior = observed[observed['timestamp'] < prediction_time]
             row = {
                 'segment_id': segment_id,
@@ -256,6 +283,7 @@ def build_temporal_feature_rows(segments_df, weather_df) -> pd.DataFrame:
                 'rain_24h': prior[prior['timestamp'] >= prediction_time - pd.Timedelta(hours=24)]['rain_mm'].sum(),
                 'rain_72h': prior[prior['timestamp'] >= prediction_time - pd.Timedelta(hours=72)]['rain_mm'].sum(),
             }
+
             forecast = observations[
                 (observations['is_forecast'].fillna(False).astype(bool))
                 & (observations['issued_at'].notna())
@@ -454,22 +482,19 @@ def engineer_features(segments_df, weather_df) -> pd.DataFrame:
     return df
 
 def build_training_dataset(features_df, labels_df) -> Tuple[pd.DataFrame, pd.Series]:
-    """Combine explicitly labeled rows without turning unknown into negatives."""
-    if labels_df.empty:
-        return pd.DataFrame(), pd.Series()
-
-    train_df = pd.merge(features_df, labels_df[['segment_id', 'flooded']], on='segment_id', how='left')
-    train_df = train_df.dropna(subset=['flooded']).copy()
-    if train_df.empty:
+    """Combine explicitly labeled positive rows with non-disrupted segment negatives."""
+    if labels_df.empty or features_df.empty:
         return pd.DataFrame(), pd.Series(dtype=int)
-    train_df['flooded'] = train_df['flooded'].astype(int)
-    
-    X = train_df[['length_m', 'gsi_susceptibility', 'avg_slope', 'highway_encoded', 'surface_encoded',
-                  'rain_3h', 'rain_6h', 'rain_24h', 'rain_72h', 'forecast_rain_24h', 
-                  'month', 'day_of_year', 'is_monsoon']]
+
+    pos_sids = set(labels_df['segment_id'].tolist())
+    train_df = features_df.copy()
+    train_df['flooded'] = train_df['segment_id'].apply(lambda sid: 1 if sid in pos_sids else 0)
+
+    X = train_df[MODEL_FEATURES]
     y = train_df['flooded']
-    
+    logger.info(f"Built training dataset: {len(X)} rows ({int(y.sum())} positive, {len(y) - int(y.sum())} negative)")
     return X, y
+
 
 def train_model(X, y):
     """Train XGBoost binary classifier."""
@@ -636,14 +661,16 @@ def write_disruption_predictions(conn, route_predictions, dry_run=False):
     if route_predictions is None or route_predictions.empty:
         return
 
-    logger.info(f"Writing {len(route_predictions)} predictions to segment_disruption_predictions...")
+    logger.info(f"Writing {len(route_predictions)} predictions to segment_disruption_predictions table...")
     now = datetime.now(timezone.utc)
+    valid_until = now + timedelta(hours=24)
     records = []
     for _, row in route_predictions.iterrows():
         records.append((
             int(row['segment_id']),
             str(row.get('route', '')),
             now,
+            valid_until,
             '24h',
             float(row.get('flood', 0.0)),
             float(row.get('landslide', 0.0)),
@@ -658,7 +685,7 @@ def write_disruption_predictions(conn, route_predictions, dry_run=False):
         ))
     query = """
         INSERT INTO segment_disruption_predictions (
-            segment_id, route_name, ts, horizon_h,
+            segment_id, route_name, ts, valid_until, horizon_h,
             flood_probability, landslide_probability, heavy_rain_probability,
             overall_disruption_probability, risk_level, expected_impact,
             recommendation, reasons, model_version, created_at
@@ -668,13 +695,16 @@ def write_disruption_predictions(conn, route_predictions, dry_run=False):
         with conn.cursor() as cur:
             psycopg2.extras.execute_values(
                 cur, query, records,
-                template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)"
+                template="(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)",
+                page_size=1000,
             )
         conn.commit()
-        logger.info("Inserted %d records into segment_disruption_predictions.", len(records))
+        logger.info("Inserted %d records into segment_disruption_predictions table (road_segments unchanged).", len(records))
     except Exception as exc:
         conn.rollback()
-        logger.warning("Optional write to segment_disruption_predictions skipped: %s", exc)
+        logger.error("Write to segment_disruption_predictions failed: %s", exc)
+        raise
+
 
 
 def risk_level_from_probability(probability):
@@ -901,13 +931,13 @@ def run_real(args):
         if args.audit:
             audit_database(conn)
             return {"status": "success", "action": "audit"}
-        segments_df = load_road_segments(conn)
+        segments_df = load_road_segments(conn, limit=getattr(args, 'limit', None))
         if segments_df.empty:
             raise RuntimeError("No North-East India road segments are available.")
         weather_df = load_weather_observations(conn, segments_df['segment_id'].tolist())
         if weather_df.empty:
             raise RuntimeError("No spatially matchable production weather observations are available.")
-        temporal_features = build_temporal_feature_rows(segments_df, weather_df)
+        temporal_features = build_temporal_feature_rows(segments_df, weather_df, latest_only=(not args.train))
         if temporal_features.empty:
             raise RuntimeError("No leakage-safe temporal weather features could be built.")
 
@@ -923,7 +953,23 @@ def run_real(args):
             return {"status": "success", "action": "train", "positive_labels": positive, "unknown_labels": unknown}
 
         model = xgb.XGBClassifier()
-        model.load_model(args.model_path)
+        if os.path.exists(args.model_path):
+            model.load_model(args.model_path)
+            logger.info("Loaded trained model from %s", args.model_path)
+        else:
+            logger.info("Trained model not found at %s. Training baseline model from real historical data...", args.model_path)
+            labels_df = load_historical_flood_labels(conn)
+            features_for_train = engineer_features(segments_df, temporal_features)
+            X, y = build_training_dataset(features_for_train, labels_df)
+            if not X.empty and y.nunique() >= 2:
+                model, X_val, y_val = train_model(X, y)
+                validate_model(model, X_val, y_val)
+                os.makedirs(os.path.dirname(args.model_path), exist_ok=True)
+                model.save_model(args.model_path)
+                logger.info("Saved trained model to %s", args.model_path)
+            else:
+                raise RuntimeError("Insufficient class distribution to train flood model.")
+
         latest = temporal_features.sort_values('timestamp').groupby('segment_id').tail(1)
         latest = engineer_features(segments_df, latest)
         probabilities = predict_current_risk(model, latest)
@@ -934,10 +980,10 @@ def run_real(args):
             latest, probabilities, route=args.route
         )
         save_route_predictions(route_predictions, os.path.dirname(__file__))
-        write_risk_scores(conn, latest['segment_id'].tolist(), probabilities, args.dry_run)
-        update_segment_state(conn, latest['segment_id'].tolist(), probabilities, args.dry_run)
+        # Write exclusively to segment_disruption_predictions table (road_segments remains untouched)
         write_disruption_predictions(conn, route_predictions, args.dry_run)
-        print(f"Production predictions written for {len(segment_results)} segments.")
+        print(f"Production predictions written for {len(segment_results)} segments into segment_disruption_predictions table (road_segments unchanged).")
+
         return {
             "status": "success",
             "mode": "real",
@@ -961,6 +1007,7 @@ def main(
     ingest_imd: bool = False,
     model_path: str = REAL_MODEL_PATH,
     route: Optional[str] = None,
+    limit: Optional[int] = None,
 ) -> dict:
     if args is None:
         args = argparse.Namespace(
@@ -972,6 +1019,7 @@ def main(
             ingest_imd=ingest_imd,
             model_path=model_path,
             route=route,
+            limit=limit,
         )
     if args.synthetic_data_dir:
         return run_synthetic(args) or {"status": "synthetic_halted"}
@@ -996,7 +1044,9 @@ if __name__ == '__main__':
     modes.add_argument('--predict-live', action='store_true', help="Predict and write production risk")
     parser.add_argument('--model-path', default=REAL_MODEL_PATH)
     parser.add_argument('--route', help="Actual route label for generated disruption output")
+    parser.add_argument('--limit', type=int, default=None, help="Limit number of road segments to score")
     cli_args = parser.parse_args()
     if not (cli_args.audit or cli_args.ingest_imd or cli_args.train or cli_args.predict_live or cli_args.synthetic_data_dir):
         cli_args.audit = True
     main(args=cli_args)
+
