@@ -552,12 +552,20 @@ export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
 /**
  * Bulk deletes ALL disruptions, resets all slowed road_segments back to base_speed,
  * and resets all segment_state rows back to 'open'.
+ * Also returns all segment IDs that were either slowed in road_segments or listed in
+ * disruptions.affected_segment_ids so OSRM can explicitly restore their base_speed in .osrm.ebg.
  */
 export async function deleteAllDisruptionsAndRestoreSegments(tx) {
   const countRow = await tx.$queryRaw`
     SELECT COUNT(*)::int AS count FROM disruptions
   `;
   const totalDisruptions = countRow[0]?.count ?? 0;
+
+  const disSegRows = await tx.$queryRaw`
+    SELECT DISTINCT unnest(affected_segment_ids)::text AS segment_id
+      FROM disruptions
+     WHERE affected_segment_ids IS NOT NULL
+  `;
 
   const restoredSegments = await tx.$queryRaw`
     UPDATE road_segments
@@ -567,6 +575,13 @@ export async function deleteAllDisruptionsAndRestoreSegments(tx) {
        AND current_speed < base_speed
     RETURNING segment_id::text AS segment_id
   `;
+
+  const allRestoredIds = Array.from(
+    new Set([
+      ...disSegRows.map((r) => r.segment_id),
+      ...restoredSegments.map((s) => s.segment_id),
+    ]),
+  );
 
   await tx.$executeRaw`
     UPDATE segment_state
@@ -592,8 +607,75 @@ export async function deleteAllDisruptionsAndRestoreSegments(tx) {
 
   return {
     deleted_disruptions_count: totalDisruptions,
-    restored_segments_count: restoredSegments.length,
+    restored_segment_ids: allRestoredIds,
+    restored_segments_count: allRestoredIds.length,
   };
+}
+
+/**
+ * Emits directed OSRM edges (forward + reverse for non-oneway) for a specific list
+ * of segment IDs using their current_speed (or base_speed when restored).
+ * Required when deleting disruptions because osrm-customize mutates .osrm.ebg in-place:
+ * omitting a previously-slowed edge leaves it stuck at 1.0 km/h in OSRM unless its
+ * restored base_speed is explicitly sent in segment_weights.csv.
+ */
+export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = []) {
+  if (!segmentIds || !segmentIds.length) return [];
+  const segBigInts = segmentIds.map((id) => BigInt(id));
+
+  const rows = await db.$queryRaw`
+    SELECT s.segment_id::text AS segment_id,
+           COALESCE(s.oneway, 'no') AS oneway,
+           LAG(n.osm_node_id) OVER (PARTITION BY n.segment_id ORDER BY n.seq)::text AS from_node,
+           n.osm_node_id::text AS to_node,
+           COALESCE(s.base_speed, s.practical_speed_kmh, 30.0)::float8 AS base_speed,
+           COALESCE(s.current_speed, s.base_speed, s.practical_speed_kmh, 30.0)::float8 AS current_speed,
+           ROUND((COALESCE(s.current_speed, s.base_speed, 30.0) / NULLIF(COALESCE(s.base_speed, 30.0), 0))::numeric, 4)::float8 AS speed_coefficient,
+           GREATEST(1.0, ROUND(COALESCE(s.current_speed, s.base_speed, 30.0)::numeric, 2))::float8 AS speed
+      FROM road_segments s
+      JOIN segment_osm_nodes n ON n.segment_id = s.segment_id
+     WHERE s.segment_id = ANY(${segBigInts}::bigint[])
+  `;
+
+  const seenPairs = new Set();
+  const edges = [];
+
+  for (const r of rows) {
+    if (!r.from_node || !r.to_node) continue;
+
+    const fwdKey = `${r.from_node}->${r.to_node}`;
+    if (!seenPairs.has(fwdKey)) {
+      seenPairs.add(fwdKey);
+      edges.push({
+        segment_id: r.segment_id,
+        from_node: r.from_node,
+        to_node: r.to_node,
+        base_speed: r.base_speed,
+        current_speed: r.current_speed,
+        speed_coefficient: r.speed_coefficient,
+        speed: r.speed,
+      });
+    }
+
+    if (String(r.oneway).toLowerCase() !== "yes") {
+      const revKey = `${r.to_node}->${r.from_node}`;
+      if (!seenPairs.has(revKey)) {
+        seenPairs.add(revKey);
+        edges.push({
+          segment_id: r.segment_id,
+          from_node: r.to_node,
+          to_node: r.from_node,
+          base_speed: r.base_speed,
+          current_speed: r.current_speed,
+          speed_coefficient: r.speed_coefficient,
+          speed: r.speed,
+        });
+      }
+    }
+  }
+
+  edges.sort((a, b) => Number(a.segment_id) - Number(b.segment_id));
+  return edges;
 }
 
 /**

@@ -811,13 +811,32 @@ export async function deleteDisruption(disruption_id) {
     `  -> Deleted Disruption #${disruption_id} and restored ${restored.restored_segments_count} segments to base_speed (status = open)`,
   );
 
-  const nonUnitSegments = await repo.findAllNonUnitSpeedSegments(prisma);
+  // Because osrm-customize mutates .osrm.ebg in-place, simply omitting the deleted
+  // disruption's segments from segment_weights.csv leaves them stuck at 1.0 km/h on disk.
+  // We must explicitly send the restored edges (at their base_speed) alongside any
+  // remaining active disrupted edges so OSRM overwrites them back to normal speed.
+  const [nonUnitSegments, restoredEdges] = await Promise.all([
+    repo.findAllNonUnitSpeedSegments(prisma),
+    repo.findDirectedEdgesForSegmentIds(prisma, restored.restored_segment_ids),
+  ]);
+
+  const combinedMap = new Map();
+  for (const e of restoredEdges) {
+    combinedMap.set(`${e.from_node}->${e.to_node}`, e);
+  }
+  for (const e of nonUnitSegments) {
+    combinedMap.set(`${e.from_node}->${e.to_node}`, e);
+  }
+  const combinedSegments = Array.from(combinedMap.values());
+
   logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION AFTER DELETION`);
-  logStep(`  -> Remaining non-unit directed OSRM edges in DB: ${nonUnitSegments.length}`);
+  logStep(
+    `  -> Restored directed OSRM edges (at base_speed): ${restoredEdges.length} | Remaining disrupted edges: ${nonUnitSegments.length}`,
+  );
 
   const webhookPayload = {
     disruption_id,
-    segments: nonUnitSegments.map((s) => ({
+    segments: combinedSegments.map((s) => ({
       segment_id: s.segment_id,
       from_node: s.from_node,
       to_node: s.to_node,
@@ -848,7 +867,7 @@ export async function deleteDisruption(disruption_id) {
     osrm_webhook: {
       sent: true,
       customized,
-      synced_segments_count: nonUnitSegments.length,
+      synced_segments_count: combinedSegments.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
     pipeline_logs: pipelineLogs,
@@ -857,8 +876,8 @@ export async function deleteDisruption(disruption_id) {
 
 /**
  * Bulk deletes ALL disruptions, resets all road segment speeds to base_speed in DB,
- * and triggers a single OSRM customization with an empty segments list to restore
- * the entire OSRM routing graph to baseline speeds.
+ * and triggers a single OSRM customization with all restored segments' base_speed values
+ * so OSRM's in-place .osrm.ebg graph restores baseline speeds on every previously-slowed edge.
  */
 export async function deleteAllDisruptions() {
   const pipelineLogs = [];
@@ -882,11 +901,22 @@ export async function deleteAllDisruptions() {
     `  -> Deleted ${restored.deleted_disruptions_count} disruptions and restored ${restored.restored_segments_count} road segments to base_speed (status = open)`,
   );
 
-  logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (CLEAN BASELINE, 0 DISRUPTED EDGES)`);
+  const restoredEdges = await repo.findDirectedEdgesForSegmentIds(prisma, restored.restored_segment_ids);
+  logStep(
+    `[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (${restoredEdges.length} RESTORED DIRECTED EDGES AT BASE_SPEED)`,
+  );
 
   const webhookRes = await osrmClient.sendDisruptionWebhook({
     disruption_id: 0,
-    segments: [],
+    segments: restoredEdges.map((s) => ({
+      segment_id: s.segment_id,
+      from_node: s.from_node,
+      to_node: s.to_node,
+      base_speed: s.base_speed,
+      current_speed: s.current_speed,
+      speed_coefficient: s.speed_coefficient,
+      speed: s.speed,
+    })),
   });
   const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
 
@@ -907,7 +937,7 @@ export async function deleteAllDisruptions() {
     osrm_webhook: {
       sent: true,
       customized,
-      synced_segments_count: 0,
+      synced_segments_count: restoredEdges.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
     pipeline_logs: pipelineLogs,
