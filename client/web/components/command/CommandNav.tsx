@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useDashboardStore, type ConnectionStatus } from "@/store/dashboardStore";
 import { useAuthStore } from "@/store/authStore";
 import { NotificationBell } from "@/components/command/NotificationBell";
+import { SchedulerControl } from "@/components/command/SchedulerControl";
 import { ROLE_LABEL, homePathForRole } from "@/lib/roles";
 
 // A real, ticking clock — not a static label — reinforces that this is a
@@ -179,6 +180,7 @@ export function CommandNav() {
         <div className="flex items-center gap-3">
           <LiveClock />
           <span className="hidden h-4 w-px bg-white/10 lg:block" />
+          <SchedulerControl />
           <NotificationBell />
           <ConnectionSignal status={status} />
           <div className="flex items-center gap-2.5">
