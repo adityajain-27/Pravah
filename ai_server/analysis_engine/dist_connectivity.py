@@ -309,7 +309,7 @@ def fetch_stored_baseline(district_id: int) -> Optional[int]:
 def upsert_district_row(
     district: dict,
     baseline_s: Optional[int],
-    connectivity: float,
+    connectivity: Optional[float],
     internal_connectivity: float,
 ) -> None:
     """Insert or update a district row in the districts table."""
@@ -349,7 +349,7 @@ def upsert_district_row(
             "hq_lon":                district.get("hq_lon"),
             "hq_lat":                district.get("hq_lat"),
             "baseline_s":            baseline_s,
-            "connectivity":          round(connectivity, 4),
+            "connectivity":          round(connectivity, 4) if connectivity is not None else None,
             "internal_connectivity": round(internal_connectivity, 4),
             "computed_at":           datetime.now(timezone.utc),
         })
@@ -358,6 +358,11 @@ def upsert_district_row(
 # ---------------------------------------------------------------------------
 # OSRM helpers
 # ---------------------------------------------------------------------------
+
+class OsrmUnavailable(Exception):
+    """OSRM could not be reached or returned an error. NOT the same as "no route":
+    a district must never be scored as cut off just because OSRM was down."""
+
 
 def osrm_duration(
     origin_lon: float, origin_lat: float,
@@ -396,15 +401,21 @@ def osrm_duration(
         with httpx.Client(timeout=15.0) as client:
             resp = client.get(url, params=params)
         data = resp.json()
-        if data.get("code") == "Ok" and data.get("routes"):
-            return float(data["routes"][0]["duration"])
-        return None   # OSRM code != Ok => no route
     except Exception as exc:
         log.warning(
             "OSRM request failed (%.4f,%.4f)->(%.4f,%.4f): %s",
             origin_lon, origin_lat, dest_lon, dest_lat, exc,
         )
-        return None
+        raise OsrmUnavailable(str(exc)) from exc
+
+    code = data.get("code") if isinstance(data, dict) else None
+    if code == "Ok" and data.get("routes"):
+        return float(data["routes"][0]["duration"])
+    if code in ("NoRoute", "NoSegment"):
+        return None   # genuine "no route" => district cut off
+    # Anything else (HTTP 5xx body, InvalidQuery, TooBig, router wrapper error...)
+    # is an OSRM problem, not evidence that the district is unreachable.
+    raise OsrmUnavailable(f"OSRM returned code={code!r} status={resp.status_code}")
 
 
 def get_baseline_duration(district: dict) -> Optional[int]:
@@ -448,7 +459,7 @@ def get_baseline_duration(district: dict) -> Optional[int]:
 # Score calculators
 # ---------------------------------------------------------------------------
 
-def compute_connectivity(district: dict, baseline_s: Optional[int]) -> float:
+def compute_connectivity(district: dict, baseline_s: Optional[int]) -> Optional[float]:
     """
     Task 1 -- External connectivity score in [0.0, 1.0].
 
@@ -462,9 +473,11 @@ def compute_connectivity(district: dict, baseline_s: Optional[int]) -> float:
     Guwahati origin, giving a uniform cross-state accessibility baseline.
 
     Edge cases:
-        - HQ coords missing         => 0.0
-        - Baseline unavailable      => 0.0
+        - HQ coords missing         => None (unknown, NOT cut off)
+        - Baseline unavailable      => None (unknown, NOT cut off)
         - OSRM returns no route     => 0.0  (district completely cut off)
+        - OSRM down / errors        => raises OsrmUnavailable; the job keeps the
+                                       previous row so the API flags it stale
         - current < baseline        => clamped to 1.0  (routing/float noise)
 
     Interpretation:
@@ -477,9 +490,9 @@ def compute_connectivity(district: dict, baseline_s: Optional[int]) -> float:
     hq_lat = district.get("hq_lat")
 
     if hq_lon is None or hq_lat is None:
-        return 0.0
+        return None
     if baseline_s is None or baseline_s <= 0:
-        return 0.0
+        return None
 
     current_s = osrm_duration(GUWAHATI_LON, GUWAHATI_LAT, hq_lon, hq_lat)
     if current_s is None or current_s <= 0:
@@ -597,11 +610,18 @@ def run_connectivity_job(target_district_ids: Optional[list[int]] = None) -> dic
                 int_conn_score = compute_internal_connectivity(d["zone_id"])
                 upsert_district_row(d, baseline_s, conn_score, int_conn_score)
                 log.info(
-                    "  %-42s  conn=%5.3f  int_conn=%5.3f  base=%s s",
-                    label, conn_score, int_conn_score,
+                    "  %-42s  conn=%s  int_conn=%5.3f  base=%s s",
+                    label,
+                    f"{conn_score:5.3f}" if conn_score is not None else "  N/A",
+                    int_conn_score,
                     baseline_s if baseline_s is not None else "N/A",
                 )
                 ok += 1
+            except OsrmUnavailable as exc:
+                # Leave the existing row untouched: computed_at stops advancing,
+                # so /situational-awareness flags it stale instead of showing 0%.
+                log.error("  SKIPPED (OSRM unavailable, previous scores kept): %s -- %s", label, exc)
+                failed += 1
             except Exception:
                 log.exception("  FAILED: %s", label)
                 failed += 1

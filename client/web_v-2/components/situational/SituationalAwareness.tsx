@@ -6,16 +6,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/lib/i18n";
 import { SupplyGapsTab } from "./SupplyGapsTab";
 import { BottlenecksTab } from "./BottlenecksTab";
-import { ComingSoonTab } from "./ComingSoonTab";
-import { fetchAccessibility, fetchConnectivity } from "@/lib/api/situational";
+import { DistrictScoresTab } from "./DistrictScoresTab";
 
 type Tab = "supply" | "bottlenecks" | "connectivity" | "accessibility";
 
 export function SituationalAwareness() {
   const t = useT("situational");
   const [tab, setTab] = useState<Tab>("supply");
-  // Tabs are mounted on first open and then kept, so switching back does not refetch
-  // (and the 501 tabs call their endpoint exactly once).
+  // Tabs are mounted on first open and then kept, so switching back does not refetch.
   const [opened, setOpened] = useState<Set<Tab>>(new Set(["supply"]));
 
   const onTab = (v: string) => {
@@ -38,10 +36,10 @@ export function SituationalAwareness() {
           <TabsContent value="supply">{opened.has("supply") && <SupplyGapsTab />}</TabsContent>
           <TabsContent value="bottlenecks">{opened.has("bottlenecks") && <BottlenecksTab />}</TabsContent>
           <TabsContent value="connectivity">
-            {opened.has("connectivity") && <ComingSoonTab kind="connectivity" load={fetchConnectivity} />}
+            {opened.has("connectivity") && <DistrictScoresTab kind="connectivity" />}
           </TabsContent>
           <TabsContent value="accessibility">
-            {opened.has("accessibility") && <ComingSoonTab kind="accessibility" load={fetchAccessibility} />}
+            {opened.has("accessibility") && <DistrictScoresTab kind="accessibility" />}
           </TabsContent>
         </Tabs>
       </div>

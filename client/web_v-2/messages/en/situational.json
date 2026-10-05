@@ -1,6 +1,6 @@
 {
   "title": "Situational awareness",
-  "description": "Supply shortages and the most disrupted road corridors across the region.",
+  "description": "Supply shortages, disrupted road corridors, and how reachable each district is.",
   "tabsLabel": "Situational awareness views",
   "tabs": {
     "supply": "Supply gaps",
@@ -10,13 +10,6 @@
   },
   "staleNotice": "Could not refresh. Showing the last data received.",
   "shown": "Showing {n} of {total}",
-  "soon": {
-    "title": "Coming soon",
-    "connectivity": "This data source isn't connected yet. Connectivity between districts will appear here once it is available.",
-    "accessibility": "This data source isn't connected yet. District accessibility will appear here once it is available.",
-    "unshapedTitle": "Data received, not shown yet",
-    "unshapedBody": "This source has started responding, but this page cannot display its format yet."
-  },
   "supply": {
     "summaryLabel": "Supply gaps by severity",
     "severity": {
@@ -86,5 +79,43 @@
       "confidence": "Avg. confidence"
     },
     "zoneId": "Zone {id}"
+  },
+  "scores": {
+    "summaryLabel": "District scores summary",
+    "districts": "Districts",
+    "notComputed": "Not computed yet",
+    "cutOff": "Cut off",
+    "reachable": "Reachable",
+    "unknown": "Unknown",
+    "never": "Never",
+    "stale": "outdated",
+    "staleWarning": "{n} districts have not been refreshed recently. Their scores may be out of date.",
+    "state": "State",
+    "allStates": "All states",
+    "bandLabel": "Accessibility",
+    "allBands": "All levels",
+    "hintConnectivity": "Connectivity compares today's travel time from Guwahati with the clear-road time. 100% is normal; 0% means no route.",
+    "hintAccessibility": "Accessibility averages Guwahati connectivity and internal road health. A district that cannot be reached is always Isolated.",
+    "emptyTitle": "No district scores yet",
+    "emptyBody": "Scores appear after the first scheduled calculation finishes.",
+    "noMatchTitle": "No districts match these filters",
+    "noMatchBody": "Clear the filters to see all districts.",
+    "band": {
+      "good": "Good",
+      "degraded": "Degraded",
+      "poor": "Poor",
+      "isolated": "Isolated"
+    },
+    "col": {
+      "district": "District",
+      "state": "State",
+      "connectivity": "From Guwahati",
+      "internal": "Internal roads",
+      "index": "Accessibility",
+      "band": "Level",
+      "gaps": "Supply gaps",
+      "status": "Status",
+      "updated": "Updated"
+    }
   }
 }
