@@ -11,9 +11,9 @@ const r = Router();
 r.get("/supply-gaps", validate({ query: v.supplyGapsQuerySchema }), c.getSupplyGaps);
 r.get("/bottlenecks", validate({ query: v.bottlenecksQuerySchema }), c.getBottlenecks);
 
-// Not implemented — see the 501 handlers' comments in
-// situational-awareness.controller.js for why.
-r.get("/connectivity", c.getConnectivity);
-r.get("/accessibility", c.getAccessibility);
+// District-level scores precomputed by ai_server (dist_connectivity.py ->
+// `districts` table, every 30 min). Read-only.
+r.get("/connectivity", validate({ query: v.connectivityQuerySchema }), c.getConnectivity);
+r.get("/accessibility", validate({ query: v.accessibilityQuerySchema }), c.getAccessibility);
 
 export default r;
