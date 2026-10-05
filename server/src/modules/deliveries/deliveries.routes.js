@@ -73,4 +73,12 @@ r.get(
   c.getReroutes,
 );
 
+// Permanent delete, for clearing test data. Same roles as creating a trip.
+r.delete(
+  "/:id",
+  requireRole(...TRIP_CREATORS),
+  validate({ params: v.idParamSchema }),
+  c.remove,
+);
+
 export default r;

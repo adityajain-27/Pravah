@@ -343,6 +343,11 @@ model FieldReport {
 
   quality_score     Float?
   credibility_score Float?  @default(0.0)
+  // Officer review state (PATCH /field-reports/:id/status). review_note is required when rejecting.
+  status            FieldReportStatus @default(pending)
+  review_note       String?
+  reviewed_by       String?           @db.Uuid
+  reviewed_at       DateTime?         @db.Timestamptz(6)
   description       String?
   ai_caption        String?
   highway_ref       String? @db.VarChar(50)
@@ -361,6 +366,12 @@ model FieldReport {
 
   @@index([reporter_id])
   @@map("field_reports")
+}
+
+enum FieldReportStatus {
+  pending
+  confirmed
+  rejected
 }
 
 enum DisruptionStatus {

@@ -147,14 +147,15 @@ export async function getReportById(report_id) {
 // Confirming/rejecting a report is also how a reporter's Beta-distribution
 // reliability prior moves — this is the only module that produces that
 // event, so it owns the write (user.service.js only ever reads it back).
-export async function updateStatus(report_id, status, requester) {
+export async function updateStatus(report_id, { status, note }, requester) {
   const existing = await repo.findById(report_id);
   if (!existing) throw AppError.notFound("Field report not found");
   if (existing.status !== "pending") {
     throw AppError.conflict(`Report is already ${existing.status}`);
   }
 
-  const updated = await repo.updateStatus(report_id, status);
+  const updated = await repo.updateStatus(report_id, status, { note, reviewerId: requester.id });
+  if (!updated) throw AppError.conflict("Report was just decided by someone else");
 
   if (existing.reporter_id) {
     // Beta-distribution update: a confirmation is one success (α+1), a
@@ -169,7 +170,6 @@ export async function updateStatus(report_id, status, requester) {
     });
   }
 
-  void requester; // reserved for an audit-log write once that table exists (PLAN_RECONCILIATION.md §6)
   return present(updated);
 }
 
@@ -197,8 +197,8 @@ export async function applyScore(report_id, score) {
     return { report_id, status: "pending", applied: false };
   }
 
-  const updated = await repo.updateStatus(report_id, "confirmed");
-  return { report_id, status: updated.status, applied: true };
+  const updated = await repo.updateStatus(report_id, "confirmed", { note: null, reviewerId: null });
+  return { report_id, status: updated?.status ?? "confirmed", applied: !!updated };
 }
 
 // The reporter resolves an ambiguous snap by picking a segment themselves —

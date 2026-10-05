@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import prisma from "../../config/database.js";
+import { purgeTrips } from "../deliveries/deliveries.repository.js";
 
 // origin_geom / dest_geom are `Unsupported("geometry(Point,4326)")` in
 // schema.prisma, so they're invisible to the typed Prisma Client — every
@@ -159,4 +160,14 @@ export async function updateStatus(id, status) {
       ST_AsGeoJSON(dest_geom) AS dest_geom
   `;
   return rows[0] ?? null;
+}
+
+// Permanent delete: its trips go first (they hold the FK), and the vehicle
+// each trip was holding is released by purgeTrips.
+export function hardDelete(shipment_id) {
+  return prisma.$transaction(async (tx) => {
+    const trips_removed = await purgeTrips(tx, { shipment_id });
+    await tx.shipment.delete({ where: { shipment_id } });
+    return trips_removed;
+  });
 }

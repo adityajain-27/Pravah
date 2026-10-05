@@ -79,3 +79,10 @@ export async function cancelShipment(shipment_id) {
   const updated = await repo.updateStatus(shipment_id, "cancelled");
   return present(updated);
 }
+
+export async function deleteShipment(shipment_id) {
+  const existing = await repo.findById(shipment_id);
+  if (!existing) throw AppError.notFound("Shipment not found");
+  const trips_removed = await repo.hardDelete(shipment_id);
+  return { deleted: true, trips_removed };
+}

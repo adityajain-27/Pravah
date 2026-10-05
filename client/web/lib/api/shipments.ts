@@ -23,3 +23,8 @@ export async function fetchShipments(): Promise<Shipment[]> {
 export function createShipment(input: CreateShipmentInput): Promise<Shipment> {
   return http.post<Shipment>("/shipments", input);
 }
+
+/** Permanent delete — also removes any trips carrying it. */
+export function deleteShipment(id: number): Promise<unknown> {
+  return http.del(`/shipments/${id}`);
+}

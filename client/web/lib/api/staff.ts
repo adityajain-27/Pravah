@@ -24,3 +24,8 @@ export async function fetchStaff(): Promise<UserSummary[]> {
 export function createStaff(input: CreateStaffInput): Promise<UserSummary> {
   return http.post<UserSummary>("/users", input);
 }
+
+/** Admin-only. Removes the account and any trips they were driving. */
+export function deleteStaff(userId: string): Promise<unknown> {
+  return http.del(`/users/${userId}`);
+}

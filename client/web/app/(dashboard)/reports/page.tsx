@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useDashboardStore } from "@/store/dashboardStore";
+import { ReportReviewDialog } from "@/components/command/ReportReviewDialog";
 import { CommandNav } from "@/components/command/CommandNav";
 import { ReporterTrust } from "@/components/command/ReporterTrust";
 import type { DisruptionOrReportType, FieldReportStatus, Severity } from "@/lib/types/api";
@@ -59,11 +60,17 @@ export default function VerificationQueuePage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const decide = async (id: number, status: "confirmed" | "rejected") => {
+  // Which report is open in the review dialog, and whether the card's Reject
+  // button opened it (straight into the reason form).
+  const [reviewing, setReviewing] = useState<{ id: number; rejecting: boolean } | null>(null);
+  const reviewed = reviewing ? fieldReports.find((f) => f.report_id === reviewing.id) ?? null : null;
+
+  const decide = async (id: number, status: "confirmed" | "rejected", note?: string) => {
     setBusyId(id);
     setError(null);
     try {
-      await updateFieldReportStatus(id, status);
+      await updateFieldReportStatus(id, status, note);
+      setReviewing(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not update that report.");
     } finally {
@@ -141,7 +148,7 @@ export default function VerificationQueuePage() {
             </div>
           )}
           {fieldReports.map((f) => (
-            <div key={f.report_id} className="glass-panel-light flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
+            <div key={f.report_id} onClick={() => setReviewing({ id: f.report_id, rejecting: false })} className="glass-panel-light flex cursor-pointer flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center">
               <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-neutral-100 text-neutral-500">
                 <IconTriangleAlert className="h-4 w-4" />
               </span>
@@ -185,11 +192,11 @@ export default function VerificationQueuePage() {
                   already-decided report is a write the server rejects, and it
                   has already moved the reporter's prior once. */}
               {f.status === "pending" ? (
-                <div className="flex shrink-0 gap-2 sm:w-auto">
+                <div className="flex shrink-0 gap-2 sm:w-auto" onClick={(e) => e.stopPropagation()}>
                   <button disabled={busyId === f.report_id} onClick={() => decide(f.report_id, "confirmed")} className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-2 text-[12px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50 sm:flex-none">
                     <IconCheck className="h-3.5 w-3.5" /> Confirm
                   </button>
-                  <button disabled={busyId === f.report_id} onClick={() => decide(f.report_id, "rejected")} className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-red-50 px-3.5 py-2 text-[12px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 sm:flex-none">
+                  <button disabled={busyId === f.report_id} onClick={() => setReviewing({ id: f.report_id, rejecting: true })} className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-red-50 px-3.5 py-2 text-[12px] font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 sm:flex-none">
                     <IconX className="h-3.5 w-3.5" /> Reject
                   </button>
                 </div>
@@ -207,6 +214,17 @@ export default function VerificationQueuePage() {
             </div>
           ))}
         </div>
+        {reviewed && reviewing && (
+          <ReportReviewDialog
+            key={reviewed.report_id}
+            report={reviewed}
+            startRejecting={reviewing.rejecting}
+            busy={busyId === reviewed.report_id}
+            error={error}
+            onDecide={(status, note) => decide(reviewed.report_id, status, note)}
+            onClose={() => setReviewing(null)}
+          />
+        )}
       </div>
     </div>
   );

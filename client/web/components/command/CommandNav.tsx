@@ -7,7 +7,11 @@ import { useDashboardStore, type ConnectionStatus } from "@/store/dashboardStore
 import { useAuthStore } from "@/store/authStore";
 import { NotificationBell } from "@/components/command/NotificationBell";
 import { SchedulerControl } from "@/components/command/SchedulerControl";
-import { ROLE_LABEL, homePathForRole } from "@/lib/roles";
+import { ROLE_LABEL, homePathForRole, navForRole } from "@/lib/roles";
+import { CommandPalette } from "@/components/command/CommandPalette";
+import { OfflineBanner } from "@/components/ui/offline-banner";
+import { Kbd } from "@/components/ui/kbd";
+import { toast } from "@/components/ui/toast";
 
 // A real, ticking clock — not a static label — reinforces that this is a
 // live operations console. Renders null until mounted so the server and
@@ -25,17 +29,6 @@ function LiveClock() {
   return <span className="hidden font-mono text-[11px] tracking-wide text-white/50 lg:inline">{time} IST</span>;
 }
 
-const SECTIONS = [
-  { href: "/command-center", label: "Command Center" },
-  { href: "/situational-awareness", label: "Situation" },
-  { href: "/reports", label: "Verification queue" },
-  { href: "/disruptions", label: "Disruptions" },
-  { href: "/dispatch", label: "Dispatch" },
-  { href: "/routes", label: "Route planner" },
-  { href: "/fleet", label: "Fleet" },
-  { href: "/staff", label: "Staff" },
-  { href: "/shipments", label: "Shipments" },
-];
 
 // The realtime link being up is the *expected* state — it shouldn't shout.
 // Live: a quiet radar-ping dot, label only on hover. Connecting/Offline:
@@ -72,52 +65,29 @@ function ConnectionSignal({ status }: { status: ConnectionStatus }) {
 
 // One toast per finished reroute batch (ws.emitter.js#emitRerouteBatchComplete)
 // — logging a disruption or an auto-reroute no longer blocks on this, so
-// this is how an officer finds out it actually happened. Auto-dismisses;
-// summarizes rather than listing every truck, since the per-trip detail
+// this is how an officer finds out it actually happened. The store queues the
+// batch results; this hands each one to the shared toast and clears it.
+// Summarizes rather than listing every truck, since the per-trip detail
 // already lives on that trip's route panel.
 function RerouteToasts() {
   const toasts = useDashboardStore((s) => s.rerouteToasts);
   const dismiss = useDashboardStore((s) => s.dismissRerouteToast);
 
   useEffect(() => {
-    const timers = toasts.map((t) => setTimeout(() => dismiss(t.id), 8000));
-    return () => timers.forEach(clearTimeout);
+    for (const { id, result } of toasts) {
+      const failed = result.rerouted_trucks.filter((t) => t.status === "failed").length;
+      const plural = result.total_trucks_evaluated === 1 ? "" : "s";
+      toast({
+        title: `Disruption #${result.disruption_id}: ${result.rerouted_trucks_count} of ${result.total_trucks_evaluated} truck${plural} rerouted`,
+        description: failed > 0 ? `${failed} failed` : undefined,
+        tone: failed > 0 ? "warn" : "success",
+        duration: 8000,
+      });
+      dismiss(id);
+    }
   }, [toasts, dismiss]);
 
-  if (toasts.length === 0) return null;
-
-  return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-[3000] flex -translate-x-1/2 flex-col gap-2">
-      {toasts.map(({ id, result }) => {
-        const failed = result.rerouted_trucks.filter((t) => t.status === "failed");
-        return (
-          <div
-            key={id}
-            className="pointer-events-auto flex items-center gap-3 rounded-full bg-neutral-900/95 px-4 py-2.5 text-[12.5px] text-white shadow-xl backdrop-blur-xs"
-          >
-            <span>
-              Disruption #{result.disruption_id}:{" "}
-              <span className="font-semibold">
-                {result.rerouted_trucks_count} of {result.total_trucks_evaluated} truck
-                {result.total_trucks_evaluated === 1 ? "" : "s"}
-              </span>{" "}
-              rerouted
-              {failed.length > 0 && (
-                <span className="text-amber-300"> · {failed.length} failed</span>
-              )}
-            </span>
-            <button
-              onClick={() => dismiss(id)}
-              className="rounded-full p-0.5 text-neutral-400 hover:bg-white/10 hover:text-white"
-              aria-label="Dismiss"
-            >
-              ✕
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+  return null;
 }
 
 export function CommandNav() {
@@ -126,6 +96,8 @@ export function CommandNav() {
   const logout = useAuthStore((s) => s.logout);
   const pathname = usePathname();
   const router = useRouter();
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const sections = navForRole(user?.role);
 
   const handleLogout = async () => {
     await logout();
@@ -157,7 +129,7 @@ export function CommandNav() {
             <span className="text-[15px] font-bold tracking-tight text-white">PRAVAH</span>
           </Link>
           <nav className="hidden items-center gap-1 md:flex">
-            {SECTIONS.map((s) => {
+            {sections.map((s) => {
               const active = pathname === s.href;
               return (
                 <Link
@@ -180,6 +152,14 @@ export function CommandNav() {
         <div className="flex items-center gap-3">
           <LiveClock />
           <span className="hidden h-4 w-px bg-white/10 lg:block" />
+          <button
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open command palette"
+            className="hidden items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-white/40 hover:border-white/20 hover:text-white/70 lg:flex"
+          >
+            Search <Kbd>Ctrl</Kbd>
+            <Kbd>K</Kbd>
+          </button>
           <SchedulerControl />
           <NotificationBell />
           <ConnectionSignal status={status} />
@@ -200,6 +180,8 @@ export function CommandNav() {
           </div>
         </div>
       </div>
+      <OfflineBanner />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
     </header>
   );
 }

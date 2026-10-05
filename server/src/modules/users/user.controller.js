@@ -30,3 +30,8 @@ export async function getReliability(req, res) {
   const result = await service.getReliability(req.params.id, req.user, req.scope);
   res.json(ok(result));
 }
+
+export async function remove(req, res) {
+  const result = await service.deleteUser(req.params.id, req.user);
+  res.json(ok(result));
+}

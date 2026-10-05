@@ -118,6 +118,35 @@ export async function create({ shipment_id, vehicle_id, driver_id, scheduled_dep
   });
 }
 
+// Hard-deletes trips and everything hanging off them, inside the caller's
+// transaction so vehicles/shipments/users can reuse it. reroutes cascade in
+// the DB; gps_pings must go (they'd block the delete); alerts are kept but
+// unlinked. The shipment/vehicle the trip was holding are released again.
+export async function purgeTrips(tx, where) {
+  const trips = await tx.trip.findMany({ where, select: { trip_id: true, shipment_id: true, vehicle_id: true } });
+  if (!trips.length) return 0;
+  const tripIds = trips.map((t) => t.trip_id);
+  const shipmentIds = trips.map((t) => t.shipment_id).filter((x) => x != null);
+  const vehicleIds = trips.map((t) => t.vehicle_id).filter((x) => x != null);
+
+  await tx.gpsPing.deleteMany({ where: { trip_id: { in: tripIds } } });
+  await tx.alert.updateMany({ where: { trip_id: { in: tripIds } }, data: { trip_id: null } });
+  await tx.trip.deleteMany({ where: { trip_id: { in: tripIds } } });
+  await tx.shipment.updateMany({
+    where: { shipment_id: { in: shipmentIds }, status: { in: ["assigned", "in_transit"] } },
+    data: { status: "pending" },
+  });
+  await tx.vehicle.updateMany({
+    where: { vehicle_id: { in: vehicleIds }, status: "on_trip" },
+    data: { status: "available" },
+  });
+  return tripIds.length;
+}
+
+export function deleteTrip(trip_id) {
+  return prisma.$transaction((tx) => purgeTrips(tx, { trip_id }));
+}
+
 export async function list({ where, districtId, skip, take }) {
   const conditions = tripFilterConditions(where, districtId);
   const whereClause = Prisma.join(conditions, " AND ");

@@ -109,3 +109,12 @@ export async function getReliability(targetUserId, requester, scope) {
     reports_rejected: user.reports_rejected,
   };
 }
+
+export async function deleteUser(targetUserId, requester) {
+  const target = await repo.findById(targetUserId);
+  if (!target) throw AppError.notFound("User not found");
+  if (target.user_id === requester.id) throw AppError.conflict("You can't delete your own account");
+  if (target.role === "admin") throw AppError.forbidden("Admin accounts can't be deleted here");
+  const trips_removed = await repo.hardDelete(targetUserId);
+  return { deleted: true, trips_removed };
+}

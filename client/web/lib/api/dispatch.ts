@@ -66,3 +66,12 @@ export function retryTripRoute(tripId: number): Promise<Trip> {
 export function fetchTripReroutes(tripId: number): Promise<TripReroute[]> {
   return http.get<TripReroute[]>(`/deliveries/${tripId}/reroutes`);
 }
+
+export function fetchTrip(tripId: number): Promise<Trip> {
+  return http.get<Trip>(`/deliveries/${tripId}`);
+}
+
+/** Permanent delete; frees the vehicle and shipment the trip was holding. */
+export function deleteTrip(tripId: number): Promise<unknown> {
+  return http.del(`/deliveries/${tripId}`);
+}

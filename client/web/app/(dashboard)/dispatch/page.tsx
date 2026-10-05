@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { CommandNav } from "@/components/command/CommandNav";
 import {
   assignTrip,
@@ -8,8 +9,10 @@ import {
   fetchDrivers,
   fetchPendingShipments,
   fetchTrips,
+  deleteTrip,
 } from "@/lib/api/dispatch";
 import type { RoutePriority, Shipment, Trip, UserSummary, Vehicle } from "@/lib/types/api";
+import { DeleteButton } from "@/components/command/DeleteButton";
 import { TripRoutePanel } from "@/components/command/TripRoutePanel";
 import { IconTruck, IconClock, IconMapPin, IconCheck } from "@/components/marketing/icons";
 import { useDashboardStore } from "@/store/dashboardStore";
@@ -380,8 +383,22 @@ export default function DispatchPage() {
                       {open ? "Hide route" : "View route"}
                     </span>
                   </button>
+                  <div className="-mt-1 flex justify-end">
+                    <DeleteButton
+                      what={`trip TR-${t.trip_id}`}
+                      warning="Deletes the trip and frees its vehicle and shipment."
+                      onDelete={async () => { if (open) setOpenTripId(null); await deleteTrip(t.trip_id); await load(); }}
+                    />
+                  </div>
 
-                  {open && <TripRoutePanel trip={t} onRouteRetried={load} />}
+                  {open && (
+                    <>
+                      <Link href={`/trips/${t.trip_id}`} className="-mb-1 self-end text-[11.5px] font-medium text-teal-600 hover:text-teal-500">
+                        Open full trip details
+                      </Link>
+                      <TripRoutePanel trip={t} onRouteRetried={load} />
+                    </>
+                  )}
                 </div>
               );
             })}

@@ -54,4 +54,12 @@ r.get(
   c.getReliability,
 );
 
+r.delete(
+  "/:id",
+  requireAuth,
+  requireRole("admin"),
+  validate({ params: v.idParamSchema }),
+  c.remove,
+);
+
 export default r;

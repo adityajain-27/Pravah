@@ -213,6 +213,16 @@ export type FieldReport = {
   captured_at: string;
   status: FieldReportStatus;
   created_at: string;
+  // Present when the server SELECT includes them; all optional.
+  description?: string | null;
+  ai_caption?: string | null;
+  incident_type?: string | null;
+  highway_ref?: string | null;
+  landmark_a?: string | null;
+  landmark_b?: string | null;
+  confidence_score?: number | null;
+  review_note?: string | null;
+  reviewed_at?: string | null;
 };
 
 // GET /vehicles — server/src/modules/vehicles

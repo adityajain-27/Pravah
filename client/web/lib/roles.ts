@@ -43,6 +43,64 @@ export function homePathForRole(role: Role | string | undefined | null): string 
   return "/";
 }
 
+// ---------------------------------------------------------------------------
+// Route access. The whole dashboard is central-authority only (field roles
+// use the mobile app); middleware.ts enforces this per path prefix.
+// ---------------------------------------------------------------------------
+const DASHBOARD_PREFIXES = [
+  "/command-center",
+  "/situational-awareness",
+  "/reports",
+  "/disruptions",
+  "/dispatch",
+  "/routes",
+  "/fleet",
+  "/staff",
+  "/shipments",
+  "/trips",
+];
+
+export const ROUTE_ACCESS: Record<string, Role[]> = {
+  ...Object.fromEntries(DASHBOARD_PREFIXES.map((p) => [p, CENTRAL_AUTHORITY_ROLES])),
+};
+
+function prefixOf(pathname: string): string | undefined {
+  return Object.keys(ROUTE_ACCESS).find((p) => pathname === p || pathname.startsWith(`${p}/`));
+}
+
+export function isProtectedPath(pathname: string): boolean {
+  return prefixOf(pathname) !== undefined;
+}
+
+/** Unlisted paths are public; listed ones need one of the listed roles. */
+export function canAccess(role: Role | string | null | undefined, pathname: string): boolean {
+  const prefix = prefixOf(pathname);
+  if (!prefix) return true;
+  return !!role && (ROUTE_ACCESS[prefix] as string[]).includes(role);
+}
+
+export interface NavSection {
+  href: string;
+  label: string;
+}
+
+/** Top-bar / command-palette pages, in display order. */
+const NAV_SECTIONS: NavSection[] = [
+  { href: "/command-center", label: "Command Center" },
+  { href: "/situational-awareness", label: "Situation" },
+  { href: "/reports", label: "Verification queue" },
+  { href: "/disruptions", label: "Disruptions" },
+  { href: "/dispatch", label: "Dispatch" },
+  { href: "/routes", label: "Route planner" },
+  { href: "/fleet", label: "Fleet" },
+  { href: "/staff", label: "Staff" },
+  { href: "/shipments", label: "Shipments" },
+];
+
+export function navForRole(role: Role | string | null | undefined): NavSection[] {
+  return NAV_SECTIONS.filter((n) => canAccess(role, n.href));
+}
+
 export const ROLE_LABEL: Record<Role, string> = {
   admin: "Administrator",
   state_officer: "State Officer",

@@ -1,4 +1,5 @@
 import prisma from "../../config/database.js";
+import { purgeTrips } from "../deliveries/deliveries.repository.js";
 
 // Fields safe to expose about the currently-assigned driver — never the
 // full User row (no password_hash, no otp columns, etc).
@@ -81,5 +82,15 @@ export function deactivate(vehicle_id) {
     where: { vehicle_id },
     data: { status: "offline", current_driver_id: null },
     include: { current_driver: { select: DRIVER_SELECT } },
+  });
+}
+
+// Permanent delete: its trips and GPS history go with it.
+export function hardDelete(vehicle_id) {
+  return prisma.$transaction(async (tx) => {
+    const trips_removed = await purgeTrips(tx, { vehicle_id });
+    await tx.gpsPing.deleteMany({ where: { vehicle_id } });
+    await tx.vehicle.delete({ where: { vehicle_id } });
+    return trips_removed;
   });
 }

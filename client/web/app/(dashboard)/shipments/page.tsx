@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { CommandNav } from "@/components/command/CommandNav";
 import { PlaceSearchInput } from "@/components/command/PlaceSearchInput";
-import { createShipment, fetchShipments } from "@/lib/api/shipments";
+import { DeleteButton } from "@/components/command/DeleteButton";
+import { createShipment, deleteShipment, fetchShipments } from "@/lib/api/shipments";
 import type { PlaceResult } from "@/lib/api/geocode";
 import type { CommodityType, RoutePriority, Shipment, ShipmentStatus } from "@/lib/types/api";
 import { IconPackage, IconCheck, IconPlus, IconMapPin } from "@/components/marketing/icons";
@@ -212,6 +213,11 @@ export default function ShipmentsPage() {
                     </span>
                   </div>
                 </div>
+                <DeleteButton
+                  what={`shipment #${s.shipment_id}`}
+                  warning="Deletes the shipment and any trips carrying it."
+                  onDelete={async () => { await deleteShipment(s.shipment_id); await load(); }}
+                />
               </div>
             ))}
           </div>

@@ -238,6 +238,13 @@ async function notifyDriverOfAssignment(trip) {
 // as driver_id/district — that's enforced here, not by role middleware,
 // since "own trip" isn't a role check. Every other viewer role is
 // district-scoped as usual (districtScope middleware).
+export async function deleteTrip(trip_id) {
+  const existing = await repo.findById(trip_id);
+  if (!existing) throw AppError.notFound("Trip not found");
+  await repo.deleteTrip(trip_id);
+  return { deleted: true, trips_removed: 1 };
+}
+
 export async function listTrips({ page, limit, status, driver_id, vehicle_id }, requester, scope) {
   const isDriver = requester.role === "driver";
   const where = {
