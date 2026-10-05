@@ -47,6 +47,39 @@ router.use("/situational-awareness", situationalAwarenessRoutes);
 router.use("/routes", routingRoutes);
 router.use("/simulation", simulationRoutes);
 
+import { env } from "../config/env.js";
+
+const schedulerRouter = Router();
+schedulerRouter.get("/status", async (_req, res, next) => {
+  try {
+    const r = await fetch(`${env.ML_SERVICE_URL}/analysis/scheduler/status`);
+    const data = await r.json();
+    res.json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+schedulerRouter.post("/on", async (_req, res, next) => {
+  try {
+    const r = await fetch(`${env.ML_SERVICE_URL}/analysis/scheduler/on`, { method: "POST" });
+    const data = await r.json();
+    res.json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+schedulerRouter.post("/off", async (_req, res, next) => {
+  try {
+    const r = await fetch(`${env.ML_SERVICE_URL}/analysis/scheduler/off`, { method: "POST" });
+    const data = await r.json();
+    res.json({ ok: true, data });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.use("/scheduler", schedulerRouter);
+
 // Not end-user facing — see middleware/internal-auth.middleware.js.
 // Deliberately its own top-level prefix (not nested under /alerts) so it's
 // obvious at a glance in logs/monitoring which calls are inter-service.
@@ -55,3 +88,4 @@ router.use("/internal/field-reports", internalFieldReportRouter);
 router.use("/internal/data-ingestion", internalDataIngestionRouter);
 
 export default router;
+
