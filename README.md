@@ -410,7 +410,7 @@ Base: `/api/v1`. Production: `https://api.pravah-ner.tech/api/v1`.
 | `/deliveries`, `/trips` | same router, two mounts — trips is the honest name | Bearer |
 | `/predictions` | segment risk, heatmap (bbox + risk type + horizon), admin refresh | mixed |
 | `/alerts`, `/notifications` | alert feed, `GET /notifications/me`, mark-as-read | Bearer |
-| `/situational-awareness` | `supply-gaps`, `bottlenecks` built; `connectivity`, `accessibility` are 501 | public |
+| `/situational-awareness` | `supply-gaps`, `bottlenecks`, `connectivity`, `accessibility` — the last two read the `districts` table that `ai_server` refreshes every 30 min | public |
 | `/internal/*` | service-to-service ingestion + ML scoring webhooks | `x-internal-token` |
 
 `/deliveries` and `/trips` are the *same* router mounted twice: the mobile app calls
@@ -622,14 +622,12 @@ routes → controller → service → repository → validation stacks for `auth
 `field-reports` (including R2 presign), `incidents` (the confidence engine, mounted at
 `/disruptions`), `roads`/`bridges`, `routing`, `gps`, `vehicles`/`shipments`/`deliveries`,
 `predictions`, `alerts`/`notifications` (WebSocket + FCM + SMS fan-out),
-`situational-awareness` (supply-gaps and bottlenecks). SACHET and IMD ingestion pollers.
+`situational-awareness` (supply-gaps, bottlenecks, district connectivity and accessibility). SACHET and IMD ingestion pollers.
 Web Command Center with role gating and BFF auth. Mobile auth, driver dashboard with live
 trip assignment over WebSocket, officer field-report capture.
 
 **Stubbed or missing:**
 
-- `situational-awareness/connectivity` and `/accessibility` return `501 NOT_IMPLEMENTED` —
-  both need nightly worker jobs that don't exist yet.
 - Mobile: `offlineSync.ts` is an empty placeholder, so offline report queueing isn't real
   yet. `client/web/lib/api.ts` and `lib/i18n.ts` are empty (the working HTTP client is
   `lib/api/http.ts`).

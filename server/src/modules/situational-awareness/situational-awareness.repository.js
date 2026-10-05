@@ -1,4 +1,3 @@
-import { Prisma } from "@prisma/client";
 import prisma from "../../config/database.js";
 
 // SupplyGap has no geometry column — every field here is a normal typed
@@ -51,4 +50,53 @@ export async function bottlenecks({ limit }) {
      ORDER BY worst_severity_rank DESC, disrupted_segment_count DESC
      LIMIT ${limit}
   `;
+}
+
+// `districts` is the precomputed cache: ai_server/analysis_engine/
+// dist_connectivity.py upserts connectivity + internal_connectivity for
+// every NER district every 30 minutes. This function only READS it — it
+// never computes anything inside a request.
+//
+// `connectivity` is the Prisma filter for the connectivity column
+// ({ lt }, { gte }, { lte }, or a merge of them) built by the service.
+// At most 125 rows, so ordering/limiting is done in the service where the
+// composite index is known.
+export async function listDistricts({ zone_id, state_name, connectivity }) {
+  const where = {
+    ...(zone_id !== undefined && { district_id: zone_id }),
+    ...(state_name && { state_name: { equals: state_name, mode: "insensitive" } }),
+    ...(connectivity && { connectivity }),
+  };
+
+  return prisma.district.findMany({
+    where,
+    select: {
+      district_id: true,
+      name: true,
+      state_name: true,
+      hq_lon: true,
+      hq_lat: true,
+      baseline_duration_s: true,
+      connectivity: true,
+      internal_connectivity: true,
+      computed_at: true,
+    },
+    orderBy: { name: "asc" },
+  });
+}
+
+// Supply gaps for a set of districts — used by /accessibility to say
+// *what* is short in a poorly-accessible district, not just the score.
+export async function listSupplyGapsForZones(zoneIds) {
+  if (!zoneIds.length) return [];
+  return prisma.supplyGap.findMany({
+    where: { zone_id: { in: zoneIds } },
+    select: {
+      zone_id: true,
+      commodity_type: true,
+      severity: true,
+      is_cut_off: true,
+      stock_days_remaining: true,
+    },
+  });
 }
