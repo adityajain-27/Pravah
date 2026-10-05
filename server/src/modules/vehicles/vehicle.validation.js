@@ -12,6 +12,10 @@ export const idParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });
 
+export const removeQuerySchema = z.object({
+  permanent: z.enum(["true", "false"]).default("false").transform((v) => v === "true"),
+});
+
 export const createVehicleSchema = z.object({
   reg_no: regNo,
   type: z.enum(VEHICLE_TYPES),

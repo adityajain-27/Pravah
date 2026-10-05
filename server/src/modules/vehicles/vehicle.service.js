@@ -114,3 +114,10 @@ export async function deactivateVehicle(vehicle_id) {
   }
   return repo.deactivate(vehicle_id);
 }
+
+export async function deleteVehicle(vehicle_id) {
+  const vehicle = await repo.findById(vehicle_id);
+  if (!vehicle) throw AppError.notFound("Vehicle not found");
+  const trips_removed = await repo.hardDelete(vehicle_id);
+  return { deleted: true, trips_removed };
+}

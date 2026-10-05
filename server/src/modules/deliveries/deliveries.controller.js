@@ -35,3 +35,7 @@ export async function getReroutes(req, res) {
   const result = await service.getReroutesForUser(req.params.id, req.user, req.scope);
   res.json(ok(result));
 }
+export async function remove(req, res) {
+  const result = await service.deleteTrip(req.params.id);
+  res.json(ok(result));
+}

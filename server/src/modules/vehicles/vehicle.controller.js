@@ -38,6 +38,9 @@ export async function assignDriver(req, res) {
 }
 
 export async function remove(req, res) {
-  const result = await service.deactivateVehicle(req.params.id);
+  // Default stays the soft deactivate; ?permanent=true really deletes.
+  const result = req.validatedQuery.permanent
+    ? await service.deleteVehicle(req.params.id)
+    : await service.deactivateVehicle(req.params.id);
   res.json(ok(result));
 }

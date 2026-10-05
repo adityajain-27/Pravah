@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CommandNav } from "@/components/command/CommandNav";
-import { createStaff, fetchStaff } from "@/lib/api/staff";
+import { DeleteButton } from "@/components/command/DeleteButton";
+import { createStaff, deleteStaff, fetchStaff } from "@/lib/api/staff";
 import type { UserSummary } from "@/lib/types/api";
 import { ROLE_LABEL } from "@/lib/roles";
 import { IconUsers, IconCheck, IconPlus } from "@/components/marketing/icons";
@@ -207,6 +208,13 @@ export default function StaffPage() {
                     {u.email && <span>{u.email}</span>}
                   </div>
                 </div>
+                {u.role !== "admin" && (
+                  <DeleteButton
+                    what={`account ${u.name}`}
+                    warning="Deletes the account and any trips they were driving."
+                    onDelete={async () => { await deleteStaff(u.user_id); await load(); }}
+                  />
+                )}
               </div>
             ))}
           </div>

@@ -26,3 +26,8 @@ export async function fetchVehicles(): Promise<Vehicle[]> {
 export function createVehicle(input: CreateVehicleInput): Promise<Vehicle> {
   return http.post<Vehicle>("/vehicles", input);
 }
+
+/** Permanent delete (not the soft "offline" deactivate) — also removes its trips. */
+export function deleteVehicle(id: number): Promise<unknown> {
+  return http.del(`/vehicles/${id}?permanent=true`);
+}

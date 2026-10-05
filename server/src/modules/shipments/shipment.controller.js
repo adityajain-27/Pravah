@@ -29,3 +29,8 @@ export async function cancel(req, res) {
   const result = await service.cancelShipment(req.params.id);
   res.json(ok(result));
 }
+
+export async function remove(req, res) {
+  const result = await service.deleteShipment(req.params.id);
+  res.json(ok(result));
+}

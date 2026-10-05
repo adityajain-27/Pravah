@@ -58,4 +58,12 @@ r.patch(
   c.cancel,
 );
 
+// Permanent delete, for clearing test data (cancel is the soft version).
+r.delete(
+  "/:id",
+  requireRole(...SHIPMENT_MANAGERS),
+  validate({ params: v.idParamSchema }),
+  c.remove,
+);
+
 export default r;

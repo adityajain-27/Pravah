@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { CommandNav } from "@/components/command/CommandNav";
-import { createVehicle, fetchVehicles } from "@/lib/api/fleet";
+import { DeleteButton } from "@/components/command/DeleteButton";
+import { createVehicle, deleteVehicle, fetchVehicles } from "@/lib/api/fleet";
 import type { Vehicle, VehicleStatus, VehicleType } from "@/lib/types/api";
 import { IconTruck, IconCheck, IconPlus } from "@/components/marketing/icons";
 
@@ -227,6 +228,11 @@ export default function FleetPage() {
                     {v.current_driver?.name && <span>{v.current_driver.name}</span>}
                   </div>
                 </div>
+                <DeleteButton
+                  what={`vehicle ${v.reg_no}`}
+                  warning="Deletes the vehicle, its GPS history and any trips using it."
+                  onDelete={async () => { await deleteVehicle(v.vehicle_id); await load(); }}
+                />
               </div>
             ))}
           </div>

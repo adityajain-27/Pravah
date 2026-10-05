@@ -53,7 +53,7 @@ r.patch(
 r.delete(
   "/:id",
   requireRole(...FLEET_MANAGERS),
-  validate({ params: v.idParamSchema }),
+  validate({ params: v.idParamSchema, query: v.removeQuerySchema }),
   c.remove,
 );
 
