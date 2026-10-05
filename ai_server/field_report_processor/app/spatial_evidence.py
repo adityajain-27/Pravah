@@ -194,16 +194,41 @@ def _cluster(reports: list[dict], eps_m: float = DBSCAN_EPS_METERS) -> list[dict
 
 # ── Sachet / govt alert ingestion ────────────────────────────────────────────
 
+_SACHET_SEVERITY_MAP = {
+    "extreme": "CRITICAL",
+    "severe": "HIGH",
+    "moderate": "MODERATE",
+    "minor": "LOW",
+    "unknown": "MODERATE",
+}
+
+_SACHET_CERTAINTY_WEIGHT = {
+    "observed": 0.90,
+    "likely": 0.80,
+    "possible": 0.65,
+    "unlikely": 0.35,
+    "unknown": 0.60,
+}
+
+
+def _infer_sachet_incident_type(event_text: str, description_text: str) -> str:
+    combined = f"{event_text or ''} {description_text or ''}".lower()
+    if any(k in combined for k in ("landslide", "mudslide", "rockfall", "land slide", "sinkhole", "earthquake")):
+        return "LANDSLIDE"
+    if any(k in combined for k in ("bridge", "culvert")):
+        return "BRIDGE_DAMAGE"
+    if any(k in combined for k in ("road block", "blocked", "closure")):
+        return "ROAD_BLOCKAGE"
+    if any(k in combined for k in ("flood", "inundation", "water level", "danger level", "heavy rain", "rainfall", "thunderstorm", "cloudburst")):
+        return "FLOOD"
+    return "FLOOD"
+
+
 async def _nearby_disruptions(
     db: AsyncSession, lat: float, lon: float, radius_m: float, since
 ) -> list[dict]:
     """
-    Query active disruptions (including Sachet CAP alerts) near this location.
-
-    These are stored in the `disruptions` table with source_ref = 'sachet:<id>'
-    for government alerts.  They contribute to agreement/conflict the same way
-    that peer field reports do, but with a fixed confidence of 0.75 (government
-    source — no reporter trust score applies).
+    Query active disruptions AND `sachet_alerts` CAP alerts near this location.
     """
     sql = text("""
         SELECT
@@ -242,6 +267,49 @@ async def _nearby_disruptions(
             "source_ref":  r["source_ref"],
             "incident_type": None,  # use type mapping below
         })
+
+    # Also query `sachet_alerts` directly (government CAP alerts with preserved description & polygon)
+    try:
+        sachet_sql = text("""
+            SELECT
+                identifier                        AS identifier,
+                COALESCE(event_name, event)       AS event_name,
+                description                       AS description,
+                severity                          AS severity,
+                certainty                         AS certainty,
+                effective                         AS captured_at,
+                ST_Y(ST_Centroid(geom::geometry)) AS latitude,
+                ST_X(ST_Centroid(geom::geometry)) AS longitude
+            FROM sachet_alerts
+            WHERE geom IS NOT NULL
+              AND ST_DWithin(
+                    geom::geography,
+                    ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
+                    :radius_m
+                  )
+              AND effective >= :since
+        """)
+        sachet_res = await db.execute(sachet_sql, {
+            "lat": lat, "lon": lon, "radius_m": radius_m, "since": since
+        })
+        for sr in sachet_res.mappings().all():
+            inc_label = _infer_sachet_incident_type(sr["event_name"], sr["description"])
+            sev_label = _SACHET_SEVERITY_MAP.get(str(sr["severity"] or "").lower(), "MODERATE")
+            conf = _SACHET_CERTAINTY_WEIGHT.get(str(sr["certainty"] or "").lower(), 0.75)
+            out.append({
+                "report_id":     f"sachet:{sr['identifier']}",
+                "latitude":      sr["latitude"],
+                "longitude":     sr["longitude"],
+                "captured_at":   sr["captured_at"],
+                "type":          inc_label.lower(),
+                "severity":      sev_label,
+                "confidence":    conf,
+                "source_ref":    f"sachet:{sr['identifier']}",
+                "incident_type": inc_label,
+            })
+    except Exception:
+        pass
+
     return out
 
 
