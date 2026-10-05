@@ -92,6 +92,8 @@ Environment variables
 ---------------------
     DATABASE_URL   PostgreSQL DSN  (same as Node server)
     OSRM_URL       osrm-routed base URL  (default: http://localhost:5000)
+                   OR the router/ FastAPI wrapper's /route URL
+                   (e.g. https://router.pravah-ner.tech/route)
 
 Standalone
 ----------
@@ -368,15 +370,31 @@ def osrm_duration(
     Uses synchronous httpx -- safe inside APScheduler thread workers.
     OSRM coordinate order: longitude, latitude.
     """
-    url = (
-        f"{OSRM_URL}/route/v1/driving/"
+    coords = (
         f"{origin_lon:.6f},{origin_lat:.6f}"
         f";{dest_lon:.6f},{dest_lat:.6f}"
-        f"?overview=false"
     )
+    # Two supported deployments:
+    #   1. raw osrm-routed  -> OSRM_URL=http://host:5000
+    #                          GET {OSRM_URL}/route/v1/driving/{coords}
+    #   2. router/ FastAPI wrapper -> OSRM_URL=https://router.pravah-ner.tech/route
+    #                          GET {OSRM_URL}?coordinates={coords}
+    #      (the wrapper only exposes /route with a `coordinates` query param,
+    #       not the /route/v1/driving/... path, so the raw-OSRM URL 404s on it)
+    if OSRM_URL.endswith("/route"):
+        url = OSRM_URL
+        params = {
+            "coordinates": coords,
+            "overview": "false",
+            "annotations": "false",
+            "steps": "false",
+        }
+    else:
+        url = f"{OSRM_URL}/route/v1/driving/{coords}"
+        params = {"overview": "false"}
     try:
         with httpx.Client(timeout=15.0) as client:
-            resp = client.get(url)
+            resp = client.get(url, params=params)
         data = resp.json()
         if data.get("code") == "Ok" and data.get("routes"):
             return float(data["routes"][0]["duration"])
