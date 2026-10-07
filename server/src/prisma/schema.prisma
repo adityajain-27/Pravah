@@ -251,28 +251,15 @@ model RoadSegment {
   max_height_m         Decimal?                                   @db.Decimal(5, 2)
   max_weight_t         Decimal?                                   @db.Decimal(6, 2)
   bridge_load_rating_t Decimal?                                   @db.Decimal(6, 2)
-  gsi_susceptibility   Decimal?                                   @db.Decimal(4, 3)
-  avg_slope            Decimal?                                   @db.Decimal(5, 2)
-  practical_speed_kmh  Decimal?                                   @db.Decimal(5, 2)
 
-  // ── OSRM disruption sync ─────────────────────────────────────────────────
-  // base_speed:    Nominal speed in km/h, computed by ner_truck_profile.lua
-  //                (highway type → maxspeed cap → 0.6× unpaved penalty).
-  //                Populated once at import time via export_base_speeds.py /
-  //                build_segments_gpkg.py.  NEVER updated after that — it is
-  //                the "road is fully clear" baseline OSRM was extracted with.
-  //
-  // current_speed: Speed (km/h) currently being sent to osrm-customize via
-  //                --segment-speed-file.  Equals base_speed when clear.
-  //                Disruption events set it lower (minimum 1.0 — OSRM rejects 0).
-  //                sync_disruptions.py queries WHERE current_speed < base_speed
-  //                every 30 min and sends ALL such segments to osrm-customize.
+  // ── OSRM 4-column disruption & risk sync (from_node, to_node, speed, rate) ──
   base_speed    Decimal? @db.Decimal(5, 2)
   current_speed Decimal? @db.Decimal(5, 2)
+  base_rate     Decimal? @db.Decimal(8, 4)
+  current_rate  Decimal? @db.Decimal(8, 4)
 
   zone                   AdministrativeZone?           @relation(fields: [zone_id], references: [zone_id])
-  // source/target FK relations removed — see migration 20260912053457_drop_node_fk_for_gpkg_import
-  // source_node / target_node columns kept as plain BigInt (OSM node IDs for OSRM)
+  segment_feature        SegmentFeature?
   segment_state          SegmentState?
   osm_nodes              SegmentOsmNode[]
   risk_scores            RiskScore[]
@@ -283,6 +270,53 @@ model RoadSegment {
   @@index([osm_way_id])
   @@map("road_segments")
 }
+
+model SegmentFeature {
+  segment_id                      BigInt  @id
+  osm_way_id                      BigInt?
+  mid_lon                         Float?  @db.Real
+  mid_lat                         Float?  @db.Real
+  is_bridge                       Boolean @default(false)
+  is_tunnel                       Boolean @default(false)
+  elevation_m                     Float?  @db.Real
+  avg_slope                       Float?  @db.Real
+  curvature_deg_per_km            Float?  @db.Real
+  tpi_500m_min                    Float?  @db.Real
+  tpi_2km_min                     Float?  @db.Real
+  twi_proxy                       Float?  @db.Real
+  dist_to_water_m                 Float?  @db.Real
+  hand_proxy_m                    Float?  @db.Real
+  glofas_rp10_depth_m             Float?  @db.Real
+  glofas_rp50_depth_m             Float?  @db.Real
+  glofas_rp100_depth_m            Float?  @db.Real
+  is_flood_candidate              Boolean @default(false)
+  flood_susceptibility            Float?  @db.Real
+  flood_risk                      Float?  @db.Real
+  max_slope_buffer_deg            Float?  @db.Real
+  p90_slope_buffer_deg            Float?  @db.Real
+  cross_slope_deg                 Float?  @db.Real
+  min_plan_curvature              Float?  @db.Real
+  monsoon_aspect_score            Float?  @db.Real
+  gsi_susceptibility              Float?  @db.Real
+  landslide_susceptibility        Float?  @db.Real
+  dist_to_high_ls_m               Float?  @db.Real
+  high_risk_chunk_count           Int?
+  is_landslide_candidate          Boolean @default(false)
+  landslide_risk                  Float?  @db.Real
+  disaster_proneness              Float?  @db.Real
+  shared_node_segments_count      Int?
+  dist_to_uturn_m                 Float?  @db.Real
+  ease_of_rerouting               Float?  @db.Real
+  disruption_driven_penalty_score Float   @default(0.0) @db.Real
+
+  segment RoadSegment @relation(fields: [segment_id], references: [segment_id], onDelete: Cascade)
+
+  @@index([osm_way_id])
+  @@index([is_flood_candidate])
+  @@index([is_landslide_candidate])
+  @@map("segment_features")
+}
+
 
 model SegmentOsmNode {
   segment_id  BigInt
