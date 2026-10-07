@@ -131,8 +131,8 @@ def _annotate_risk(osrm_response: dict) -> dict:
 
     OSRM's annotation gives a `nodes` list (the OSM node IDs traversed),
     not way IDs directly. We resolve each consecutive node pair to the OSM
-    way it belongs to via the edge_to_way index (built from the .osm.pbf by
-    NodeIdResolver), then look up that way's risk score.
+    way it belongs to via the edge_to_way index (loaded from segments.gpkg),
+    then look up that way's risk score.
     """
     scores = get_risk_scores()
     edge_to_way = get_edge_to_way()

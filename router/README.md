@@ -219,7 +219,7 @@ flowchart TD
 - **The Reality Inside OSRM:**
   - `osrm-customize` opens `.osrm.ebg` and `.osrm.enw` in read-write mode and **mutates them in-place permanently on disk** for *only* the `(from_node, to_node)` pairs present in the CSV. Omitted segments keep whatever `speed` and `rate` they had from previous customizations!
 - **How Reality Changed Our Architecture:**
-  1. We can bake all `14,110,506` baseline `(base_speed, base_rate)` pairs into `.osrm.ebg` **once** on deployment day and then delete the baseline CSV files.
+  1. We bake all `14,110,506` baseline `(base_speed, base_rate)` pairs into `.osrm.ebg` **once** on deployment day using `segment_weights_part1..6.csv`.
   2. When a new disruption occurs, we only need to send the **newly disrupted delta segments**.
   3. When a disruption decays or is deleted, we **explicitly send those restored segments with `(from_node, to_node, base_speed, base_rate)`** so OSRM overwrites their slowed values back to baseline.
 
@@ -241,25 +241,22 @@ flowchart TD
 
 ### 4.2 How Day-1 Deployment Works ([`deploy_router.sh`](file:///c:/Projects/PRAVAAH/Pravah/router/deploy_router.sh))
 
-When deploying the router on EC2 (or locally via `./deploy_router.sh`), three design questions naturally arise:
+When deploying the router on EC2 (or locally via `./deploy_router.sh`), two key design decisions govern the initial build:
 
 1. **Why do we run a full `osrm-customize` immediately after `osrm-partition` on deployment day?**
    - Because `osrm-extract` runs `ner_truck_profile.lua` at the **OSM way level** (before segments exist), every road segment coming out of `osrm-extract` and `osrm-partition` initially has a uniform placeholder speed (`20 km/h`) and rate (`20/3.6`).
-   - Running `osrm-customize` right after `osrm-partition` injects the true precomputed `(base_speed, base_rate)` for all `14,110,506` directed consecutive node pairs (`585,821` segments) into `.osrm.ebg` and `.osrm.enw`.
+   - Running `osrm-customize` right after `osrm-partition` injects the true precomputed `(base_speed, base_rate)` for all `14,110,506` directed consecutive node pairs (`585,821` segments) into `.osrm.ebg` and `.osrm.enw`, where they persist permanently on disk.
 2. **Why was the baseline weights CSV split into 6 files (`segment_weights_part1..6.csv`)?**
    - All `14,110,506` directed `(from_node, to_node, base_speed, base_rate)` rows total **`476 MB`**.
    - Fetching `14.11M` rows from AWS RDS over the network during EC2 deployment would be slow and bandwidth-heavy, while a single `476 MB` file cannot be committed to GitHub (`100 MB` per-file limit).
-   - Splitting the `14.11M` rows into **6 equal files (`79.36 MB` each)** allows them to be tracked directly in Git, pulled onto EC2 via `git pull`, and passed together to a single `osrm-customize` command (`--segment-speed-file part1.csv --segment-speed-file part2.csv ...`), which OSRM loads in parallel across threads in `~13s`.
-3. **Why does `deploy_router.sh` delete `segment_weights_part1..6.csv` right after the initial customization?**
-   - Because `osrm-customize` mutates `.osrm.ebg` and `.osrm.enw` **in-place permanently** (Misconception 3), once that initial customization completes, every segment's `base_speed` and `base_rate` is permanently baked into `.osrm.ebg` on disk.
-   - The `476 MB` of CSV part files are never needed again on EC2 and are deleted immediately to save disk space. *(When testing locally in WSL, pass `KEEP_WEIGHT_PARTS=1 ./deploy_router.sh` to keep the git-tracked files in your working tree).*
+   - Splitting the `14.11M` rows into **6 equal files (`79.36 MB` each)** allows them to be tracked directly in Git, pulled onto EC2 via `git pull`, and passed together to a single `osrm-customize` command (`--segment-speed-file part1.csv --segment-speed-file part2.csv ...`), which OSRM loads in parallel across threads in `~13s`. Keeping all 6 part files in `data/processed/` also means `osrm-customize` (or `./deploy_router.sh`) can be re-run at any time to reset `.osrm.ebg` cleanly back to the pure baseline.
 
 ```mermaid
 flowchart TD
     DOWN["1. Stop Existing Containers (docker compose down)<br/>Prevents old osrm-routed from unlinking /dev/shm/osrm-0 on exit"]
     EXT["2. osrm-extract (~28s)<br/>Applies ner_truck_profile.lua hard exclusions & turn penalties on ner_tagged.osm.pbf"]
     PART["3. osrm-partition (~30s)<br/>Partitions .osrm.ebg into 4-level MLD cell hierarchy"]
-    CUST["4. Initial Baseline osrm-customize (~35s)<br/>Loads segment_weights_part1..6.csv (14.11M pairs)<br/>Permanently bakes (base_speed, base_rate) into .osrm.ebg<br/>Deletes part1..6.csv on EC2 to free 476 MB"]
+    CUST["4. Initial Baseline osrm-customize (~35s)<br/>Loads segment_weights_part1..6.csv (14.11M pairs)<br/>Permanently bakes (base_speed, base_rate) into .osrm.ebg"]
     SHM["5. osrm-datastore (~7s)<br/>Loads customized graph into POSIX shared memory (/dev/shm/osrm-0)"]
     UP["6. Start osrm-routed (:5000) & nginx + FastAPI (:8080)<br/>Serves live MLD routing queries from shared memory"]
 
@@ -274,7 +271,7 @@ flowchart TD
 | :--- | :--- |
 | **[`profiles/ner_truck_profile.lua`](file:///c:/Projects/PRAVAAH/Pravah/router/profiles/ner_truck_profile.lua)** | Minimal V2 16-tonne truck Lua profile for `osrm-extract`. Enforces hard highway/service exclusions, legal HGV access tags, physical truck limits (`16t`, `3.8m` height, `2.5m` width, `12m` length), `oneway` modes, `20 km/h` extraction placeholder, and intersection turn penalties (`+5s` $\ge 60^\circ$, `+15s` $\ge 90^\circ$, `+60s` $\ge 170^\circ$ U-turn). |
 | **[`osrm/docker-compose.yml`](file:///c:/Projects/PRAVAAH/Pravah/router/osrm/docker-compose.yml)** | Defines the 6 OSRM services sharing `/dev/shm` (`ipc: host`):<br/>• `osrm-extract`, `osrm-partition`, and `osrm-customize` (loads `segment_weights_part1..6.csv` on initial deploy)<br/>• `osrm-customize-weights` (loads delta `segment_weights.csv` on live updates)<br/>• `osrm-datastore` (hot-swaps `/dev/shm/osrm-0`)<br/>• `osrm-routed` (runs `osrm-routed --algorithm mld --shared-memory=1` on `:5000`). |
-| **[`deploy_router.sh`](file:///c:/Projects/PRAVAAH/Pravah/router/deploy_router.sh)** | End-to-end deployment script: stops old containers, runs `extract` $\to$ `partition` $\to$ 6-part baseline `customize`, deletes part files (unless `KEEP_WEIGHT_PARTS=1`), loads `/dev/shm` via `datastore`, starts `osrm-routed` & `nginx`, and runs a Guwahati $\to$ Shillong verification test. |
+| **[`deploy_router.sh`](file:///c:/Projects/PRAVAAH/Pravah/router/deploy_router.sh)** | End-to-end deployment script: stops old containers, runs `extract` $\to$ `partition` $\to$ 6-part baseline `customize`, loads `/dev/shm` via `datastore`, starts `osrm-routed` & `nginx`, and runs a Guwahati $\to$ Shillong verification test. |
 | **[`api/main.py`](file:///c:/Projects/PRAVAAH/Pravah/router/api/main.py)** | FastAPI control-plane entrypoint (`:8080`), mounting `/health`, `/route`, and `/webhook`. |
 | **[`api/routes/route.py`](file:///c:/Projects/PRAVAAH/Pravah/router/api/routes/route.py)** | `GET /route` — Proxies queries to `osrm-routed` (`/route/v1/driving/{coords}?overview=full&geometries=geojson&annotations=nodes,duration,distance,weight`) and returns route geometry, honest `duration` (ETA), and `weight`. |
 | **[`api/routes/webhook.py`](file:///c:/Projects/PRAVAAH/Pravah/router/api/routes/webhook.py)** | `POST /webhook/segments` — Receives delta or restored segment overrides `(from_node, to_node, speed, rate)` from `server/`, writes 4-column headerless `data/processed/segment_weights.csv`, and invokes `trigger_customize.py`. |
