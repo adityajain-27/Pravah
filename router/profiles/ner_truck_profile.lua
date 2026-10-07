@@ -1,36 +1,67 @@
 -- ner_truck_profile.lua
 -- ======================
--- OSRM Lua profile for NER logistics trucks.
+-- OSRM Lua profile for NER 16-tonne logistics trucks.
 --
--- Key behaviours:
---   1. Hard-excludes roads a truck can't physically/legally use
---      (access=no|private, hgv=no, dimension tags below truck limits)
---   2. Uses truck-appropriate speeds (lower than car defaults on
---      residential/track roads — manoeuvrability constraint, not speed limits)
---   3. Reads base_terrain_risk tag (injected by inject_static_risk.py) and
---      applies a quadratic multiplier to edge WEIGHT only — NOT to duration.
---      This lets the router prefer safer terrain while keeping displayed ETAs
---      honest (duration is always based on speed, never inflated by risk).
---   4. Penalises sharp turns and U-turns to reflect truck turn radius.
---
--- Note: --generate-edge-lookup is a no-op in OSRM >= 5.7 (produces no output file).
+-- Architecture (Option 3 — Segment-Level Speeds & Rates via osrm-customize):
+--   1. osrm-extract calls process_way() at the OSM way level (before ways are
+--      split into segments / EBG nodes). Any way that returns without setting
+--      forward_mode/backward_mode and forward_speed > 0 is permanently excluded
+--      from the routing graph.
+--   2. Therefore, process_way() is strictly responsible for:
+--      a) Hard passability exclusions (non-truck highway types, narrow service
+--         subtypes, access/hgv prohibitions, and truck dimension limits:
+--         maxweight < 16t, maxheight < 3.8m, maxwidth < 2.5m, maxlength < 12m).
+--      b) Oneway directionality (forward_mode / backward_mode).
+--      c) Assigning a non-zero default placeholder speed & rate so osrm-extract
+--         retains the way and constructs the Node-Based & Edge-Based Graphs (.ebg).
+--   3. process_turn() assigns intersection turn penalties (+5s >=60 deg,
+--      +15s >=90 deg, +60s >=170 deg U-turn).
+--   4. Exact segment-level base_speed and base_rate (computed from highway class,
+--      surface, DEM slope, horizontal curvature, disaster_proneness, and
+--      ease_of_rerouting) are applied directly to .osrm.ebg via:
+--        osrm-customize --segment-speed-file
 
 api_version = 4
 
--- Truck parameters (adjust to actual fleet spec):
+-- Truck parameters (16-tonne GVW standard logistics truck):
 local TRUCK_MAX_WEIGHT_T  = 16.0   -- gross vehicle weight, tonnes
 local TRUCK_HEIGHT_M      = 3.8    -- metres
 local TRUCK_WIDTH_M       = 2.5    -- metres
 local TRUCK_LENGTH_M      = 12.0   -- metres
 
--- Risk weight multiplier bounds
--- weight = base_weight * (1 + RISK_WEIGHT_SCALE * risk^2)
--- At risk=0.0 -> multiplier=1.0 (no penalty)
--- At risk=1.0 -> multiplier=1 + RISK_WEIGHT_SCALE
-local RISK_WEIGHT_SCALE   = 3.0    -- max 4x weight at full risk
+local DEFAULT_SPEED_KMH   = 20.0   -- placeholder way speed during osrm-extract
 
 -- ---------------------------------------------------------------------------
--- setup() — called once; returns the properties table OSRM reads
+-- Allowed truck highway classes (all other highway=* tags are hard-excluded)
+-- ---------------------------------------------------------------------------
+local ALLOWED_HIGHWAY = {
+  motorway        = true,
+  motorway_link   = true,
+  trunk           = true,
+  trunk_link      = true,
+  primary         = true,
+  primary_link    = true,
+  secondary       = true,
+  secondary_link  = true,
+  tertiary        = true,
+  tertiary_link   = true,
+  unclassified    = true,
+  residential     = true,
+  road            = true,
+  service         = true,
+  track           = true,
+}
+
+-- Service road subtypes that a 12m truck cannot physically enter
+local FORBIDDEN_SERVICE = {
+  parking_aisle    = true,
+  driveway         = true,
+  alley            = true,
+  emergency_access = true,
+}
+
+-- ---------------------------------------------------------------------------
+-- setup() — called once at osrm-extract startup
 -- ---------------------------------------------------------------------------
 function setup()
   return {
@@ -44,30 +75,9 @@ function setup()
       use_turn_restrictions         = true,
     },
     default_mode  = mode.driving,
-    default_speed = 20,
+    default_speed = DEFAULT_SPEED_KMH,
   }
 end
-
--- ---------------------------------------------------------------------------
--- Speed table — km/h by highway tag
--- ---------------------------------------------------------------------------
-local HIGHWAY_SPEED = {
-  motorway        = 80,
-  motorway_link   = 60,
-  trunk           = 70,
-  trunk_link      = 50,
-  primary         = 60,
-  primary_link    = 45,
-  secondary       = 50,
-  secondary_link  = 40,
-  tertiary        = 40,
-  tertiary_link   = 30,
-  unclassified    = 25,
-  residential     = 20,
-  service         = 15,
-  track           = 15,
-  road            = 20,
-}
 
 -- ---------------------------------------------------------------------------
 -- Helpers
@@ -87,12 +97,16 @@ local function is_access_forbidden(way)
   end
   local mv = way:get_value_by_key("motor_vehicle")
   if mv == "no" or mv == "private" then return true end
+  local veh = way:get_value_by_key("vehicle")
+  if veh == "no" or veh == "private" then return true end
   return false
 end
 
 local function is_hgv_forbidden(way)
   local hgv = way:get_value_by_key("hgv")
   if hgv == "no" or hgv == "prohibited" then return true end
+  local goods = way:get_value_by_key("goods")
+  if goods == "no" or goods == "private" then return true end
   return false
 end
 
@@ -120,21 +134,29 @@ function process_node(profile, node, result, relations)
 end
 
 -- ---------------------------------------------------------------------------
--- process_way — called for every OSM way
+-- process_way — called once for every OSM way during osrm-extract
 -- ---------------------------------------------------------------------------
 function process_way(profile, way, result, relations)
-  -- 1. Must have a valid highway tag
+  -- 1. Must be an allowed vehicular highway class
   local highway = way:get_value_by_key("highway")
-  if not highway or not HIGHWAY_SPEED[highway] then
+  if not highway or not ALLOWED_HIGHWAY[highway] then
     return
   end
 
-  -- 2. Access / HGV / Dimension hard exclusions
+  -- 2. Exclude narrow service subtypes unsuitable for 12m trucks
+  if highway == "service" then
+    local svc = way:get_value_by_key("service")
+    if svc and FORBIDDEN_SERVICE[svc] then
+      return
+    end
+  end
+
+  -- 3. Access / HGV / Dimension hard exclusions
   if is_access_forbidden(way) or is_hgv_forbidden(way) or dimension_exceeded(way) then
     return
   end
 
-  -- 3. Oneway handling
+  -- 4. Oneway handling
   local oneway = way:get_value_by_key("oneway")
   if oneway == "yes" or oneway == "1" or oneway == "true" then
     result.forward_mode  = mode.driving
@@ -147,40 +169,18 @@ function process_way(profile, way, result, relations)
     result.backward_mode = mode.driving
   end
 
-  -- 4. Speed calculation
-  local speed_kmh = HIGHWAY_SPEED[highway]
-  local maxspeed = parse_number(way:get_value_by_key("maxspeed"))
-  if maxspeed and maxspeed < speed_kmh then
-    speed_kmh = maxspeed
-  end
-
-  local surface = way:get_value_by_key("surface")
-  if surface == "unpaved" or surface == "dirt" or surface == "gravel" or
-     surface == "grass"   or surface == "sand" then
-    speed_kmh = speed_kmh * 0.6
-  end
-
-  result.forward_speed  = speed_kmh
-  result.backward_speed = speed_kmh
-
-  -- 5. Static risk -> rate weighting
-  -- In OSRM, weight ~ duration / rate. To penalize high risk, rate is reduced.
-  local risk_str = way:get_value_by_key("base_terrain_risk")
-  local risk = 0.0
-  if risk_str then
-    risk = tonumber(risk_str) or 0.0
-    if risk < 0.0 then risk = 0.0 end
-    if risk > 1.0 then risk = 1.0 end
-  end
-
-  local risk_multiplier = 1.0 + RISK_WEIGHT_SCALE * risk * risk
-  local rate = (speed_kmh / 3.6) / risk_multiplier
-  result.forward_rate  = rate
-  result.backward_rate = rate
+  -- 5. Default placeholder speed & rate so osrm-extract retains the way.
+  -- True segment-level base_speed and base_rate are applied to .osrm.ebg
+  -- by osrm-customize --segment-speed-file.
+  local default_rate = DEFAULT_SPEED_KMH / 3.6
+  result.forward_speed  = DEFAULT_SPEED_KMH
+  result.backward_speed = DEFAULT_SPEED_KMH
+  result.forward_rate   = default_rate
+  result.backward_rate  = default_rate
 end
 
 -- ---------------------------------------------------------------------------
--- process_turn — penalise sharp turns; trucks have a large turning radius
+-- process_turn — penalise sharp intersection turns; trucks have a large turning radius
 -- ---------------------------------------------------------------------------
 function process_turn(profile, turn)
   local angle = math.abs(turn.angle)

@@ -37,7 +37,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 # why the container run command mounts ROUTER_HOST_ROOT/data at REPO_ROOT/data.
 PROCESSED_DIR = REPO_ROOT / "data" / "processed"
 WEIGHTS_CSV_PATH = PROCESSED_DIR / "segment_weights.csv"
-OSRM_MIN_SPEED = 1.0  # km/h; minimum valid speed for OSRM graph
+OSRM_MIN_SPEED = 1.0   # km/h; minimum valid speed for OSRM graph
+OSRM_MIN_RATE  = 0.01  # minimum valid routing rate (weight = length_m / rate)
 
 
 class SegmentSpeedItem(BaseModel):
@@ -48,6 +49,9 @@ class SegmentSpeedItem(BaseModel):
     current_speed: Optional[float] = None
     speed_coefficient: Optional[float] = None
     speed: Optional[float] = Field(None, description="Direct speed override in km/h")
+    base_rate: Optional[float] = None
+    current_rate: Optional[float] = None
+    rate: Optional[float] = Field(None, description="Direct routing rate override (weight = length_m / rate)")
 
 
 class DisruptionWebhookPayload(BaseModel):
@@ -60,8 +64,9 @@ class DisruptionWebhookPayload(BaseModel):
 @router.post("/webhook")
 async def receive_disruption_webhook(payload: DisruptionWebhookPayload) -> dict:
     """
-    Receive all segments where speed coefficient is not 1 (current_speed < base_speed),
-    write them into data/processed/segment_weights.csv, trigger osrm-customize,
+    Receive segment speed & rate updates (either delta disrupted segments or
+    restored baseline segments), write 4-column (from_node, to_node, speed, rate)
+    headerless CSV to data/processed/segment_weights.csv, trigger osrm-customize,
     and return an OK response.
     """
     try:
@@ -69,26 +74,34 @@ async def receive_disruption_webhook(payload: DisruptionWebhookPayload) -> dict:
 
         rows = []
         for s in payload.segments:
-            # Determine the speed to use (prefer explicitly passed speed, else current_speed)
+            # 1. Determine speed (km/h -> edge duration = length_m / (speed / 3.6))
             spd = s.speed if s.speed is not None else s.current_speed
             if spd is None:
-                spd = OSRM_MIN_SPEED
-            # Clamp to minimum 1.0 km/h for OSRM internals
+                spd = s.base_speed if s.base_speed is not None else OSRM_MIN_SPEED
             spd_clamped = round(max(OSRM_MIN_SPEED, float(spd)), 3)
+
+            # 2. Determine rate (routing weight = length_m / rate)
+            rt = s.rate if s.rate is not None else s.current_rate
+            if rt is None:
+                if s.base_rate is not None and s.base_speed and s.base_speed > 0:
+                    rt = float(s.base_rate) * (spd_clamped / float(s.base_speed))
+                else:
+                    rt = spd_clamped / 3.6
+            rt_clamped = round(max(OSRM_MIN_RATE, float(rt)), 4)
+
             rows.append({
                 "from_node": int(s.from_node),
                 "to_node": int(s.to_node),
                 "speed": spd_clamped,
+                "rate": rt_clamped,
             })
 
-        df = pd.DataFrame(rows, columns=["from_node", "to_node", "speed"])
+        df = pd.DataFrame(rows, columns=["from_node", "to_node", "speed", "rate"])
         # header=False — osrm-customize's --segment-speed-file parser
-        # (csv_file_parser.hpp) expects bare from_node,to_node,speed rows and
-        # rejects a header row as "malformed on line 1", which failed
-        # osrm-customize on every real disruption webhook once the Docker
-        # access/path issues above were fixed.
+        # (csv_file_parser.hpp) expects bare from_node,to_node,speed,rate rows
+        # and rejects a header row as "malformed on line 1".
         df.to_csv(WEIGHTS_CSV_PATH, index=False, header=False)
-        log.info("Written %d segment speeds to %s", len(df), WEIGHTS_CSV_PATH)
+        log.info("Written %d 4-column segment weights (from_node,to_node,speed,rate) to %s", len(df), WEIGHTS_CSV_PATH)
 
         # Trigger OSRM customization script if available
         trigger_script = REPO_ROOT / "pipeline" / "trigger_customize.py"

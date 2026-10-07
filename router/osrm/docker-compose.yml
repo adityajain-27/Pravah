@@ -31,7 +31,7 @@ services:
     profiles: ["tools"]
 
   # ─────────────────────────────────────────────────────────────────────────
-  # osrm-customize: baseline customize without speed overrides
+  # osrm-customize: baseline customize with segment-level (base_speed, base_rate)
   # Run after partition:
   #   docker compose run --rm osrm-customize
   # ─────────────────────────────────────────────────────────────────────────
@@ -39,7 +39,18 @@ services:
     image: ghcr.io/project-osrm/osrm-backend:latest
     volumes:
       - ../data/processed:/processed
-    command: osrm-customize /processed/ner_tagged.osrm
+    command: >
+      bash -c '
+        ARGS="";
+        for f in /processed/segment_weights_part*.csv; do
+          if [ -s "$$f" ]; then ARGS="$$ARGS --segment-speed-file $$f"; fi;
+        done;
+        if [ -z "$$ARGS" ] && [ -s /processed/segment_weights.csv ]; then
+          ARGS="--segment-speed-file /processed/segment_weights.csv";
+        fi;
+        echo "Running: osrm-customize $$ARGS /processed/ner_tagged.osrm";
+        osrm-customize $$ARGS /processed/ner_tagged.osrm
+      '
     profiles: ["tools"]
 
   # ─────────────────────────────────────────────────────────────────────────
