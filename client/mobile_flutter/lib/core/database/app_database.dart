@@ -88,6 +88,20 @@ class AppDatabase extends _$AppDatabase {
 
   Stream<int> watchQueuedReportCount() =>
       select(pendingFieldReports).watch().map((rows) => rows.length);
+
+  /// Wipes both offline queues — used when a different person signs in, so
+  /// one account's unsent reports/pings are never sent under another's token.
+  Future<void> clearQueues() async {
+    await delete(pendingFieldReports).go();
+    await delete(pendingGpsPings).go();
+  }
+
+  /// Pings older than [cutoff] are useless for live tracking.
+  Future<void> dropPingsOlderThan(DateTime cutoff) =>
+      (delete(pendingGpsPings)..where((t) => t.ts.isSmallerThanValue(cutoff))).go();
+
+  Stream<List<QueuedFieldReport>> watchQueuedReports() =>
+      (select(pendingFieldReports)..orderBy([(t) => OrderingTerm.desc(t.queuedAt)])).watch();
 }
 
 LazyDatabase _openConnection() {

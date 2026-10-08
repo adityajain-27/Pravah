@@ -41,6 +41,7 @@ const kFieldReportTypes = <String>[
   'road_damage',
   'bridge_damage',
   'congestion',
+  'other',
 ];
 
 /// Local asset photo representing each report type, for the image-card
@@ -81,6 +82,8 @@ class FieldReport {
   final List<String> photoKeys;
   final DateTime capturedAt;
   final DateTime? createdAt;
+  final String? reviewNote;
+  final DateTime? reviewedAt;
 
   const FieldReport({
     required this.id,
@@ -98,6 +101,8 @@ class FieldReport {
     this.note,
     this.photoKeys = const [],
     this.createdAt,
+    this.reviewNote,
+    this.reviewedAt,
   });
 
   factory FieldReport.fromJson(Map<String, dynamic> json) {
@@ -118,6 +123,8 @@ class FieldReport {
       photoKeys: (json['photo_keys'] as List?)?.whereType<String>().toList() ?? const [],
       capturedAt: DateTime.tryParse((json['captured_at'] as String?) ?? '') ?? DateTime.now(),
       createdAt: json['created_at'] != null ? DateTime.tryParse(json['created_at'] as String) : null,
+      reviewNote: json['review_note'] as String?,
+      reviewedAt: json['reviewed_at'] != null ? DateTime.tryParse(json['reviewed_at'] as String) : null,
     );
   }
 }
