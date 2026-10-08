@@ -70,14 +70,21 @@ export async function findSegmentById(segment_id) {
            s.max_height_m::float8 AS max_height_m,
            s.max_weight_t::float8 AS max_weight_t,
            s.bridge_load_rating_t::float8 AS bridge_load_rating_t,
-           s.avg_slope::float8 AS avg_slope,
-           s.practical_speed_kmh::float8 AS practical_speed_kmh,
+           s.base_speed::float8 AS base_speed,
+           s.current_speed::float8 AS current_speed,
+           s.base_rate::float8 AS base_rate,
+           s.current_rate::float8 AS current_rate,
+           s.base_speed::float8 AS practical_speed_kmh,
+           sf.avg_slope::float8 AS avg_slope,
+           sf.disaster_proneness::float8 AS disaster_proneness,
+           sf.ease_of_rerouting::float8 AS ease_of_rerouting,
            st.status,
            st.confidence::float8 AS confidence,
            st.predicted_risk_24h::float8 AS predicted_risk_24h,
            st.updated_at AS state_updated_at
       FROM road_segments s
       LEFT JOIN segment_state st USING (segment_id)
+      LEFT JOIN segment_features sf USING (segment_id)
      WHERE s.segment_id = ${segment_id}
      LIMIT 1
   `;

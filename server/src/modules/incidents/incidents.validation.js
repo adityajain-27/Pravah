@@ -37,7 +37,9 @@ export const createDisruptionSchema = z
         }),
       ])
       .optional(),
-    type: z.enum(["landslide"]).default("landslide"),
+    type: z
+      .enum(["landslide", "flood", "construction", "traffic", ...DISRUPTION_TYPES])
+      .default("landslide"),
     severity: z.enum(["unknown", "low", "medium", "high", "critical"]).default("critical"),
     buffer_km: z.coerce.number().positive().default(1),
     buffer_m: z.coerce.number().positive().optional(),

@@ -457,29 +457,60 @@ export async function createTypeADisruption(
 }
 
 /**
- * Sets current_speed of specified segments directly to 1.0 km/h in road_segments.
+ * Applies disruption speed & rate updates to specified segments in road_segments:
+ * - Blockage (landslide, flood, construction): current_speed = 1.0 km/h, current_rate = 0.01
+ * - Traffic (traffic): current_speed = 70% of current_speed, current_rate = 80% of current_rate (20% reduction)
  */
-export async function setSegmentSpeedsToOne(tx, segmentIds) {
+export async function applyDisruptionToSegments(tx, segmentIds, { isTraffic = false } = {}) {
   if (!segmentIds || !segmentIds.length) return [];
   const segBigInts = segmentIds.map((id) => BigInt(id));
 
-  const rows = await tx.$queryRaw`
+  if (isTraffic) {
+    return tx.$queryRaw`
+      UPDATE road_segments
+         SET base_speed    = COALESCE(base_speed, 30.0),
+             base_rate     = COALESCE(base_rate, ROUND((COALESCE(base_speed, 30.0) / 3.6)::numeric, 4)),
+             current_speed = GREATEST(1.0, ROUND((COALESCE(current_speed, base_speed, 30.0) * 0.70)::numeric, 2)),
+             current_rate  = GREATEST(0.01, ROUND((COALESCE(current_rate, base_rate, COALESCE(base_speed, 30.0) / 3.6) * 0.80)::numeric, 4))
+       WHERE segment_id = ANY(${segBigInts}::bigint[])
+      RETURNING segment_id::text AS segment_id,
+                source_node::text AS source_node,
+                target_node::text AS target_node,
+                base_speed::float8 AS base_speed,
+                current_speed::float8 AS current_speed,
+                base_rate::float8 AS base_rate,
+                current_rate::float8 AS current_rate;
+    `;
+  }
+
+  return tx.$queryRaw`
     UPDATE road_segments
-       SET base_speed = COALESCE(base_speed, practical_speed_kmh, 30.0),
-           current_speed = 1.0
+       SET base_speed    = COALESCE(base_speed, 30.0),
+           base_rate     = COALESCE(base_rate, ROUND((COALESCE(base_speed, 30.0) / 3.6)::numeric, 4)),
+           current_speed = 1.0,
+           current_rate  = 0.01
      WHERE segment_id = ANY(${segBigInts}::bigint[])
     RETURNING segment_id::text AS segment_id,
               source_node::text AS source_node,
               target_node::text AS target_node,
               base_speed::float8 AS base_speed,
-              current_speed::float8 AS current_speed;
+              current_speed::float8 AS current_speed,
+              base_rate::float8 AS base_rate,
+              current_rate::float8 AS current_rate;
   `;
-  return rows;
 }
 
 /**
- * Deletes a disruption and resets its affected segments' current_speed back to base_speed
- * (and segment_state back to 'open'), excluding any segments still held by another active disruption.
+ * Sets current_speed of specified segments directly to 1.0 km/h and current_rate to 0.01 in road_segments.
+ */
+export async function setSegmentSpeedsToOne(tx, segmentIds) {
+  return applyDisruptionToSegments(tx, segmentIds, { isTraffic: false });
+}
+
+/**
+ * Deletes a disruption and resets its affected segments' current_speed and current_rate
+ * back to base_speed and base_rate (and segment_state back to 'open'), excluding any
+ * segments still held by another active disruption.
  */
 export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
   const existingRows = await tx.$queryRaw`
@@ -511,11 +542,14 @@ export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
   if (segsToRestore.length > 0) {
     restoredSegments = await tx.$queryRaw`
       UPDATE road_segments
-         SET current_speed = COALESCE(base_speed, practical_speed_kmh, 30.0)
+         SET current_speed = COALESCE(base_speed, 30.0),
+             current_rate  = COALESCE(base_rate, ROUND((COALESCE(base_speed, 30.0) / 3.6)::numeric, 4))
        WHERE segment_id = ANY(${segsToRestore}::bigint[])
       RETURNING segment_id::text AS segment_id,
                 base_speed::float8 AS base_speed,
-                current_speed::float8 AS current_speed;
+                current_speed::float8 AS current_speed,
+                base_rate::float8 AS base_rate,
+                current_rate::float8 AS current_rate;
     `;
 
     await tx.$executeRaw`
@@ -550,10 +584,10 @@ export async function deleteDisruptionAndRestoreSegments(tx, disruption_id) {
 }
 
 /**
- * Bulk deletes ALL disruptions, resets all slowed road_segments back to base_speed,
+ * Bulk deletes ALL disruptions, resets all slowed road_segments back to base_speed & base_rate,
  * and resets all segment_state rows back to 'open'.
  * Also returns all segment IDs that were either slowed in road_segments or listed in
- * disruptions.affected_segment_ids so OSRM can explicitly restore their base_speed in .osrm.ebg.
+ * disruptions.affected_segment_ids so OSRM can explicitly restore their baseline in .osrm.ebg.
  */
 export async function deleteAllDisruptionsAndRestoreSegments(tx) {
   const countRow = await tx.$queryRaw`
@@ -569,10 +603,10 @@ export async function deleteAllDisruptionsAndRestoreSegments(tx) {
 
   const restoredSegments = await tx.$queryRaw`
     UPDATE road_segments
-       SET current_speed = COALESCE(base_speed, practical_speed_kmh, 30.0)
-     WHERE current_speed IS NOT NULL
-       AND base_speed IS NOT NULL
-       AND current_speed < base_speed
+       SET current_speed = COALESCE(base_speed, 30.0),
+           current_rate  = COALESCE(base_rate, ROUND((COALESCE(base_speed, 30.0) / 3.6)::numeric, 4))
+     WHERE (current_speed IS NOT NULL AND base_speed IS NOT NULL AND current_speed < base_speed)
+        OR (current_rate IS NOT NULL AND base_rate IS NOT NULL AND current_rate < base_rate)
     RETURNING segment_id::text AS segment_id
   `;
 
@@ -613,11 +647,9 @@ export async function deleteAllDisruptionsAndRestoreSegments(tx) {
 }
 
 /**
- * Emits directed OSRM edges (forward + reverse for non-oneway) for a specific list
- * of segment IDs using their current_speed (or base_speed when restored).
- * Required when deleting disruptions because osrm-customize mutates .osrm.ebg in-place:
- * omitting a previously-slowed edge leaves it stuck at 1.0 km/h in OSRM unless its
- * restored base_speed is explicitly sent in segment_weights.csv.
+ * Emits directed 4-column OSRM edges (forward + reverse for non-oneway) for a specific list
+ * of segment IDs using their current_speed and current_rate (or base_speed and base_rate when restored).
+ * Expands every segment into consecutive (from_node, to_node) vertex pairs from segment_osm_nodes.
  */
 export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = []) {
   if (!segmentIds || !segmentIds.length) return [];
@@ -628,10 +660,13 @@ export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = [
            COALESCE(s.oneway, 'no') AS oneway,
            LAG(n.osm_node_id) OVER (PARTITION BY n.segment_id ORDER BY n.seq)::text AS from_node,
            n.osm_node_id::text AS to_node,
-           COALESCE(s.base_speed, s.practical_speed_kmh, 30.0)::float8 AS base_speed,
-           COALESCE(s.current_speed, s.base_speed, s.practical_speed_kmh, 30.0)::float8 AS current_speed,
+           COALESCE(s.base_speed, 30.0)::float8 AS base_speed,
+           COALESCE(s.current_speed, s.base_speed, 30.0)::float8 AS current_speed,
            ROUND((COALESCE(s.current_speed, s.base_speed, 30.0) / NULLIF(COALESCE(s.base_speed, 30.0), 0))::numeric, 4)::float8 AS speed_coefficient,
-           GREATEST(1.0, ROUND(COALESCE(s.current_speed, s.base_speed, 30.0)::numeric, 2))::float8 AS speed
+           GREATEST(1.0, ROUND(COALESCE(s.current_speed, s.base_speed, 30.0)::numeric, 2))::float8 AS speed,
+           COALESCE(s.base_rate, ROUND((COALESCE(s.base_speed, 30.0) / 3.6)::numeric, 4))::float8 AS base_rate,
+           COALESCE(s.current_rate, s.base_rate, ROUND((COALESCE(s.current_speed, s.base_speed, 30.0) / 3.6)::numeric, 4))::float8 AS current_rate,
+           GREATEST(0.01, ROUND(COALESCE(s.current_rate, s.base_rate, COALESCE(s.current_speed, s.base_speed, 30.0) / 3.6)::numeric, 4))::float8 AS rate
       FROM road_segments s
       JOIN segment_osm_nodes n ON n.segment_id = s.segment_id
      WHERE s.segment_id = ANY(${segBigInts}::bigint[])
@@ -654,6 +689,9 @@ export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = [
         current_speed: r.current_speed,
         speed_coefficient: r.speed_coefficient,
         speed: r.speed,
+        base_rate: r.base_rate,
+        current_rate: r.current_rate,
+        rate: r.rate,
       });
     }
 
@@ -669,6 +707,9 @@ export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = [
           current_speed: r.current_speed,
           speed_coefficient: r.speed_coefficient,
           speed: r.speed,
+          base_rate: r.base_rate,
+          current_rate: r.current_rate,
+          rate: r.rate,
         });
       }
     }
@@ -679,7 +720,7 @@ export async function findDirectedEdgesForSegmentIds(db = prisma, segmentIds = [
 }
 
 /**
- * Reduces current_speed of specified segments to a fraction (e.g. 0.007 for 0.7%) of base_speed.
+ * Reduces current_speed and current_rate of specified segments by a factor.
  */
 export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
   if (!segmentIds || !segmentIds.length) return [];
@@ -687,26 +728,25 @@ export async function reduceSegmentSpeeds(tx, segmentIds, speedFactor = 0.007) {
 
   const rows = await tx.$queryRaw`
     UPDATE road_segments
-       SET base_speed = COALESCE(base_speed, practical_speed_kmh, 30.0),
-           current_speed = GREATEST(0.10, ROUND(COALESCE(base_speed, practical_speed_kmh, 30.0) * ${speedFactor}, 2))
+       SET base_speed    = COALESCE(base_speed, 30.0),
+           base_rate     = COALESCE(base_rate, ROUND((COALESCE(base_speed, 30.0) / 3.6)::numeric, 4)),
+           current_speed = GREATEST(1.0, ROUND(COALESCE(base_speed, 30.0) * ${speedFactor}, 2)),
+           current_rate  = GREATEST(0.01, ROUND(COALESCE(base_rate, COALESCE(base_speed, 30.0) / 3.6) * ${speedFactor}, 4))
      WHERE segment_id = ANY(${segBigInts}::bigint[])
     RETURNING segment_id::text AS segment_id,
               source_node::text AS source_node,
               target_node::text AS target_node,
               base_speed::float8 AS base_speed,
-              current_speed::float8 AS current_speed;
+              current_speed::float8 AS current_speed,
+              base_rate::float8 AS base_rate,
+              current_rate::float8 AS current_rate;
   `;
   return rows;
 }
 
 /**
- * Queries all segments in the network where the speed coefficient is not 1
- * (current_speed < base_speed) — one row per REAL OSRM graph edge, not per
- * road_segments row.
- *
- * Emits both forward (from_node -> to_node) and reverse (to_node -> from_node)
- * directed OSRM edges for non-oneway segments so OSRM penalizes both directions
- * of travel along a disrupted corridor.
+ * Queries all segments in the network where current_speed < base_speed or current_rate < base_rate,
+ * emitting consecutive (from_node, to_node, speed, rate) directed edges from segment_osm_nodes.
  */
 export async function findAllNonUnitSpeedSegments(db = prisma) {
   const rows = await db.$queryRaw`
@@ -717,12 +757,14 @@ export async function findAllNonUnitSpeedSegments(db = prisma) {
            s.base_speed::float8 AS base_speed,
            s.current_speed::float8 AS current_speed,
            ROUND((s.current_speed / NULLIF(s.base_speed, 0))::numeric, 4)::float8 AS speed_coefficient,
-           GREATEST(1.0, ROUND(s.current_speed::numeric, 2))::float8 AS speed
+           GREATEST(1.0, ROUND(s.current_speed::numeric, 2))::float8 AS speed,
+           COALESCE(s.base_rate, ROUND((s.base_speed / 3.6)::numeric, 4))::float8 AS base_rate,
+           COALESCE(s.current_rate, s.base_rate, ROUND((s.current_speed / 3.6)::numeric, 4))::float8 AS current_rate,
+           GREATEST(0.01, ROUND(COALESCE(s.current_rate, s.base_rate, s.current_speed / 3.6)::numeric, 4))::float8 AS rate
       FROM road_segments s
       JOIN segment_osm_nodes n ON n.segment_id = s.segment_id
-     WHERE s.current_speed IS NOT NULL
-       AND s.base_speed IS NOT NULL
-       AND s.current_speed < s.base_speed
+     WHERE (s.current_speed IS NOT NULL AND s.base_speed IS NOT NULL AND s.current_speed < s.base_speed)
+        OR (s.current_rate IS NOT NULL AND s.base_rate IS NOT NULL AND s.current_rate < s.base_rate)
   `;
 
   const seenPairs = new Set();
@@ -742,6 +784,9 @@ export async function findAllNonUnitSpeedSegments(db = prisma) {
         current_speed: r.current_speed,
         speed_coefficient: r.speed_coefficient,
         speed: r.speed,
+        base_rate: r.base_rate,
+        current_rate: r.current_rate,
+        rate: r.rate,
       });
     }
 
@@ -758,6 +803,9 @@ export async function findAllNonUnitSpeedSegments(db = prisma) {
           current_speed: r.current_speed,
           speed_coefficient: r.speed_coefficient,
           speed: r.speed,
+          base_rate: r.base_rate,
+          current_rate: r.current_rate,
+          rate: r.rate,
         });
       }
     }

@@ -15,8 +15,11 @@ import { emitToUser, emitRerouteBatchComplete } from "../../integrations/websock
 function present(row) {
   if (!row) return row;
   const { geom, geom_centroid, affected_segment_ids, ...rest } = row;
+  const uiType = row.confidence_breakdown?.ui_type;
   return {
     ...rest,
+    type: uiType || row.type,
+    db_type: row.type,
     geom: geom ? JSON.parse(geom) : null,
     // Point for a marker to sit on, regardless of whether geom itself is a
     // Point (report-originated) or a Polygon buffer (map-click/manual) —
@@ -572,11 +575,60 @@ export async function rerouteTrucksNearDisruption(
 }
 
 /**
+ * Maps UI disruption type ('landslide' | 'flood' | 'construction' | 'traffic')
+ * to the PostgreSQL DisruptionOrReportType enum and speed/rate rules.
+ */
+function resolveDisruptionTypeConfig(rawType) {
+  const normalized = String(rawType || "landslide").trim().toLowerCase();
+  if (normalized === "traffic" || normalized === "congestion" || normalized === "traffic_disruption") {
+    return {
+      uiType: "traffic",
+      dbType: "traffic_disruption",
+      severity: "high",
+      segmentStatus: "heavy_avoid",
+      isTraffic: true,
+      speedDescription: "70% of current speed (30% reduction), rate reduced by 20% (80% of current rate)",
+    };
+  }
+  if (normalized === "construction" || normalized === "road_blockage" || normalized === "road_damage") {
+    return {
+      uiType: normalized === "construction" ? "construction" : normalized,
+      dbType: normalized === "construction" ? "road_blockage" : normalized,
+      severity: "critical",
+      segmentStatus: "impassable",
+      isTraffic: false,
+      speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
+    };
+  }
+  if (normalized === "flood") {
+    return {
+      uiType: "flood",
+      dbType: "flood",
+      severity: "critical",
+      segmentStatus: "impassable",
+      isTraffic: false,
+      speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
+    };
+  }
+  return {
+    uiType: "landslide",
+    dbType: "landslide",
+    severity: "critical",
+    segmentStatus: "impassable",
+    isTraffic: false,
+    speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
+  };
+}
+
+/**
  * Handles Type-A (segment-specific) disruption creation from the web dashboard:
  * 1. Uses FRP regex + PostGIS gazetteer logic in Express to extract highway + landmarks
  *    (e.g. "Landslide on NH-13 between Bomdila and Dirang") and resolve segment coordinates.
- * 2. Sets current_speed = 1.0 km/h and status = 'impassable' on those specific corridor segments in DB.
- * 3. Sends customization webhook to OSRM router containing all segments where current_speed < base_speed.
+ * 2. Updates current_speed & current_rate on those specific corridor segments in DB:
+ *    - landslide / flood / construction -> current_speed = 1.0 km/h, current_rate = 0.01 (status = 'impassable')
+ *    - traffic                          -> current_speed = 0.70 * current_speed, current_rate = 0.80 * current_rate (status = 'heavy_avoid')
+ * 3. Sends incremental 4-column (from_node, to_node, speed, rate) customization webhook to OSRM router
+ *    containing the newly disrupted segments' consecutive vertex pairs from segment_osm_nodes.
  * 4. Prints step-by-step terminal logs confirming when OSRM customization has completed.
  */
 export async function createDisruptionAndRerouteTrucks(dto, requester) {
@@ -588,11 +640,12 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   };
 
   const inputText = (dto.text || dto.description || dto.title || "").trim();
-  const type = "landslide";
-  const severity = "critical";
+  const typeCfg = resolveDisruptionTypeConfig(dto.type);
+  const severity = dto.severity || typeCfg.severity;
 
   logStep("================================================================================");
   logStep(`[DISRUPTION PIPELINE] 1. EXTRACTING LOCATION (FRP REGEX + GAZETTEER)`);
+  logStep(`  -> Selected Type: ${typeCfg.uiType.toUpperCase()} (DB enum: ${typeCfg.dbType}) | Rule: ${typeCfg.speedDescription}`);
   logStep(`  -> Input Text: "${inputText}"`);
 
   const corridorSpec = extractCorridorSpec(inputText, {
@@ -603,7 +656,7 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
 
   if (!corridorSpec || (!corridorSpec.landmark_a && !corridorSpec.highway_ref)) {
     throw AppError.badRequest(
-      `Could not extract corridor/landmarks from "${inputText}". Expected format like: "Landslide on NH-13 between Bomdila and Dirang"`,
+      `Could not extract corridor/landmarks from "${inputText}". Try formats like: "Landslide on NH-13 between Bomdila and Dirang", "Flood from Guwahati to Nagaon on NH-27", or "Traffic on NH-6 near Nongpoh"`,
     );
   }
 
@@ -667,14 +720,19 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   }
   const impactedNodes = Array.from(nodeSet);
 
-  // Create Type-A disruption in DB and set segment speeds to 1.0 km/h
+  // Create Type-A disruption in DB and update segment speeds & rates
   const { disruption, updatedSegments } = await prisma.$transaction(
     async (tx) => {
-      const updated = await repo.setSegmentSpeedsToOne(tx, impactedSegmentIds);
-      await repo.bulkUpsertSegmentState(tx, impactedSegmentIds, { status: "impassable", confidence: 0.95 });
+      const updated = await repo.applyDisruptionToSegments(tx, impactedSegmentIds, {
+        isTraffic: typeCfg.isTraffic,
+      });
+      await repo.bulkUpsertSegmentState(tx, impactedSegmentIds, {
+        status: typeCfg.segmentStatus,
+        confidence: 0.95,
+      });
 
       const disRow = await repo.createTypeADisruption(tx, {
-        type,
+        type: typeCfg.dbType,
         severity,
         title: inputText,
         description: inputText,
@@ -684,11 +742,15 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
         breakdown: {
           source: "dashboard_type_a_corridor",
           corridor_type: "TYPE_A",
+          ui_type: typeCfg.uiType,
           resolution_mode: resolutionMode,
           highway_ref: corridorSpec.highway_ref,
           landmark_a: corridorSpec.landmark_a ? { name: corridorSpec.landmark_a, ...ptA } : null,
           landmark_b: corridorSpec.landmark_b ? { name: corridorSpec.landmark_b, ...ptB } : null,
-          target_speed_kmh: 1.0,
+          target_speed_kmh: typeCfg.isTraffic ? null : 1.0,
+          target_rate: typeCfg.isTraffic ? null : 0.01,
+          speed_multiplier: typeCfg.isTraffic ? 0.7 : null,
+          rate_multiplier: typeCfg.isTraffic ? 0.8 : null,
           reported_by: requester?.id ?? null,
         },
       });
@@ -698,19 +760,19 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
     { timeout: 30000, maxWait: 10000 },
   );
 
-  logStep(`[DISRUPTION PIPELINE] 3. DB SPEED UPDATE COMMITTED`);
+  logStep(`[DISRUPTION PIPELINE] 3. DB SPEED & RATE UPDATE COMMITTED`);
   logStep(
-    `  -> Disruption #${disruption.disruption_id} created (Type-A linear corridor, ${updatedSegments.length} segments set to current_speed = 1.0 km/h, status = impassable)`,
+    `  -> Disruption #${disruption.disruption_id} created (${typeCfg.uiType}, ${updatedSegments.length} segments updated: ${typeCfg.speedDescription}, status = ${typeCfg.segmentStatus})`,
   );
 
-  // 4. Query all segments where current_speed < base_speed and send OSRM customization webhook
-  const nonUnitSegments = await repo.findAllNonUnitSpeedSegments(prisma);
-  logStep(`[DISRUPTION PIPELINE] 4. SENDING CUSTOMIZATION REQUEST TO OSRM ROUTER`);
-  logStep(`  -> Total non-unit directed OSRM edges (from_node -> to_node @ 1.0 km/h): ${nonUnitSegments.length}`);
+  // 4. Query only the newly disrupted segments' directed OSRM edges (osrm-customize mutates .osrm.ebg in-place)
+  const deltaEdges = await repo.findDirectedEdgesForSegmentIds(prisma, impactedSegmentIds);
+  logStep(`[DISRUPTION PIPELINE] 4. SENDING 4-COLUMN DELTA CUSTOMIZATION REQUEST TO OSRM ROUTER`);
+  logStep(`  -> Directed OSRM edges (from_node, to_node, speed, rate) for this disruption: ${deltaEdges.length}`);
 
   const webhookPayload = {
     disruption_id: disruption.disruption_id,
-    segments: nonUnitSegments.map((s) => ({
+    segments: deltaEdges.map((s) => ({
       segment_id: s.segment_id,
       from_node: s.from_node,
       to_node: s.to_node,
@@ -718,6 +780,9 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
       current_speed: s.current_speed,
       speed_coefficient: s.speed_coefficient,
       speed: s.speed,
+      base_rate: s.base_rate,
+      current_rate: s.current_rate,
+      rate: s.rate,
     })),
   };
 
@@ -729,7 +794,7 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
     logStep(
       `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
     );
-    logStep(`  -> READY TO ROUTE: OSRM graph has been hot-swapped with the 1.0 km/h disruption weights!`);
+    logStep(`  -> READY TO ROUTE: OSRM graph has been hot-swapped with updated (speed, rate) weights!`);
   } else {
     logStep(`[DISRUPTION PIPELINE] ⚠️ 5. OSRM CUSTOMIZATION WARNING / FAILED`);
     logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
@@ -743,7 +808,7 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
     lat: centerPoint.lat,
     bufferM: 1000,
     segmentIds: impactedSegmentIds,
-    disruptionType: disruption.type,
+    disruptionType: typeCfg.uiType,
   })
     .then((result) => {
       emitRerouteBatchComplete(disruption.disruption_id, result, disruption.zone_id);
@@ -767,13 +832,16 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
     impacted_segment_ids: impactedSegmentIds,
     impacted_node_ids: impactedNodes,
     speed_reduction: {
-      target_speed_kmh: 1.0,
-      description: "1.0 km/h (Type-A corridor blockage)",
+      target_speed_kmh: typeCfg.isTraffic ? null : 1.0,
+      target_rate: typeCfg.isTraffic ? null : 0.01,
+      speed_multiplier: typeCfg.isTraffic ? 0.7 : null,
+      rate_multiplier: typeCfg.isTraffic ? 0.8 : null,
+      description: typeCfg.speedDescription,
     },
     osrm_webhook: {
       sent: true,
       customized,
-      synced_segments_count: nonUnitSegments.length,
+      synced_segments_count: deltaEdges.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
     pipeline_logs: pipelineLogs,
@@ -782,8 +850,8 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
 }
 
 /**
- * Deletes a disruption, resets its segments' current_speed back to base_speed in DB,
- * and triggers OSRM customization so the router restores baseline speeds.
+ * Deletes a disruption, resets its segments' current_speed & current_rate back to
+ * base_speed & base_rate in DB, and triggers OSRM customization with those restored edges.
  */
 export async function deleteDisruption(disruption_id) {
   const pipelineLogs = [];
@@ -794,7 +862,7 @@ export async function deleteDisruption(disruption_id) {
   };
 
   logStep("================================================================================");
-  logStep(`[DISRUPTION PIPELINE] 1. DELETING DISRUPTION #${disruption_id} & RESTORING BASE SPEEDS`);
+  logStep(`[DISRUPTION PIPELINE] 1. DELETING DISRUPTION #${disruption_id} & RESTORING BASE SPEEDS & RATES`);
 
   const restored = await prisma.$transaction(
     async (tx) => {
@@ -808,35 +876,21 @@ export async function deleteDisruption(disruption_id) {
   }
 
   logStep(
-    `  -> Deleted Disruption #${disruption_id} and restored ${restored.restored_segments_count} segments to base_speed (status = open)`,
+    `  -> Deleted Disruption #${disruption_id} and restored ${restored.restored_segments_count} segments to (base_speed, base_rate) (status = open)`,
   );
 
-  // Because osrm-customize mutates .osrm.ebg in-place, simply omitting the deleted
-  // disruption's segments from segment_weights.csv leaves them stuck at 1.0 km/h on disk.
-  // We must explicitly send the restored edges (at their base_speed) alongside any
-  // remaining active disrupted edges so OSRM overwrites them back to normal speed.
-  const [nonUnitSegments, restoredEdges] = await Promise.all([
-    repo.findAllNonUnitSpeedSegments(prisma),
-    repo.findDirectedEdgesForSegmentIds(prisma, restored.restored_segment_ids),
-  ]);
-
-  const combinedMap = new Map();
-  for (const e of restoredEdges) {
-    combinedMap.set(`${e.from_node}->${e.to_node}`, e);
-  }
-  for (const e of nonUnitSegments) {
-    combinedMap.set(`${e.from_node}->${e.to_node}`, e);
-  }
-  const combinedSegments = Array.from(combinedMap.values());
+  // Because osrm-customize mutates .osrm.ebg in-place, we only need to send the
+  // restored edges at their (base_speed, base_rate) so OSRM overwrites them back to baseline.
+  const restoredEdges = await repo.findDirectedEdgesForSegmentIds(prisma, restored.restored_segment_ids);
 
   logStep(`[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION AFTER DELETION`);
   logStep(
-    `  -> Restored directed OSRM edges (at base_speed): ${restoredEdges.length} | Remaining disrupted edges: ${nonUnitSegments.length}`,
+    `  -> Restored directed OSRM edges (at base_speed & base_rate): ${restoredEdges.length}`,
   );
 
   const webhookPayload = {
     disruption_id,
-    segments: combinedSegments.map((s) => ({
+    segments: restoredEdges.map((s) => ({
       segment_id: s.segment_id,
       from_node: s.from_node,
       to_node: s.to_node,
@@ -844,6 +898,9 @@ export async function deleteDisruption(disruption_id) {
       current_speed: s.current_speed,
       speed_coefficient: s.speed_coefficient,
       speed: s.speed,
+      base_rate: s.base_rate,
+      current_rate: s.current_rate,
+      rate: s.rate,
     })),
   };
 
@@ -855,7 +912,7 @@ export async function deleteDisruption(disruption_id) {
     logStep(
       `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
     );
-    logStep(`  -> READY TO ROUTE: Restored speeds are now live in OSRM!`);
+    logStep(`  -> READY TO ROUTE: Restored baseline speeds & rates are now live in OSRM!`);
   } else {
     logStep(`[DISRUPTION PIPELINE] ⚠️ 3. OSRM CUSTOMIZATION WARNING / FAILED AFTER DELETION`);
     logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);
@@ -867,7 +924,7 @@ export async function deleteDisruption(disruption_id) {
     osrm_webhook: {
       sent: true,
       customized,
-      synced_segments_count: combinedSegments.length,
+      synced_segments_count: restoredEdges.length,
       response: webhookRes.data || { status: webhookRes.ok ? "ok" : "warning", error: webhookRes.error },
     },
     pipeline_logs: pipelineLogs,
@@ -875,9 +932,9 @@ export async function deleteDisruption(disruption_id) {
 }
 
 /**
- * Bulk deletes ALL disruptions, resets all road segment speeds to base_speed in DB,
- * and triggers a single OSRM customization with all restored segments' base_speed values
- * so OSRM's in-place .osrm.ebg graph restores baseline speeds on every previously-slowed edge.
+ * Bulk deletes ALL disruptions, resets all road segment speeds & rates to base_speed & base_rate in DB,
+ * and triggers a single OSRM customization with all restored segments' (base_speed, base_rate) values
+ * so OSRM's in-place .osrm.ebg graph restores baseline weights on every previously-slowed edge.
  */
 export async function deleteAllDisruptions() {
   const pipelineLogs = [];
@@ -888,7 +945,7 @@ export async function deleteAllDisruptions() {
   };
 
   logStep("================================================================================");
-  logStep(`[DISRUPTION PIPELINE] 1. BULK DELETING ALL DISRUPTIONS & RESTORING ALL BASE SPEEDS`);
+  logStep(`[DISRUPTION PIPELINE] 1. BULK DELETING ALL DISRUPTIONS & RESTORING ALL BASE SPEEDS & RATES`);
 
   const restored = await prisma.$transaction(
     async (tx) => {
@@ -898,12 +955,12 @@ export async function deleteAllDisruptions() {
   );
 
   logStep(
-    `  -> Deleted ${restored.deleted_disruptions_count} disruptions and restored ${restored.restored_segments_count} road segments to base_speed (status = open)`,
+    `  -> Deleted ${restored.deleted_disruptions_count} disruptions and restored ${restored.restored_segments_count} road segments to (base_speed, base_rate) (status = open)`,
   );
 
   const restoredEdges = await repo.findDirectedEdgesForSegmentIds(prisma, restored.restored_segment_ids);
   logStep(
-    `[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (${restoredEdges.length} RESTORED DIRECTED EDGES AT BASE_SPEED)`,
+    `[DISRUPTION PIPELINE] 2. RE-RUNNING OSRM CUSTOMIZATION (${restoredEdges.length} RESTORED DIRECTED EDGES AT BASE_SPEED & BASE_RATE)`,
   );
 
   const webhookRes = await osrmClient.sendDisruptionWebhook({
@@ -916,6 +973,9 @@ export async function deleteAllDisruptions() {
       current_speed: s.current_speed,
       speed_coefficient: s.speed_coefficient,
       speed: s.speed,
+      base_rate: s.base_rate,
+      current_rate: s.current_rate,
+      rate: s.rate,
     })),
   });
   const customized = Boolean(webhookRes.ok && webhookRes.data?.customized);
@@ -925,7 +985,7 @@ export async function deleteAllDisruptions() {
     logStep(
       `  -> Router Response: customized=${webhookRes.data.customized}, segments_count=${webhookRes.data.segments_count}, timestamp=${webhookRes.data.timestamp}`,
     );
-    logStep(`  -> READY TO ROUTE: All disruptions cleared and baseline speeds are now live in OSRM!`);
+    logStep(`  -> READY TO ROUTE: All disruptions cleared and baseline speeds & rates are now live in OSRM!`);
   } else {
     logStep(`[DISRUPTION PIPELINE] ⚠️ 3. OSRM CUSTOMIZATION WARNING / FAILED AFTER BULK DELETE`);
     logStep(`  -> Router Response: ${JSON.stringify(webhookRes.data || webhookRes.error)}`);

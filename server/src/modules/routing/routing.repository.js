@@ -78,25 +78,23 @@ export async function dijkstraWithLiveCost(tx, { originLon, originLat, destLon, 
 
   // Every cost input is COALESCE'd because pgr_dijkstra aborts the whole
   // route with "Unexpected Null value in column cost" if a SINGLE edge
-  // computes NULL — and in the current import length_m / practical_speed_kmh
-  // are NULL for all 599k segments (only geom, base_speed and current_speed
-  // came through). Falling back to ST_Length(geom) and the OSRM speed columns
-  // keeps the fallback engine usable on the data that actually exists instead
-  // of failing closed on every request.
+  // computes NULL. Uses current_speed / base_speed from road_segments and
+  // avg_slope from segment_features.
   const edgeQuery = `
     SELECT s.segment_id AS id, s.source_node AS source, s.target_node AS target,
       (COALESCE(s.length_m, ST_Length(s.geom::geography))
-        / GREATEST(COALESCE(s.practical_speed_kmh, s.current_speed, s.base_speed, 20), 5))
+        / GREATEST(COALESCE(s.current_speed, s.base_speed, 20), 5))
       * CASE COALESCE(st.status::text, 'open')
           WHEN 'impassable'  THEN 1e9
           WHEN 'heavy_avoid' THEN 12
           WHEN 'soft_avoid'  THEN 3
           ELSE 1 END
       * (1 + 2.0 * COALESCE(st.predicted_risk_24h, 0))
-      * (1 + 0.02 * COALESCE(s.avg_slope, 0))                     AS cost,
+      * (1 + 0.02 * COALESCE(sf.avg_slope, 0))                    AS cost,
       -1 AS reverse_cost
     FROM road_segments s
     LEFT JOIN segment_state st USING (segment_id)
+    LEFT JOIN segment_features sf USING (segment_id)
     ${bridgeFilter}
   `;
 

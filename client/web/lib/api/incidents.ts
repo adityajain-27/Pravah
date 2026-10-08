@@ -72,6 +72,13 @@ export interface CreateDisruptionResponse {
   impacted_segments_count: number;
   impacted_nodes_count: number;
   impacted_segment_ids: string[];
+  speed_reduction?: {
+    target_speed_kmh?: number | null;
+    target_rate?: number | null;
+    speed_multiplier?: number | null;
+    rate_multiplier?: number | null;
+    description?: string;
+  };
   osrm_webhook: {
     sent: boolean;
     customized?: boolean;

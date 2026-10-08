@@ -13,17 +13,48 @@ import { http } from "@/lib/api/http";
 import type { Disruption } from "@/lib/types/api";
 import { timeAgo } from "@/lib/format";
 
+const DISRUPTION_TYPE_OPTIONS = [
+  {
+    value: "landslide",
+    label: "Landslide",
+    ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
+    placeholder: "Landslide on NH-13 between Bomdila and Dirang",
+  },
+  {
+    value: "flood",
+    label: "Flood",
+    ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
+    placeholder: "Flood from Guwahati to Nagaon on NH-27",
+  },
+  {
+    value: "construction",
+    label: "Construction",
+    ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
+    placeholder: "Construction on NH-13 at Dirang",
+  },
+  {
+    value: "traffic",
+    label: "Traffic",
+    ruleSummary: "Speed → 70% of current · Rate → 80% of current (−20%)",
+    placeholder: "Traffic on NH-27 Jorabat to Khanapara",
+  },
+] as const;
+
 export default function DisruptionsPage() {
   const [disruptions, setDisruptions] = useState<Disruption[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
+  const [selectedType, setSelectedType] = useState<string>("landslide");
   const [text, setText] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const [createdResult, setCreatedResult] = useState<CreateDisruptionResponse | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
+
+  const activeTypeOption =
+    DISRUPTION_TYPE_OPTIONS.find((opt) => opt.value === selectedType) ?? DISRUPTION_TYPE_OPTIONS[0];
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,7 +86,7 @@ export default function DisruptionsPage() {
     try {
       const res = await createDisruption({
         text: text.trim(),
-        type: "landslide",
+        type: selectedType,
       });
       setCreatedResult(res);
       setText("");
@@ -105,7 +136,7 @@ export default function DisruptionsPage() {
           <div>
             <h1 className="text-[20px] font-semibold text-neutral-900">Disruptions</h1>
             <p className="mt-0.5 text-[13px] text-neutral-500">
-              Log Type-A corridor landslide disruptions (sets segment speeds to 1 km/h and triggers OSRM customization).
+              Log corridor disruptions (Landslide, Flood, Construction, Traffic) and trigger 4-column OSRM customization.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -136,17 +167,28 @@ export default function DisruptionsPage() {
         )}
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[400px_1fr]">
-          {/* Left Panel: Minimal Type-A Landslide Disruption Form */}
+          {/* Left Panel: Minimal Corridor Disruption Logger */}
           <form onSubmit={handleSubmit} className="glass-panel-light flex flex-col gap-4 rounded-2xl p-5 h-fit">
             <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
-              Log Landslide Disruption
+              Log Corridor Disruption
             </h2>
 
             <div>
-              <span className="mb-1 block text-[11.5px] font-medium text-neutral-500">Disruption Type</span>
-              <div className="w-full rounded-xl border border-neutral-200 bg-neutral-50 px-3 py-2 text-[13px] font-medium text-neutral-700">
-                Landslide (1 km/h corridor blockage)
-              </div>
+              <label className="mb-1 block text-[11.5px] font-medium text-neutral-500">Disruption Type</label>
+              <select
+                value={selectedType}
+                onChange={(e) => setSelectedType(e.target.value)}
+                className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] font-medium text-neutral-900 outline-none focus:border-teal-400"
+              >
+                {DISRUPTION_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1.5 block rounded-lg bg-neutral-50 px-2.5 py-1.5 text-[11px] font-medium text-neutral-600 ring-1 ring-neutral-200/70">
+                {activeTypeOption.ruleSummary}
+              </span>
             </div>
 
             <div>
@@ -157,12 +199,15 @@ export default function DisruptionsPage() {
                 rows={3}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="Landslide on NH-13 between Bomdila and Dirang"
+                placeholder={activeTypeOption.placeholder}
                 className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] text-neutral-900 outline-none focus:border-teal-400"
               />
-              <span className="mt-1 block text-[11px] text-neutral-400">
-                Example: &ldquo;Landslide on NH-13 between Bomdila and Dirang&rdquo;
-              </span>
+              <div className="mt-1.5 space-y-0.5 text-[11px] text-neutral-400">
+                <p>Supported patterns:</p>
+                <p>· &ldquo;between Bomdila and Dirang on NH-13&rdquo;</p>
+                <p>· &ldquo;from Guwahati to Nagaon on NH-27&rdquo;</p>
+                <p>· &ldquo;NH-6 Jorabat to Nongpoh&rdquo; or &ldquo;near Dirang on NH-13&rdquo;</p>
+              </div>
             </div>
 
             {createError && (
@@ -174,8 +219,14 @@ export default function DisruptionsPage() {
             {createdResult && (
               <div className="rounded-xl bg-emerald-50 px-3 py-2.5 text-[12px] text-emerald-800 ring-1 ring-emerald-200 space-y-1">
                 <p className="font-semibold">
-                  Disruption #{createdResult.disruption?.disruption_id} logged ({createdResult.impacted_segments_count} segments @ 1 km/h)
+                  Disruption #{createdResult.disruption?.disruption_id} logged ({createdResult.impacted_segments_count} segments ·{" "}
+                  {createdResult.osrm_webhook?.synced_segments_count ?? 0} OSRM edges)
                 </p>
+                {createdResult.speed_reduction?.description && (
+                  <p className="text-[11px] text-emerald-700">
+                    Rule: {createdResult.speed_reduction.description}
+                  </p>
+                )}
                 {createdResult.corridor && (
                   <p className="text-[11px] text-emerald-700">
                     Corridor: {createdResult.corridor.highway_ref || "Road"} ·{" "}
@@ -194,7 +245,7 @@ export default function DisruptionsPage() {
               disabled={!canSubmit}
               className="rounded-full bg-red-600 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-red-500 disabled:opacity-40"
             >
-              {creating ? "Logging & Customizing OSRM…" : "Log Disruption"}
+              {creating ? "Logging & Customizing OSRM…" : `Log ${activeTypeOption.label} Disruption`}
             </button>
           </form>
 
@@ -217,7 +268,7 @@ export default function DisruptionsPage() {
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center">
                 <p className="text-[13.5px] font-medium text-neutral-700">No active disruptions</p>
                 <p className="max-w-sm text-[12px] text-neutral-400">
-                  Log a landslide disruption on the left to set corridor segment speeds to 1 km/h and customize OSRM.
+                  Log a corridor disruption on the left to update segment speeds &amp; rates and customize OSRM.
                 </p>
               </div>
             ) : (
