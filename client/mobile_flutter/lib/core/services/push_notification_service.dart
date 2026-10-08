@@ -56,6 +56,15 @@ class PushNotificationService {
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
   }
 
+  /// On logout: invalidate this device's FCM token so the previous account
+  /// stops receiving its notifications on this phone. A fresh token is
+  /// issued on the next login. Best effort.
+  static Future<void> unregister() async {
+    try {
+      await FirebaseMessaging.instance.deleteToken().timeout(const Duration(seconds: 4));
+    } catch (_) {}
+  }
+
   /// Call after login (and again after every token refresh) — requests
   /// notification permission, binds the foreground/tap listeners exactly
   /// once per app session, and returns the current device token so the

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
+import '../../../core/services/push_notification_service.dart';
 import '../../../shared/models/user.dart';
 import '../data/auth_repository.dart';
 
@@ -162,8 +163,10 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
-    await _repo.logout();
+    // Leave immediately — nothing here should make the person wait on a network call.
     state = const AuthLoggedOut();
+    PushNotificationService.unregister();
+    await _repo.logout();
   }
 
   Future<void> logoutAllDevices() async {
@@ -172,6 +175,7 @@ class AuthController extends StateNotifier<AuthState> {
     } catch (_) {}
 
     state = const AuthLoggedOut();
+    PushNotificationService.unregister();
   }
 }
 
