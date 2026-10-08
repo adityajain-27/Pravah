@@ -580,34 +580,24 @@ export async function rerouteTrucksNearDisruption(
  */
 function resolveDisruptionTypeConfig(rawType) {
   const normalized = String(rawType || "landslide").trim().toLowerCase();
-  if (normalized === "traffic" || normalized === "congestion" || normalized === "traffic_disruption") {
+  if (normalized === "traffic" || normalized === "traffic_disruption") {
     return {
       uiType: "traffic",
       dbType: "traffic_disruption",
       severity: "high",
       segmentStatus: "heavy_avoid",
       isTraffic: true,
-      speedDescription: "70% of current speed (30% reduction), rate reduced by 20% (80% of current rate)",
+      speedDescription: "30% decrease in speed (70% of current) & 20% decrease in rate (80% of current)",
     };
   }
-  if (normalized === "construction" || normalized === "road_blockage" || normalized === "road_damage") {
+  if (normalized === "construction" || normalized === "road_blockage") {
     return {
-      uiType: normalized === "construction" ? "construction" : normalized,
-      dbType: normalized === "construction" ? "road_blockage" : normalized,
+      uiType: "construction",
+      dbType: "road_blockage",
       severity: "critical",
       segmentStatus: "impassable",
       isTraffic: false,
-      speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
-    };
-  }
-  if (normalized === "flood") {
-    return {
-      uiType: "flood",
-      dbType: "flood",
-      severity: "critical",
-      segmentStatus: "impassable",
-      isTraffic: false,
-      speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
+      speedDescription: "1.0 km/h speed & 0.01 rate (corridor blocked)",
     };
   }
   return {
@@ -616,20 +606,18 @@ function resolveDisruptionTypeConfig(rawType) {
     severity: "critical",
     segmentStatus: "impassable",
     isTraffic: false,
-    speedDescription: "1.0 km/h speed & 0.01 rate (Type-A corridor blockage)",
+    speedDescription: "1.0 km/h speed & 0.01 rate (corridor blocked)",
   };
 }
 
 /**
- * Handles Type-A (segment-specific) disruption creation from the web dashboard:
- * 1. Uses FRP regex + PostGIS gazetteer logic in Express to extract highway + landmarks
- *    (e.g. "Landslide on NH-13 between Bomdila and Dirang") and resolve segment coordinates.
- * 2. Updates current_speed & current_rate on those specific corridor segments in DB:
- *    - landslide / flood / construction -> current_speed = 1.0 km/h, current_rate = 0.01 (status = 'impassable')
- *    - traffic                          -> current_speed = 0.70 * current_speed, current_rate = 0.80 * current_rate (status = 'heavy_avoid')
- * 3. Sends incremental 4-column (from_node, to_node, speed, rate) customization webhook to OSRM router
- *    containing the newly disrupted segments' consecutive vertex pairs from segment_osm_nodes.
- * 4. Prints step-by-step terminal logs confirming when OSRM customization has completed.
+ * Minimal Type-A corridor disruption logger for the web dashboard:
+ * 1. Matches ONLY `<disaster_name> on <road_name> between <A> and <B>`
+ *    where `<disaster_name>` is `construction`, `landslide`, or `traffic`.
+ * 2. Updates `current_speed` & `current_rate` on the exact corridor segments in DB:
+ *    - `construction` / `landslide` -> `current_speed = 1.0`, `current_rate = 0.01` (`status = 'impassable'`)
+ *    - `traffic`                    -> `current_speed = 0.70 * current_speed`, `current_rate = 0.80 * current_rate` (`status = 'heavy_avoid'`)
+ * 3. Sends 4-column `(from_node, to_node, speed, rate)` customization payload to OSRM router.
  */
 export async function createDisruptionAndRerouteTrucks(dto, requester) {
   const pipelineLogs = [];
@@ -640,28 +628,29 @@ export async function createDisruptionAndRerouteTrucks(dto, requester) {
   };
 
   const inputText = (dto.text || dto.description || dto.title || "").trim();
-  const typeCfg = resolveDisruptionTypeConfig(dto.type);
-  const severity = dto.severity || typeCfg.severity;
-
-  logStep("================================================================================");
-  logStep(`[DISRUPTION PIPELINE] 1. EXTRACTING LOCATION (FRP REGEX + GAZETTEER)`);
-  logStep(`  -> Selected Type: ${typeCfg.uiType.toUpperCase()} (DB enum: ${typeCfg.dbType}) | Rule: ${typeCfg.speedDescription}`);
-  logStep(`  -> Input Text: "${inputText}"`);
 
   const corridorSpec = extractCorridorSpec(inputText, {
+    disaster_type: dto.type,
     highway_ref: dto.highway_ref,
     landmark_a: dto.landmark_a,
     landmark_b: dto.landmark_b,
   });
 
-  if (!corridorSpec || (!corridorSpec.landmark_a && !corridorSpec.highway_ref)) {
+  if (!corridorSpec || !corridorSpec.highway_ref || !corridorSpec.landmark_a || !corridorSpec.landmark_b) {
     throw AppError.badRequest(
-      `Could not extract corridor/landmarks from "${inputText}". Try formats like: "Landslide on NH-13 between Bomdila and Dirang", "Flood from Guwahati to Nagaon on NH-27", or "Traffic on NH-6 near Nongpoh"`,
+      `Invalid format: "${inputText}". Supported pattern: "<Landslide|Construction|Traffic> on <road_name> between <A> and <B>" (e.g., "Landslide on NH-27 between Guwahati and Nagaon").`,
     );
   }
 
+  const typeCfg = resolveDisruptionTypeConfig(corridorSpec.disaster_type || dto.type);
+  const severity = dto.severity || typeCfg.severity;
+
+  logStep("================================================================================");
+  logStep(`[DISRUPTION PIPELINE] 1. EXTRACTING CORRIDOR (<disaster> on <road> between <A> and <B>)`);
+  logStep(`  -> Type: ${typeCfg.uiType.toUpperCase()} (DB enum: ${typeCfg.dbType}) | Rule: ${typeCfg.speedDescription}`);
+  logStep(`  -> Input Text: "${inputText}"`);
   logStep(
-    `  -> Regex Extracted: highway_ref=${corridorSpec.highway_ref || "N/A"}, landmark_a=${corridorSpec.landmark_a || "N/A"}, landmark_b=${corridorSpec.landmark_b || "N/A"}`,
+    `  -> Parsed: disaster=${typeCfg.uiType}, road=${corridorSpec.highway_ref}, A=${corridorSpec.landmark_a}, B=${corridorSpec.landmark_b}`,
   );
 
   // Geocode landmarks via Gazetteer

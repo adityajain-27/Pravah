@@ -18,25 +18,19 @@ const DISRUPTION_TYPE_OPTIONS = [
     value: "landslide",
     label: "Landslide",
     ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
-    placeholder: "Landslide on NH-13 between Bomdila and Dirang",
-  },
-  {
-    value: "flood",
-    label: "Flood",
-    ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
-    placeholder: "Flood from Guwahati to Nagaon on NH-27",
+    placeholder: "Landslide on NH-13 between Bhalukpong and Bomdila",
   },
   {
     value: "construction",
     label: "Construction",
     ruleSummary: "Speed → 1.0 km/h · Rate → 0.01 (Corridor Blockage)",
-    placeholder: "Construction on NH-13 at Dirang",
+    placeholder: "Construction on NH-27 between Guwahati and Nagaon",
   },
   {
     value: "traffic",
     label: "Traffic",
-    ruleSummary: "Speed → 70% of current · Rate → 80% of current (−20%)",
-    placeholder: "Traffic on NH-27 Jorabat to Khanapara",
+    ruleSummary: "Speed → −30% (70% of current) · Rate → −20% (80% of current)",
+    placeholder: "Traffic on NH-6 between Guwahati and Shillong",
   },
 ] as const;
 
@@ -84,8 +78,12 @@ export default function DisruptionsPage() {
     setCreatedResult(null);
 
     try {
+      let normalizedText = text.trim();
+      if (/^on\s+/i.test(normalizedText)) {
+        normalizedText = `${activeTypeOption.label} ${normalizedText}`;
+      }
       const res = await createDisruption({
-        text: text.trim(),
+        text: normalizedText,
         type: selectedType,
       });
       setCreatedResult(res);
@@ -136,7 +134,7 @@ export default function DisruptionsPage() {
           <div>
             <h1 className="text-[20px] font-semibold text-neutral-900">Disruptions</h1>
             <p className="mt-0.5 text-[13px] text-neutral-500">
-              Log corridor disruptions (Landslide, Flood, Construction, Traffic) and trigger 4-column OSRM customization.
+              Log corridor disruptions (Landslide, Construction, Traffic) and trigger 4-column OSRM customization.
             </p>
           </div>
           <div className="flex items-center gap-2.5">
@@ -193,20 +191,27 @@ export default function DisruptionsPage() {
 
             <div>
               <span className="mb-1 block text-[11.5px] font-medium text-neutral-500">
-                Corridor Description (Regex + Gazetteer)
+                Corridor Pattern (&lt;Disaster&gt; on &lt;Road&gt; between &lt;A&gt; and &lt;B&gt;)
               </span>
               <textarea
                 rows={3}
                 value={text}
-                onChange={(e) => setText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setText(val);
+                  const prefixMatch = val.match(/^\s*(landslide|construction|traffic)\b/i);
+                  if (prefixMatch) {
+                    setSelectedType(prefixMatch[1].toLowerCase());
+                  }
+                }}
                 placeholder={activeTypeOption.placeholder}
                 className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] text-neutral-900 outline-none focus:border-teal-400"
               />
               <div className="mt-1.5 space-y-0.5 text-[11px] text-neutral-400">
-                <p>Supported patterns:</p>
-                <p>· &ldquo;between Bomdila and Dirang on NH-13&rdquo;</p>
-                <p>· &ldquo;from Guwahati to Nagaon on NH-27&rdquo;</p>
-                <p>· &ldquo;NH-6 Jorabat to Nongpoh&rdquo; or &ldquo;near Dirang on NH-13&rdquo;</p>
+                <p>Required format: &lt;disaster_name&gt; on &lt;road_name&gt; between &lt;a&gt; and &lt;b&gt;</p>
+                <p>· &ldquo;Landslide on NH-13 between Bhalukpong and Bomdila&rdquo;</p>
+                <p>· &ldquo;Construction on NH-27 between Guwahati and Nagaon&rdquo;</p>
+                <p>· &ldquo;Traffic on NH-6 between Guwahati and Shillong&rdquo;</p>
               </div>
             </div>
 
