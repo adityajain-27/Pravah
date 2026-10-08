@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:dio/dio.dart';
 
 /// Every error the server sends back is `{ ok: false, error: { code,
@@ -9,8 +11,9 @@ class ApiException implements Exception {
   final String code;
   final String message;
   final int? statusCode;
+  final Object? details;
 
-  const ApiException({required this.code, required this.message, this.statusCode});
+  const ApiException({required this.code, required this.message, this.statusCode, this.details});
 
   factory ApiException.fromDioError(DioException e) {
     final data = e.response?.data;
@@ -20,7 +23,11 @@ class ApiException implements Exception {
         code: (error['code'] as String?) ?? 'UNKNOWN',
         message: (error['message'] as String?) ?? 'Something went wrong',
         statusCode: e.response?.statusCode,
+        details: error['details'],
       );
+    }
+    if (e.error is SocketException) {
+      return const ApiException(code: 'OFFLINE', message: 'No connection to the server.');
     }
     switch (e.type) {
       case DioExceptionType.connectionTimeout:
@@ -30,10 +37,13 @@ class ApiException implements Exception {
       case DioExceptionType.connectionError:
         return const ApiException(code: 'OFFLINE', message: 'No connection to the server.');
       default:
+        final status = e.response?.statusCode;
         return ApiException(
           code: 'UNKNOWN',
-          message: e.message ?? 'Something went wrong',
-          statusCode: e.response?.statusCode,
+          message: status != null
+              ? 'Server error (HTTP $status). Please try again.'
+              : (e.message ?? 'Something went wrong'),
+          statusCode: status,
         );
     }
   }

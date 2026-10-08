@@ -153,6 +153,31 @@ export async function count({ where, districtId }) {
   return rows[0].count;
 }
 
+function reporterConditions(where, reporterId) {
+  const conditions = [Prisma.sql`f.reporter_id = ${reporterId}::uuid`];
+  if (where.type) conditions.push(Prisma.sql`f.type = ${where.type}::"DisruptionOrReportType"`);
+  if (where.status) conditions.push(Prisma.sql`f.status = ${where.status}::"FieldReportStatus"`);
+  return Prisma.join(conditions, " AND ");
+}
+
+// Reports submitted by one user (GET /field-reports/mine).
+export async function listByReporter({ where, reporterId, skip, take }) {
+  return prisma.$queryRaw`
+    SELECT ${SELECT_COLUMNS}
+    FROM field_reports f
+    WHERE ${reporterConditions(where, reporterId)}
+    ORDER BY f.created_at DESC
+    LIMIT ${take} OFFSET ${skip}
+  `;
+}
+
+export async function countByReporter({ where, reporterId }) {
+  const rows = await prisma.$queryRaw`
+    SELECT COUNT(*)::int AS count FROM field_reports f WHERE ${reporterConditions(where, reporterId)}
+  `;
+  return rows[0].count;
+}
+
 export async function findById(report_id, districtId = undefined) {
   const conditions = [Prisma.sql`f.report_id = ${report_id}`];
   if (districtId !== undefined) conditions.push(districtFilter(districtId));

@@ -68,8 +68,8 @@ class _VideoBackgroundState extends State<VideoBackground> with WidgetsBindingOb
     return Stack(
       fit: StackFit.expand,
       children: [
-        if (widget.poster != null)
-          Image.asset(widget.poster!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
+        // Poster intentionally NOT drawn: it showed through the translucent
+        // video as a ghost image. Look matches the previous release.
         if (c != null)
           AnimatedOpacity(
             opacity: _ready ? widget.opacity : 0,

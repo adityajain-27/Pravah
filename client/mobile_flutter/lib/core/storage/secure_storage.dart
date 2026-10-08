@@ -15,6 +15,8 @@ class SecureStorage {
   static const _accessKey = 'pravah_access_token';
   static const _refreshKey = 'pravah_refresh_token';
   static const _roleKey = 'pravah_user_role';
+  static const _userKey = 'pravah_user_json';
+  static const _lastUserKey = 'pravah_last_user_id';
 
   static Future<void> saveSession({
     required String accessToken,
@@ -44,11 +46,23 @@ class SecureStorage {
 
   static Future<bool> get hasSession async => (await accessToken) != null;
 
+  /// Last known user object (raw JSON). Lets the app open signed-in with no
+  /// signal instead of dumping a field officer on the login screen.
+  static Future<void> saveUserJson(String json) => _storage.write(key: _userKey, value: json);
+  static Future<String?> get userJson => _storage.read(key: _userKey);
+
+  /// Id of the last account that signed in on this phone. Deliberately NOT
+  /// wiped by clear(): it is how we notice a *different* person signing in
+  /// and drop the previous person's unsent offline queue.
+  static Future<String?> get lastUserId => _storage.read(key: _lastUserKey);
+  static Future<void> saveLastUserId(String id) => _storage.write(key: _lastUserKey, value: id);
+
   static Future<void> clear() async {
     await Future.wait([
       _storage.delete(key: _accessKey),
       _storage.delete(key: _refreshKey),
       _storage.delete(key: _roleKey),
+      _storage.delete(key: _userKey),
     ]);
   }
 }

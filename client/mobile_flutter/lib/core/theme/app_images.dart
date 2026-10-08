@@ -4,21 +4,21 @@
 class AppImages {
   AppImages._();
 
-  static const brandBanner = 'assets/images/brand_banner.png';
-  static const heroValley = 'assets/images/hero_valley.jpg';
-  static const heroValleyPoster = 'assets/images/hero_valley_poster.jpg';
-  static const heroTruck = 'assets/images/hero_truck.jpg';
-  static const heroMobilePoster = 'assets/images/hero_mobile_poster.jpg';
-  static const featureBridgeFog = 'assets/images/feature_bridge_fog.jpg';
-  static const featureFleet = 'assets/images/feature_fleet.jpg';
-  static const featureHairpin = 'assets/images/feature_hairpin.jpg';
-  static const featureVillage = 'assets/images/feature_village.jpg';
-  static const cardBridge = 'assets/images/card_bridge.jpg';
-  static const cardFlood = 'assets/images/card_flood.jpg';
-  static const cardLandslide = 'assets/images/card_landslide.jpg';
-  static const cardRoadDamage = 'assets/images/card_roaddamage.jpg';
-  static const cardDesertPoster = 'assets/images/card_desert_poster.jpg';
-  static const mapTerrain = 'assets/images/map_terrain.jpg';
+  static const brandBanner = 'assets/images/brand-banner.png';
+  static const heroValley = 'assets/images/hero-valley.jpg';
+  static const heroValleyPoster = 'assets/images/hero-valley-poster.jpg';
+  static const heroTruck = 'assets/images/hero-truck.jpg';
+  static const heroMobilePoster = 'assets/images/hero-mobile-poster.jpg';
+  static const featureBridgeFog = 'assets/images/feature-bridge-fog.jpg';
+  static const featureFleet = 'assets/images/feature-fleet.jpg';
+  static const featureHairpin = 'assets/images/feature-hairpin.jpg';
+  static const featureVillage = 'assets/images/feature-village.jpg';
+  static const cardBridge = 'assets/images/card-bridge.jpg';
+  static const cardFlood = 'assets/images/card-flood.jpg';
+  static const cardLandslide = 'assets/images/card-landslide.jpg';
+  static const cardRoadDamage = 'assets/images/card-roaddamage.jpg';
+  static const cardDesertPoster = 'assets/images/card-desert-poster.jpg';
+  static const mapTerrain = 'assets/images/map-terrain.jpg';
 
   /// Best-match real photo per the server's actual DISRUPTION_TYPES enum
   /// (incidents.validation.js: landslide, flood, road_damage,

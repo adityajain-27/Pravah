@@ -1,3 +1,11 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception.dart';
 import '../../../core/storage/secure_storage.dart';
@@ -48,13 +56,43 @@ class AuthRepository {
       );
     }
 
+    // A different person signing in on this phone must not inherit (and send
+    // as themselves) the previous person's unsent offline reports/pings.
+    await _purgeQueuesIfDifferentUser(user.id);
+
     await SecureStorage.saveSession(
       accessToken: data['access_token'] as String,
       refreshToken: data['refresh_token'] as String,
       role: user.role.apiValue,
     );
+    await SecureStorage.saveUserJson(jsonEncode(data['user']));
 
     return user;
+  }
+
+  Future<void> _purgeQueuesIfDifferentUser(String userId) async {
+    try {
+      final last = await SecureStorage.lastUserId;
+      if (last != null && last != userId) {
+        await AppDatabase.instance.clearQueues();
+        final dir = await getApplicationDocumentsDirectory();
+        final queueDir = Directory(p.join(dir.path, 'queued_reports'));
+        if (await queueDir.exists()) await queueDir.delete(recursive: true);
+      }
+    } catch (_) {}
+    await SecureStorage.saveLastUserId(userId);
+  }
+
+  /// Last user object saved at login / last successful /auth/me.
+  Future<AppUser?> _cachedUser() async {
+    try {
+      final raw = await SecureStorage.userJson;
+      if (raw == null || raw.isEmpty) return null;
+      final user = AppUser.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      return user.role.isMobileRole ? user : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<AppUser> login({
@@ -159,44 +197,59 @@ class AuthRepository {
         return null;
       }
 
+      await SecureStorage.saveUserJson(jsonEncode(res.data['data']));
       return user;
     } on ApiException catch (e) {
-      // Only wipe the session on a real auth failure. Offline / timeout /
-      // server down keeps the tokens so the user isn't logged out for
-      // having no signal.
+      // Only wipe the session on a real auth failure.
       if (e.statusCode == 401 || e.statusCode == 403) {
         await SecureStorage.clear();
+        return null;
       }
-      return null;
+      // Offline / timeout / server down: the tokens are kept AND the user
+      // stays signed in using the last known profile. Before, this returned
+      // null, which put a field officer with no signal on the login screen
+      // (where they cannot sign in either) — locking them out of the very
+      // offline reporting the app promises.
+      return _cachedUser();
     } catch (_) {
       // Never leave startup stuck on the loading screen.
-      return null;
+      return _cachedUser();
     }
   }
 
+  /// Signs out locally FIRST (instant, works offline), then tells the server
+  /// in the background. Before, the screen waited on the network call, so a
+  /// logout with no signal hung for the full timeout.
   Future<void> logout() async {
     final refreshToken = await SecureStorage.refreshToken;
-
-    try {
-      if (refreshToken != null && refreshToken.isNotEmpty) {
-        await _dio.post(
-          '/auth/logout',
-          data: {
-            'refresh_token': refreshToken,
-          },
-        );
-      }
-    } catch (_) {
-      // Even if API logout fails, clear local session.
-    }
-
+    final accessToken = await SecureStorage.accessToken;
     await SecureStorage.clear();
+
+    if (refreshToken != null && refreshToken.isNotEmpty) {
+      // The interceptor can no longer read a token (we just cleared it), so
+      // the access token is passed explicitly. Best effort, short timeouts.
+      unawaited(_dio
+          .post(
+            '/auth/logout',
+            data: {'refresh_token': refreshToken},
+            options: Options(
+              headers: {if (accessToken != null) 'Authorization': 'Bearer $accessToken'},
+              sendTimeout: const Duration(seconds: 5),
+              receiveTimeout: const Duration(seconds: 5),
+            ),
+          )
+          .then((_) {}, onError: (_) {}));
+    }
   }
 
-  Future<void> logoutAllDevices() {
-    return apiCall(() async {
-      await _dio.post('/auth/logout-all');
+  /// The local session is always cleared, even if the server call fails —
+  /// before, an offline "sign out everywhere" left the tokens on the phone,
+  /// so the person reopened the app still signed in.
+  Future<void> logoutAllDevices() async {
+    try {
+      await apiCall(() => _dio.post('/auth/logout-all'));
+    } finally {
       await SecureStorage.clear();
-    });
+    }
   }
 }

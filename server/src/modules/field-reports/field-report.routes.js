@@ -35,6 +35,10 @@ r.get(
   c.list,
 );
 
+// Reports submitted by the logged-in user (any role). MUST stay above "/:id",
+// otherwise "mine" is parsed as an id and fails validation.
+r.get("/mine", validate({ query: v.listQuerySchema }), c.listMine);
+
 // docs/SERVER_PLAN.md §8.3: single-report GET is requireAuth only, no
 // district restriction — a report that's already visible on the map is
 // visible to any authenticated user by id, same as list is restricted but

@@ -17,6 +17,7 @@ import '../../../shared/models/trip.dart';
 import '../../../shared/widgets/glass_card.dart';
 import '../../map/data/weather_repository.dart';
 import '../../map/presentation/map_pins.dart';
+import '../../map/presentation/map_styles.dart';
 import '../../map/presentation/map_theme.dart';
 import '../../map/presentation/rain_overlay.dart';
 import '../../map/state/disruption_providers.dart';
@@ -564,7 +565,7 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
             options: MapOptions(
               initialCenter: _position ?? route.geometry.first,
               initialZoom: 16,
-              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
+              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
               onPointerDown: (_, __) => setState(() => _followMe = false),
             ),
             children: [
@@ -575,6 +576,7 @@ class _TripNavigationScreenState extends ConsumerState<TripNavigationScreen> wit
                 retinaMode: RetinaMode.isHighDensity(context),
                 userAgentPackageName: 'com.example.pravaah',
               ),
+              ...buildStyleOverlays(theme.style),
               PolylineLayer(polylines: [
                 if (traveledPts.length > 1) Polyline(points: traveledPts, strokeWidth: 6, color: Colors.grey.withValues(alpha: 0.55)),
                 Polyline(points: remainingPts, strokeWidth: 20, color: AppColors.teal400.withValues(alpha: 0.20)),

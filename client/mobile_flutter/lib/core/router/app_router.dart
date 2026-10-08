@@ -64,7 +64,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => buildSlidePage(
           context: context,
           state: state,
-          child: ReportDetailScreen(reportId: int.parse(state.pathParameters['id']!)),
+          child: _parseId(state.pathParameters['id']) == null
+              ? const _NotFoundScreen('Report not found')
+              : ReportDetailScreen(reportId: _parseId(state.pathParameters['id'])!),
         ),
       ),
       GoRoute(
@@ -73,7 +75,9 @@ final routerProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => buildSlidePage(
           context: context,
           state: state,
-          child: TripNavigationScreen(tripId: int.parse(state.pathParameters['id']!)),
+          child: _parseId(state.pathParameters['id']) == null
+              ? const _NotFoundScreen('Trip not found')
+              : TripNavigationScreen(tripId: _parseId(state.pathParameters['id'])!),
         ),
       ),
       StatefulShellRoute.indexedStack(
@@ -99,6 +103,20 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+/// A malformed deep link (/report/abc) used to throw from int.parse and crash.
+int? _parseId(String? raw) => int.tryParse(raw ?? '');
+
+class _NotFoundScreen extends StatelessWidget {
+  final String message;
+  const _NotFoundScreen(this.message);
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(),
+        body: Center(child: Text(message)),
+      );
+}
 
 /// Bridges Riverpod state changes into go_router's Listenable-based
 /// refresh mechanism so login/logout re-runs the redirect logic.

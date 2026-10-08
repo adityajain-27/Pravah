@@ -138,6 +138,18 @@ export async function listReports({ page, limit, status, type }, scope) {
   return { rows: rows.map(present), page, limit, total };
 }
 
+export async function listMyReports({ page, limit, status, type }, user) {
+  const where = { status, type };
+  const skip = (page - 1) * limit;
+
+  const [rows, total] = await Promise.all([
+    repo.listByReporter({ where, reporterId: user.id, skip, take: limit }),
+    repo.countByReporter({ where, reporterId: user.id }),
+  ]);
+
+  return { rows: rows.map(present), page, limit, total };
+}
+
 export async function getReportById(report_id) {
   const report = await repo.findById(report_id);
   if (!report) throw AppError.notFound("Field report not found");

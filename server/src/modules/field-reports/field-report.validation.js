@@ -3,7 +3,7 @@ import { z } from "zod";
 // Matches the Prisma enums in schema.prisma (DisruptionOrReportType /
 // Severity / FieldReportStatus) — keep these in sync if the schema enum
 // ever changes.
-export const REPORT_TYPES = ["landslide", "flood", "road_damage", "bridge_damage", "congestion"];
+export const REPORT_TYPES = ["landslide", "flood", "road_damage", "bridge_damage", "congestion", "other"];
 export const SEVERITIES = ["low", "medium", "high", "critical"];
 export const REPORT_STATUSES = ["pending", "confirmed", "rejected"];
 

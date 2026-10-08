@@ -14,6 +14,8 @@ class OfflineReportQueue {
   OfflineReportQueue(this._repo);
   final FieldReportsRepository _repo;
 
+  bool _flushing = false;
+
   Future<void> enqueue({
     required String clientReportId,
     required double lon,
@@ -52,43 +54,50 @@ class OfflineReportQueue {
   /// Tries every queued report, oldest first. A single report's failure
   /// (still offline, or a real server rejection) is recorded on that row
   /// and skipped so it never blocks the rest of the queue from being
-  /// attempted.
+  /// attempted. Guarded so overlapping triggers (timer + connectivity
+  /// change) don't run two flushes at once.
   Future<int> flush() async {
-    final queued = await AppDatabase.instance.allQueuedReports();
-    var sent = 0;
-    for (final q in queued) {
-      try {
-        final photoKeys = <String>[];
-        if (q.photoPath != null) {
-          final file = File(q.photoPath!);
-          if (file.existsSync()) {
-            final lower = file.path.toLowerCase();
-            final contentType =
-                lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
-            photoKeys.add(await _repo.uploadPhoto(file, contentType: contentType));
+    if (_flushing) return 0;
+    _flushing = true;
+    try {
+      final queued = await AppDatabase.instance.allQueuedReports();
+      var sent = 0;
+      for (final q in queued) {
+        try {
+          final photoKeys = <String>[];
+          if (q.photoPath != null) {
+            final file = File(q.photoPath!);
+            if (file.existsSync()) {
+              final lower = file.path.toLowerCase();
+              final contentType =
+                  lower.endsWith('.png') ? 'image/png' : lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg';
+              photoKeys.add(await _repo.uploadPhoto(file, contentType: contentType));
+            }
           }
+          await _repo.submit(
+            clientReportId: q.clientReportId,
+            lon: q.lon,
+            lat: q.lat,
+            type: q.type,
+            severity: q.severity,
+            capturedAt: q.capturedAt,
+            gpsAccuracyM: q.gpsAccuracyM,
+            photoKeys: photoKeys,
+            note: q.note,
+          );
+          await AppDatabase.instance.deleteReport(q.clientReportId);
+          if (q.photoPath != null) {
+            final f = File(q.photoPath!);
+            if (f.existsSync()) await f.delete();
+          }
+          sent++;
+        } catch (err) {
+          await AppDatabase.instance.markReportError(q.clientReportId, err.toString());
         }
-        await _repo.submit(
-          clientReportId: q.clientReportId,
-          lon: q.lon,
-          lat: q.lat,
-          type: q.type,
-          severity: q.severity,
-          capturedAt: q.capturedAt,
-          gpsAccuracyM: q.gpsAccuracyM,
-          photoKeys: photoKeys,
-          note: q.note,
-        );
-        await AppDatabase.instance.deleteReport(q.clientReportId);
-        if (q.photoPath != null) {
-          final f = File(q.photoPath!);
-          if (f.existsSync()) await f.delete();
-        }
-        sent++;
-      } catch (err) {
-        await AppDatabase.instance.markReportError(q.clientReportId, err.toString());
       }
+      return sent;
+    } finally {
+      _flushing = false;
     }
-    return sent;
   }
 }
