@@ -65,7 +65,7 @@ class _DriverHomeScreenState extends ConsumerState<DriverHomeScreen> {
                     const Positioned.fill(
                       child: VideoBackground(
                         asset: 'assets/videos/hero.mp4',
-                        poster: 'assets/images/hero_truck.jpg',
+                        poster: 'assets/images/hero-truck.jpg',
                         opacity: 0.4,
                       ),
                     ),

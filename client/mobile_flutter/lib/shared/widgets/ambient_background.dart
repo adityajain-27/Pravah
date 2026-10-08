@@ -51,7 +51,7 @@ class AmbientBackground extends StatelessWidget {
         else if (backgroundImage != null)
           Opacity(
             opacity: 0.22,
-            child: Image.asset(backgroundImage!, fit: BoxFit.cover),
+            child: Image.asset(backgroundImage!, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
           ),
         if (backgroundImage != null || backgroundVideo != null)
           Container(
