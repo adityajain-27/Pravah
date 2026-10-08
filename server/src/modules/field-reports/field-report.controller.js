@@ -20,6 +20,12 @@ export async function list(req, res) {
   res.json(paginated(rows, { page, limit, total }));
 }
 
+export async function listMine(req, res) {
+  const { page, limit, status, type } = req.validatedQuery;
+  const { rows, total } = await service.listMyReports({ page, limit, status, type }, req.user);
+  res.json(paginated(rows, { page, limit, total }));
+}
+
 export async function getById(req, res) {
   // No districtScope on this route (see field-report.routes.js) — a single
   // report already visible on the map is visible to any authenticated
