@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
-import '../../../core/config/env.dart';
+import '../../map/presentation/map_styles.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/gradient_button.dart';
@@ -36,6 +36,7 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
   late final _mapController = MapController();
   late LatLng _center = widget.initialCenter;
   bool _locating = false;
+  MapStyle _style = MapStyle.light;
 
   Future<void> _useMyLocation() async {
     setState(() => _locating = true);
@@ -105,16 +106,36 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                     initialZoom: 13,
                     minZoom: 3,
                     maxZoom: 18,
+                    interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
                     onPositionChanged: (camera, hasGesture) {
                       if (hasGesture) setState(() => _center = camera.center);
                     },
                   ),
                   children: [
                     TileLayer(
-                      urlTemplate: Env.tileUrlTemplate,
+                      urlTemplate: _style.url,
+                      subdomains: _style.subdomains,
+                      maxNativeZoom: _style.maxNativeZoom,
                       userAgentPackageName: 'com.example.pravaah',
                     ),
+                    ...buildStyleOverlays(_style),
                   ],
+                ),
+                Positioned(
+                  right: 12,
+                  top: 12,
+                  child: Material(
+                    color: Colors.white,
+                    elevation: 3,
+                    shape: const CircleBorder(),
+                    child: IconButton(
+                      tooltip: 'Satellite / street view',
+                      icon: Icon(_style == MapStyle.satellite ? Icons.map_rounded : Icons.satellite_alt_rounded),
+                      onPressed: () => setState(() {
+                        _style = _style == MapStyle.satellite ? MapStyle.light : MapStyle.satellite;
+                      }),
+                    ),
+                  ),
                 ),
                 // Pin stays visually fixed at the map's center while the map
                 // moves underneath it — the classic "drop pin" interaction —
@@ -128,25 +149,33 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              children: [
-                Text(
-                  '${_center.latitude.toStringAsFixed(5)}, ${_center.longitude.toStringAsFixed(5)}',
-                  style: const TextStyle(fontSize: 12.5, color: AppColors.neutral600, fontWeight: FontWeight.w600),
+          Material(
+            color: Colors.white,
+            elevation: 12,
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Selected: ${_center.latitude.toStringAsFixed(5)}, ${_center.longitude.toStringAsFixed(5)}',
+                      style: const TextStyle(fontSize: 12.5, color: AppColors.neutral600, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 12),
+                    GradientButton(
+                      onPressed: () {
+                        HapticFeedback.mediumImpact();
+                        Navigator.of(context).pop(
+                          PickedLocation(lat: _center.latitude, lon: _center.longitude),
+                        );
+                      },
+                      child: const Text('Confirm this location'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                GradientButton(
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    Navigator.of(context).pop(
-                      PickedLocation(lat: _center.latitude, lon: _center.longitude),
-                    );
-                  },
-                  child: const Text('Use this location'),
-                ),
-              ],
+              ),
             ),
           ),
         ],

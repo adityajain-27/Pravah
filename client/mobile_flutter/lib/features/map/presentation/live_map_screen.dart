@@ -1,3 +1,4 @@
+import '../../../shared/widgets/safe_asset_image.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
@@ -162,7 +163,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> with SingleTicker
               initialZoom: _nerZoom,
               minZoom: 4,
               maxZoom: 18,
-              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all),
+              interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
               onTap: (_, __) {
                 if (_selected != null) setState(() => _selected = null);
               },
@@ -180,6 +181,7 @@ class _LiveMapScreenState extends ConsumerState<LiveMapScreen> with SingleTicker
                 retinaMode: RetinaMode.isHighDensity(context),
                 userAgentPackageName: 'com.example.pravaah',
               ),
+              ...buildStyleOverlays(theme.style),
               if (_radar) const RainRadarLayer(),
               CircleLayer(
                 circles: [
@@ -483,7 +485,7 @@ class _DisruptionSheet extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                Image.asset(AppImages.forDisruptionType(d.type), fit: BoxFit.cover),
+                SafeAssetImage(AppImages.forDisruptionType(d.type)),
                 Container(
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
