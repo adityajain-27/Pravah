@@ -44,6 +44,7 @@ type DashboardState = {
   bottlenecks: Bottleneck[];
   connectionStatus: ConnectionStatus;
   selectedDisruptionId: number | null;
+  selectedAlert: Alert | null;
 
   // Pushed to GET /field-reports as ?status=&type= — see refreshFieldReports.
   reportFilter: { status: FieldReportStatus | null; type: DisruptionOrReportType | null };
@@ -64,6 +65,7 @@ type DashboardState = {
   dismissRerouteToast: (id: string) => void;
 
   selectDisruption: (id: number | null) => void;
+  selectAlert: (alert: Alert | null) => void;
   refreshDisruptions: () => Promise<void>;
   refreshAlerts: () => Promise<void>;
   refreshFieldReports: () => Promise<void>;
@@ -90,6 +92,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   bottlenecks: [],
   connectionStatus: "connecting",
   selectedDisruptionId: null,
+  selectedAlert: null,
   reportFilter: { status: "pending", type: null },
   fieldReportTotal: 0,
   pendingReportCount: 0,
@@ -100,6 +103,10 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
 
   dismissRerouteToast: (id) => {
     set((s) => ({ rerouteToasts: s.rerouteToasts.filter((t) => t.id !== id) }));
+  },
+
+  selectAlert: (alert) => {
+    set({ selectedAlert: alert });
   },
 
   selectDisruption: (id) => {

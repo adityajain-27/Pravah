@@ -194,6 +194,10 @@ export type Alert = {
   effective?: string | null;
   expires?: string | null;
   expires_at?: string | null;
+  certainty?: string;
+  urgency?: string;
+  category?: string;
+  raw_severity?: string;
 };
 
 // GET/PATCH /field-reports — server/src/modules/field-reports
