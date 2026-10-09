@@ -18,6 +18,8 @@ import prisma from "../../config/database.js";
 // disruption/zone must not drop the alert row itself.
 const SELECT_COLUMNS = Prisma.sql`
   a.alert_id,
+  'model' AS source,
+  'model' AS tag,
   a.type,
   a.severity,
   a.disruption_id,
@@ -163,6 +165,135 @@ export async function findById(alert_id) {
   return rows[0] ?? null;
 }
 
+export async function listSachetAlerts({ where = {}, skip = 0, take = 50 }) {
+  const conditions = [
+    Prisma.sql`sa.expires > NOW()`
+  ];
+  if (where.severity) {
+    conditions.push(Prisma.sql`(LOWER(sa.severity) = LOWER(${where.severity}) OR CASE
+      WHEN LOWER(sa.severity) = 'extreme' THEN 'emergency'
+      WHEN LOWER(sa.severity) = 'severe' THEN 'critical'
+      WHEN LOWER(sa.severity) = 'moderate' THEN 'warning'
+      WHEN LOWER(sa.severity) = 'minor' THEN 'info'
+      ELSE LOWER(sa.severity)
+    END = LOWER(${where.severity}))`);
+  }
+  if (where.type) {
+    const term = `%${where.type}%`;
+    conditions.push(Prisma.sql`(LOWER(sa.event) LIKE LOWER(${term}) OR LOWER(COALESCE(sa.event_name, '')) LIKE LOWER(${term}))`);
+  }
+  const whereClause = Prisma.join(conditions, " AND ");
+
+  return prisma.$queryRaw`
+    SELECT
+      sa.alert_id,
+      'sachet' AS source,
+      'sachet' AS tag,
+      COALESCE(sa.event_name, sa.event) AS type,
+      CASE
+        WHEN LOWER(sa.severity) = 'extreme' THEN 'emergency'
+        WHEN LOWER(sa.severity) = 'severe' THEN 'critical'
+        WHEN LOWER(sa.severity) = 'moderate' THEN 'warning'
+        WHEN LOWER(sa.severity) = 'minor' THEN 'info'
+        ELSE LOWER(sa.severity)
+      END AS severity,
+      sa.severity AS raw_severity,
+      d.disruption_id,
+      COALESCE(sa.event_name, sa.event) AS disruption_type,
+      COALESCE(sa.headline, sa.event) AS disruption_title,
+      sa.description AS disruption_description,
+      sa.effective AS disruption_started_at,
+      sa.expires AS disruption_expected_clear_at,
+      NULL::int AS trip_id,
+      NULL::int AS zone_id,
+      COALESCE(sa.area_desc, sa.state) AS zone_name,
+      ST_AsGeoJSON(sa.geom) AS geom,
+      COALESCE(sa.sent, sa.effective, sa.ingested_at) AS created_at,
+      sa.identifier,
+      sa.headline,
+      sa.description,
+      sa.area_desc,
+      sa.state,
+      sa.effective,
+      sa.expires,
+      sa.expires AS expires_at,
+      sa.ingested_at
+    FROM sachet_alerts sa
+    LEFT JOIN disruptions d ON (d.source_ref = 'sachet:' || sa.identifier OR d.source_ref = sa.identifier)
+    WHERE ${whereClause}
+    ORDER BY COALESCE(sa.sent, sa.effective, sa.ingested_at) DESC, sa.alert_id DESC
+    LIMIT ${take} OFFSET ${skip}
+  `;
+}
+
+export async function countSachetAlerts(where = {}) {
+  const conditions = [
+    Prisma.sql`sa.expires > NOW()`
+  ];
+  if (where.severity) {
+    conditions.push(Prisma.sql`(LOWER(sa.severity) = LOWER(${where.severity}) OR CASE
+      WHEN LOWER(sa.severity) = 'extreme' THEN 'emergency'
+      WHEN LOWER(sa.severity) = 'severe' THEN 'critical'
+      WHEN LOWER(sa.severity) = 'moderate' THEN 'warning'
+      WHEN LOWER(sa.severity) = 'minor' THEN 'info'
+      ELSE LOWER(sa.severity)
+    END = LOWER(${where.severity}))`);
+  }
+  if (where.type) {
+    const term = `%${where.type}%`;
+    conditions.push(Prisma.sql`(LOWER(sa.event) LIKE LOWER(${term}) OR LOWER(COALESCE(sa.event_name, '')) LIKE LOWER(${term}))`);
+  }
+  const whereClause = Prisma.join(conditions, " AND ");
+
+  const rows = await prisma.$queryRaw`
+    SELECT COUNT(*)::int AS count FROM sachet_alerts sa WHERE ${whereClause}
+  `;
+  return rows[0]?.count ?? 0;
+}
+
+export async function findSachetById(alert_id) {
+  const rows = await prisma.$queryRaw`
+    SELECT
+      sa.alert_id,
+      'sachet' AS source,
+      'sachet' AS tag,
+      COALESCE(sa.event_name, sa.event) AS type,
+      CASE
+        WHEN LOWER(sa.severity) = 'extreme' THEN 'emergency'
+        WHEN LOWER(sa.severity) = 'severe' THEN 'critical'
+        WHEN LOWER(sa.severity) = 'moderate' THEN 'warning'
+        WHEN LOWER(sa.severity) = 'minor' THEN 'info'
+        ELSE LOWER(sa.severity)
+      END AS severity,
+      sa.severity AS raw_severity,
+      d.disruption_id,
+      COALESCE(sa.event_name, sa.event) AS disruption_type,
+      COALESCE(sa.headline, sa.event) AS disruption_title,
+      sa.description AS disruption_description,
+      sa.effective AS disruption_started_at,
+      sa.expires AS disruption_expected_clear_at,
+      NULL::int AS trip_id,
+      NULL::int AS zone_id,
+      COALESCE(sa.area_desc, sa.state) AS zone_name,
+      ST_AsGeoJSON(sa.geom) AS geom,
+      COALESCE(sa.sent, sa.effective, sa.ingested_at) AS created_at,
+      sa.identifier,
+      sa.headline,
+      sa.description,
+      sa.area_desc,
+      sa.state,
+      sa.effective,
+      sa.expires,
+      sa.expires AS expires_at,
+      sa.ingested_at
+    FROM sachet_alerts sa
+    LEFT JOIN disruptions d ON (d.source_ref = 'sachet:' || sa.identifier OR d.source_ref = sa.identifier)
+    WHERE sa.alert_id = ${alert_id}
+    LIMIT 1
+  `;
+  return rows[0] ?? null;
+}
+
 // Alert-fatigue guard re-checked at the Node boundary: has an alert of
 // this exact type+severity already fired recently?
 // AlertIntelligenceEngine already dedupes on the Python side, but a
@@ -298,4 +429,67 @@ export async function addDisruptionEvidence({ disruption_id, weight, captured_at
       captured_at,
     },
   });
+}
+
+export async function upsertSachetAlert({
+  identifier,
+  event,
+  event_name = null,
+  category = null,
+  severity = "Unknown",
+  certainty = "Unknown",
+  urgency = "Unknown",
+  headline = null,
+  description = null,
+  areaDesc = null,
+  state = null,
+  references_id = null,
+  polygon = null,
+  districtCodes = [],
+  sent = null,
+  effective = null,
+  onset = null,
+  expires = null,
+}) {
+  const rows = await prisma.$queryRaw`
+    INSERT INTO sachet_alerts (
+      identifier, event, event_name, category, severity, certainty, urgency,
+      headline, description, area_desc, state, references_id,
+      geom, district_codes, sent, effective, onset, expires
+    )
+    VALUES (
+      ${identifier},
+      ${event},
+      ${event_name || event},
+      ${category},
+      ${severity},
+      ${certainty},
+      ${urgency},
+      ${headline},
+      ${description},
+      ${areaDesc},
+      ${state},
+      ${references_id},
+      ${polygonSql(polygon)},
+      ${districtCodes}::text[],
+      ${sent ? new Date(sent) : null},
+      ${effective ? new Date(effective) : new Date()},
+      ${onset ? new Date(onset) : null},
+      ${expires ? new Date(expires) : null}
+    )
+    ON CONFLICT (identifier) DO UPDATE
+    SET severity = EXCLUDED.severity,
+        certainty = EXCLUDED.certainty,
+        urgency = EXCLUDED.urgency,
+        headline = COALESCE(EXCLUDED.headline, sachet_alerts.headline),
+        description = COALESCE(EXCLUDED.description, sachet_alerts.description),
+        area_desc = COALESCE(EXCLUDED.area_desc, sachet_alerts.area_desc),
+        state = COALESCE(EXCLUDED.state, sachet_alerts.state),
+        references_id = COALESCE(EXCLUDED.references_id, sachet_alerts.references_id),
+        geom = COALESCE(EXCLUDED.geom, sachet_alerts.geom),
+        expires = EXCLUDED.expires,
+        ingested_at = NOW()
+    RETURNING alert_id
+  `;
+  return rows[0];
 }

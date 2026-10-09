@@ -59,7 +59,7 @@ export function mapAlertSeverity({ alert_level, severity }) {
   return ALERT_LEVEL_MAP[alert_level] || SEVERITY_LEVEL_MAP[severity] || "info";
 }
 
-export async function listAlerts({ page, limit, severity, type, districtId }) {
+export async function listAlerts({ page = 1, limit = 20, severity, type, source = "sachet", districtId }) {
   // NOTE: alerts.zone_id scoping by district isn't applied here yet — see
   // TODO in ingestMlEvent() about Alert.zone_id not always being set.
   // Once that's reliable, thread districtId into alerts.repository.js the
@@ -68,18 +68,48 @@ export async function listAlerts({ page, limit, severity, type, districtId }) {
   const where = { severity, type };
   const skip = (page - 1) * limit;
 
+  if (source === "model") {
+    const [rows, total] = await Promise.all([
+      repo.list({ where, skip, take: limit }),
+      repo.count(where),
+    ]);
+    return { rows, page, limit, total };
+  }
+
+  if (source === "all") {
+    const [sRows, sTotal, mRows, mTotal] = await Promise.all([
+      repo.listSachetAlerts({ where, skip: 0, take: limit * 2 }),
+      repo.countSachetAlerts(where),
+      repo.list({ where, skip: 0, take: limit * 2 }),
+      repo.count(where),
+    ]);
+    const merged = [...sRows, ...mRows].sort((a, b) => {
+      const tA = new Date(a.created_at || a.effective || 0).getTime();
+      const tB = new Date(b.created_at || b.effective || 0).getTime();
+      return tB - tA;
+    });
+    const rows = merged.slice(skip, skip + limit);
+    return { rows, page, limit, total: sTotal + mTotal };
+  }
+
+  // Default: 'sachet' — read alerts from sachet_alerts table whose expires > NOW(), recent first
   const [rows, total] = await Promise.all([
-    repo.list({ where, skip, take: limit }),
-    repo.count(where),
+    repo.listSachetAlerts({ where, skip, take: limit }),
+    repo.countSachetAlerts(where),
   ]);
 
   return { rows, page, limit, total };
 }
 
 export async function getAlertById(alert_id) {
-  const alert = await repo.findById(alert_id);
-  if (!alert) throw AppError.notFound("Alert not found");
-  return alert;
+  const numericId = Number(alert_id);
+  if (!isNaN(numericId)) {
+    const sachet = await repo.findSachetById(numericId);
+    if (sachet) return sachet;
+    const alert = await repo.findById(numericId);
+    if (alert) return alert;
+  }
+  throw AppError.notFound("Alert not found");
 }
 
 // Entry point for POST /internal/alerts/ingest — called by
@@ -283,6 +313,27 @@ export async function ingestGovernmentAlert(capAlert) {
 
   const { disruptionSeverity, alertSeverity } = mapCapSeverity(capAlert.severity);
   const source_ref = `sachet:${capAlert.identifier}`;
+
+  await repo.upsertSachetAlert({
+    identifier: capAlert.identifier,
+    event: capAlert.event,
+    event_name: type,
+    category: capAlert.category,
+    severity: capAlert.severity,
+    certainty: capAlert.certainty,
+    urgency: capAlert.urgency,
+    headline: capAlert.headline,
+    description: capAlert.description,
+    areaDesc: capAlert.areaDesc,
+    state: capAlert.state,
+    references_id: capAlert.references_id,
+    polygon: capAlert.polygon,
+    districtCodes: capAlert.districtCodes,
+    sent: capAlert.sent,
+    effective: capAlert.effective,
+    onset: capAlert.onset,
+    expires: capAlert.expires,
+  }).catch((err) => logger.warn({ err }, `sachet_alerts upsert failed for ${capAlert.identifier}`));
 
   // Polygon is the precise signal; LGD codes are the fallback when a
   // polygon wasn't returned (not guaranteed by SACHET for every alert —

@@ -206,6 +206,15 @@ export function EventStream({ onSelectDisruption, className }: EventStreamProps)
                     )}
                   >
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide border ${
+                          (a.source ?? a.tag ?? "sachet").toLowerCase() === "sachet"
+                            ? "bg-teal-50 text-teal-700 border-teal-200/60"
+                            : "bg-purple-50 text-purple-700 border-purple-200/60"
+                        }`}
+                      >
+                        {(a.source ?? a.tag ?? "sachet").toLowerCase()}
+                      </span>
                       <SeverityBadge severity={a.severity} label={tc(`severity.${a.severity}`)} />
                       <span className="min-w-0 break-words text-xs font-medium text-ink">{type}</span>
                       <time dateTime={a.created_at} className="ms-auto text-xs text-ink-3">

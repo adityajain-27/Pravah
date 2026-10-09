@@ -165,13 +165,15 @@ export type Alert = {
   // district_cutoff) — NOT the hazard description. Prefer disruption_type
   // for display; fall back to this only when disruption_type is null
   // (e.g. an ML-ingested alert with no linked Disruption yet).
-  type: AlertType;
-  severity: AlertSeverity;
+  type: AlertType | string;
+  severity: AlertSeverity | string;
+  source?: "sachet" | "model" | string;
+  tag?: "sachet" | "model" | string;
   disruption_id: number | null;
   // Joined from disruptions — the actual hazard (landslide/flood/
   // road_damage/...). Null when disruption_id is null.
-  disruption_type: DisruptionOrReportType | null;
-  // Joined from disruptions — SACHET/IMD's headline + full CAP description,
+  disruption_type: DisruptionOrReportType | string | null;
+  // Joined from disruptions or sachet alert — SACHET/IMD's headline + full CAP description,
   // and the underlying disruption's own timing. Null when disruption_id is
   // null or the source never had this level of detail (e.g. ML ingest).
   disruption_title: string | null;
@@ -180,11 +182,18 @@ export type Alert = {
   disruption_expected_clear_at: string | null;
   trip_id: number | null;
   zone_id: number | null;
-  // Joined from administrative_zones — null when zone_id is null or
-  // unresolved at ingest time.
+  // Joined from administrative_zones or sachet area_desc/state
   zone_name: string | null;
   geom: GeoJsonGeometry | null;
   created_at: string;
+  identifier?: string;
+  headline?: string | null;
+  description?: string | null;
+  area_desc?: string | null;
+  state?: string | null;
+  effective?: string | null;
+  expires?: string | null;
+  expires_at?: string | null;
 };
 
 // GET/PATCH /field-reports — server/src/modules/field-reports

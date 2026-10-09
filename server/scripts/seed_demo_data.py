@@ -439,14 +439,36 @@ def seed(db_url: str):
             ))
             s_disruption_id = cur.fetchone()["disruption_id"]
 
+            # Create sachet_alerts table record (with unexpired expires > now)
+            cur.execute("""
+                INSERT INTO sachet_alerts (
+                    identifier, event, event_name, category, severity, certainty, urgency,
+                    headline, description, area_desc, state, geom, district_codes,
+                    sent, effective, onset, expires, ingested_at
+                ) VALUES (
+                    %s, %s, %s, 'Geo', %s, 'Observed', 'Immediate',
+                    %s, %s, 'East Khasi Hills', 'meghalaya',
+                    ST_SetSRID(ST_GeomFromText(%s), 4326), ARRAY['274']::text[],
+                    %s, %s, %s, %s, %s
+                ) ON CONFLICT (identifier) DO UPDATE
+                SET expires = EXCLUDED.expires
+                RETURNING alert_id;
+            """, (
+                sa["cap_id"], sa["event"], sa["event"], sa["severity"],
+                f"Government Disaster Alert: {sa['event']}",
+                f"Severe {sa['event']} advisory issued by disaster management authority.",
+                sa["wkt"], now, now, now, now + timedelta(hours=24), now
+            ))
+            s_sachet_id = cur.fetchone()["alert_id"]
+
             # Add Disruption Evidence for government alert
             cur.execute("""
                 INSERT INTO disruption_evidence (
-                    disruption_id, source_type, supports, weight, captured_at, ingested_at
+                    disruption_id, source_type, supports, weight, captured_at, ingested_at, source_sachet_id
                 ) VALUES (
-                    %s, 'government_alert', true, 0.94, %s, %s
+                    %s, 'government_alert', true, 0.94, %s, %s, %s
                 );
-            """, (s_disruption_id, now, now))
+            """, (s_disruption_id, now, now, s_sachet_id))
 
             # Create Alert row
             cur.execute("""

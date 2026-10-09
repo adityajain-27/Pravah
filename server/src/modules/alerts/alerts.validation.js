@@ -12,8 +12,9 @@ export const idParamSchema = z.object({
 export const listQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  severity: z.enum(ALERT_SEVERITIES).optional(),
-  type: z.enum(ALERT_TYPES).optional(),
+  severity: z.string().optional(),
+  type: z.string().optional(),
+  source: z.enum(["sachet", "model", "all"]).optional().default("sachet"),
 });
 
 // Payload posted by field_intelligence's node_backend_client.py (not yet

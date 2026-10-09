@@ -22,6 +22,21 @@ export function IntelligencePanel() {
 
   const pending = fieldReports.filter((f) => f.status === "pending");
 
+  // Keep only active alerts whose expiry is in the future, with the most recent alert first
+  const now = Date.now();
+  const activeAlerts = [...alerts]
+    .filter((a) => {
+      const exp = a.expires_at || a.expires || a.disruption_expected_clear_at;
+      if (!exp) return true;
+      const t = new Date(exp).getTime();
+      return isNaN(t) || t > now;
+    })
+    .sort((a, b) => {
+      const tA = new Date(a.created_at || a.effective || a.disruption_started_at || 0).getTime();
+      const tB = new Date(b.created_at || b.effective || b.disruption_started_at || 0).getTime();
+      return tB - tA;
+    });
+
   return (
     <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
       <div className="scrollbar-thin flex-1 overflow-y-auto">
@@ -32,45 +47,50 @@ export function IntelligencePanel() {
           </h2>
         </div>
         <ul className="flex flex-col gap-1 px-3 py-3">
-          {alerts.length === 0 && (
-            <li className="px-2 py-3 text-center text-[11.5px] text-neutral-400">No alerts right now.</li>
+          {activeAlerts.length === 0 && (
+            <li className="px-2 py-3 text-center text-[11.5px] text-neutral-400">No active alerts right now.</li>
           )}
-          {alerts.slice(0, 8).map((a) => {
+          {activeAlerts.slice(0, 8).map((a) => {
             // disruption_type is the real hazard (landslide/flood/road_damage/...);
             // a.type is the coarse routing bucket (high_risk/blocked_road/delay/
             // district_cutoff) and only shown when there's no linked disruption
             // to describe it better — otherwise every hazard in that bucket
             // reads identically.
             const label = a.disruption_type ?? a.type;
-            // Only clickable when there's a disruption to open — an
-            // ML-ingested alert with no disruption_id has nothing for
-            // IntelligenceDrawer to show, so it stays a plain row instead
-            // of a dead-end button. Same mechanism EventStream already
-            // uses (dashboardStore.selectDisruption), so clicking here
-            // opens the exact same detail drawer.
             const clickable = a.disruption_id != null;
             const isSelected = clickable && a.disruption_id === selectedDisruptionId;
-            // disruption_title/description only exist for SACHET/IMD-sourced
-            // disruptions (the CAP headline/description) — most map-click and
-            // field-report disruptions have neither, so both are optional.
-            const detailText = a.disruption_title ?? a.disruption_description;
+            const detailText = a.headline ?? a.description ?? a.disruption_title ?? a.disruption_description;
+            const tag = (a.source ?? a.tag ?? "sachet").toLowerCase();
+            const isSachet = tag === "sachet";
+
             const content = (
               <>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span>
-                    <span className="font-medium capitalize text-neutral-800">{label.replace(/_/g, " ")}</span>
-                    <span className="ml-1.5 text-neutral-400">· {a.severity}</span>
-                    {a.zone_name != null ? (
-                      <span className="ml-1.5 text-neutral-400">· {a.zone_name}</span>
-                    ) : (
-                      a.zone_id != null && <span className="ml-1.5 text-neutral-400">· zone {a.zone_id}</span>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-medium capitalize text-neutral-800">{label.replace(/_/g, " ")}</span>
+                      <span
+                        className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide border ${
+                          isSachet
+                            ? "bg-teal-50 text-teal-700 border-teal-200/60"
+                            : "bg-purple-50 text-purple-700 border-purple-200/60"
+                        }`}
+                      >
+                        {tag}
+                      </span>
+                      <span className="text-neutral-400">· {a.severity}</span>
+                      {a.zone_name != null ? (
+                        <span className="text-neutral-400">· {a.zone_name}</span>
+                      ) : (
+                        a.zone_id != null && <span className="text-neutral-400">· zone {a.zone_id}</span>
+                      )}
+                    </div>
+                    {detailText && (
+                      <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-neutral-500">{detailText}</p>
                     )}
-                  </span>
+                  </div>
                   <span className="shrink-0 text-[10.5px] text-neutral-400">{timeAgo(a.created_at)}</span>
                 </div>
-                {detailText && (
-                  <p className="mt-1 line-clamp-2 text-[11px] leading-snug text-neutral-500">{detailText}</p>
-                )}
               </>
             );
             if (!clickable) {

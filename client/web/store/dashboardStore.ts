@@ -116,7 +116,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   },
 
   refreshAlerts: async () => {
-    const { data } = await http.paginated<Alert[]>("/alerts?limit=50");
+    const { data } = await http.paginated<Alert[]>("/alerts?source=sachet&limit=50");
     set({ alerts: data });
   },
 

@@ -3,12 +3,13 @@ import { pollAllStates } from "./government-alert.poller.js";
 import { ok, paginated } from "../../shared/utils/response.js";
 
 export async function list(req, res) {
-  const { page, limit, severity, type } = req.validatedQuery;
+  const { page, limit, severity, type, source } = req.validatedQuery;
   const { rows, total } = await service.listAlerts({
     page,
     limit,
     severity,
     type,
+    source,
     districtId: req.scope?.districtId,
   });
   res.json(paginated(rows, { page, limit, total }));

@@ -22,9 +22,20 @@ function AlertRow({ alert, onNavigate }: { alert: Alert; onNavigate: () => void 
   const fmt = useFormat();
   const type = alert.disruption_type ? t(`alerts.disruption.${alert.disruption_type}`) : t(`alerts.type.${alert.type}`);
   const title = alert.disruption_title?.trim() || type;
+  const tag = (alert.source ?? alert.tag ?? "sachet").toLowerCase();
+  const isSachet = tag === "sachet";
   return (
     <li className="flex flex-col gap-1.5 border-b border-line py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span
+          className={`inline-flex items-center rounded px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide border ${
+            isSachet
+              ? "bg-teal-50 text-teal-700 border-teal-200/60"
+              : "bg-purple-50 text-purple-700 border-purple-200/60"
+          }`}
+        >
+          {tag}
+        </span>
         <SeverityBadge severity={alert.severity} label={tc(`severity.${alert.severity}`)} />
         <span className="min-w-0 break-words text-xs text-ink-2">{t(`alerts.type.${alert.type}`)}</span>
         <time dateTime={alert.created_at} className="ms-auto text-xs text-ink-3">
