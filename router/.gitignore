@@ -4,7 +4,7 @@ data/raw/*.osm.pbf
 # Generated OSRM graph binaries (700MB+)
 data/processed/*
 !data/processed/.gitkeep
-!data/processed/segment_weights_part*.csv
+
 
 # Raw GeoTIFFs
 data/other_raw/
