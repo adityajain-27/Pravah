@@ -1,48 +1,155 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
+// Always points at the app-release.apk of the newest GitHub release, so the
+// button and the QR code keep working when a new version is published.
 const APK_URL =
-  "https://expo.dev/artifacts/eas/XdLZU-6AVD1-BlGaR0R1liTWJNEUDwLXW_RK-E1wKqo.apk";
+  "https://github.com/adityajain-27/Pravah/releases/latest/download/app-release.apk";
+
+const SCREENS = [
+  {
+    id: "cockpit",
+    tab: "Pre-trip",
+    title: "Start the shift knowing the plan",
+    body: "Vehicle, cargo, last sync and saved destinations on one screen, with the risk of each route shown before you set off.",
+    src: "/images/app-screen-cockpit.png",
+    w: 265,
+  },
+  {
+    id: "alert",
+    tab: "Alerts",
+    title: "Hear about it before you reach it",
+    body: "A blockage ahead arrives with its location, what is known, and the delay it will cost. Accept the reroute or wait and watch.",
+    src: "/images/app-screen-alert.png",
+    w: 240,
+  },
+  {
+    id: "routes",
+    tab: "Routes",
+    title: "Compare routes by risk, not only time",
+    body: "ETA, distance, blockages and forecast side by side. The lowest-hazard route is recommended, and the cautions are spelled out.",
+    src: "/images/app-screen-routes.png",
+    w: 267,
+  },
+  {
+    id: "navhud",
+    tab: "Navigation",
+    title: "Guidance that stays out of the way",
+    body: "Next turn, speed, ETA and hazards ahead on one glance, with a report-incident button for what you see on the road.",
+    src: "/images/app-screen-navhud.png",
+    w: 269,
+  },
+] as const;
+
+const ADVANCE_MS = 5500;
 
 export function AppDownloadSection() {
+  const [active, setActive] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = window.setTimeout(() => setActive((a) => (a + 1) % SCREENS.length), ADVANCE_MS);
+    return () => window.clearTimeout(t);
+  }, [active, paused]);
+
   return (
     <section id="mobile" className="relative overflow-hidden bg-neutral-950 py-24 lg:py-32">
-      {/* atmospheric backdrop */}
       <div className="pointer-events-none absolute inset-0">
-        <Image
-          src="/images/app-banner-truck.png"
-          alt=""
-          fill
-          className="object-cover object-[30%_center] opacity-[0.16]"
-        />
+        <Image src="/images/app-banner-truck.png" alt="" fill className="object-cover object-[30%_center] opacity-[0.12]" />
         <div className="absolute inset-0 bg-gradient-to-r from-neutral-950 via-neutral-950/85 to-neutral-950" />
         <div className="absolute inset-0 bg-gradient-to-b from-neutral-950 via-transparent to-neutral-950" />
-        <div className="absolute left-1/3 top-0 h-72 w-72 -translate-x-1/2 rounded-full bg-teal-500/10 blur-[110px]" />
+        <div className="absolute left-1/4 top-1/3 h-96 w-96 -translate-x-1/2 rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
 
-      <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-16 px-6 lg:grid-cols-12 lg:gap-8 lg:px-12">
-        {/* copy */}
-        <div className="lg:col-span-6">
-          <div className="flex items-center gap-2.5 text-[12px] font-semibold uppercase tracking-[0.2em] text-teal-400">
-            <span className="h-px w-6 bg-teal-500" />
-            Field companion app
+      <div className="relative mx-auto grid max-w-[1440px] grid-cols-1 items-center gap-16 px-6 lg:grid-cols-12 lg:gap-10 lg:px-12">
+        {/* device showcase */}
+        <div
+          className="relative order-2 lg:order-1 lg:col-span-5"
+          onPointerEnter={() => setPaused(true)}
+          onPointerLeave={() => setPaused(false)}
+        >
+          <div aria-hidden className="absolute left-1/2 top-1/2 h-[420px] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-teal-400/15 blur-3xl" />
+          <div className="relative mx-auto h-[540px] w-[260px] sm:h-[600px] sm:w-[290px]">
+            {SCREENS.map((s, i) => (
+              <div
+                key={s.id}
+                aria-hidden={i !== active}
+                className={`absolute inset-0 transition-all duration-700 ease-out ${
+                  i === active ? "translate-y-0 scale-100 opacity-100" : "pointer-events-none translate-y-4 scale-95 opacity-0"
+                }`}
+              >
+                <div className="overflow-hidden rounded-[2.4rem] shadow-[0_40px_90px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/15">
+                  <Image
+                    src={s.src}
+                    alt={`${s.tab} screen of the PRAVAH driver app`}
+                    width={s.w}
+                    height={604}
+                    className="h-auto w-full"
+                    priority={i === 0}
+                  />
+                </div>
+              </div>
+            ))}
           </div>
-          <h2 className="mt-4 text-[32px] font-bold leading-tight text-white sm:text-[44px]">
-            Take PRAVAH with you
-            <br />
-            to the <span className="text-teal-400">last mile.</span>
+        </div>
+
+        {/* copy, screen picker, downloads */}
+        <div className="order-1 lg:order-2 lg:col-span-7 lg:pl-10">
+          <h2 className="max-w-xl text-[32px] font-bold leading-[1.1] tracking-tight text-white sm:text-[46px]">
+            The whole network, in the driver&rsquo;s hand.
           </h2>
-          <p className="mt-5 max-w-md text-[15px] leading-relaxed text-white/60">
-            Field officers, drivers and logisticians get live task
-            assignments, offline-first route guidance and one-tap disruption
-            reporting — right from the road.
+          <p className="mt-5 max-w-lg text-[15.5px] leading-relaxed text-white/60">
+            Drivers get live alerts and safer routes. Field officers report what they see in one tap, and follow each report from sent to decided.
           </p>
 
-          {/* CTA row: download + QR, as one unit */}
-          <div className="mt-9 flex flex-wrap items-center gap-4">
+          <div role="tablist" aria-label="App screens" className="mt-9 flex flex-col gap-2">
+            {SCREENS.map((s, i) => {
+              const on = i === active;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={on}
+                  onClick={() => setActive(i)}
+                  className={`group relative overflow-hidden rounded-2xl border px-5 py-4 text-left transition-colors ${
+                    on ? "border-teal-400/40 bg-white/[0.06]" : "border-white/10 bg-transparent hover:bg-white/[0.03]"
+                  }`}
+                >
+                  <span className="flex items-center justify-between gap-4">
+                    <span className={`text-[16px] font-semibold ${on ? "text-white" : "text-white/70"}`}>{s.title}</span>
+                    <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-[12px] font-medium ${on ? "bg-teal-400 text-neutral-950" : "bg-white/10 text-white/60"}`}>
+                      {s.tab}
+                    </span>
+                  </span>
+                  <span
+                    className={`grid transition-all duration-500 ${on ? "mt-2 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
+                  >
+                    <span className="overflow-hidden text-[14px] leading-relaxed text-white/60">{s.body}</span>
+                  </span>
+                  {on && !paused && (
+                    <span
+                      key={`bar-${active}`}
+                      aria-hidden
+                      className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-teal-400"
+                      style={{ animation: `tab-progress ${ADVANCE_MS}ms linear forwards` }}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* download row: button and QR work as one unit */}
+          <div className="mt-10 flex flex-wrap items-center gap-4">
             <Link
               href={APK_URL}
-              className="inline-flex items-center gap-3 rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-neutral-900 transition-transform hover:scale-[1.03]"
+              className="sheen relative inline-flex items-center gap-3 overflow-hidden rounded-full bg-white px-6 py-3.5 text-[15px] font-semibold text-neutral-900 transition-transform hover:scale-[1.03]"
             >
               <AndroidMark className="h-5 w-5" />
               Download APK
@@ -53,71 +160,21 @@ export function AppDownloadSection() {
               href={APK_URL}
               className="group flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-2.5 pr-4 backdrop-blur transition-colors hover:border-teal-400/40 hover:bg-white/[0.07]"
             >
-              <div className="relative h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-white">
-                <Image src="/images/qr.png" alt="Scan to download the PRAVAH app" fill className="object-contain p-1" />
+              <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-white">
+                <Image src="/images/qr.png" alt="Scan to download the PRAVAH app" fill sizes="64px" className="object-contain p-1" />
               </div>
               <div>
-                <p className="text-[12.5px] font-semibold text-white">Scan to install</p>
-                <p className="mt-0.5 text-[11px] text-white/45">Android · Free download</p>
+                <p className="text-[13px] font-semibold text-white">Scan to install</p>
+                <p className="mt-0.5 text-[12px] text-white/50">Android, free download</p>
               </div>
             </Link>
           </div>
-        </div>
-
-        {/* real app screens, fanned out */}
-        <div className="relative lg:col-span-6">
-          <div className="relative mx-auto h-[460px] w-full max-w-[520px] sm:h-[520px]">
-            <ScreenCard
-              src="/images/app-screen-alert.png"
-              label="Disruption alert"
-              className="left-[6%] top-[10%] w-[38%] -rotate-[13deg] z-10 opacity-90"
-            />
-            <ScreenCard
-              src="/images/app-screen-routes.png"
-              label="Route comparison"
-              className="left-[20%] top-0 w-[42%] -rotate-[5deg] z-20"
-            />
-            <ScreenCard
-              src="/images/app-screen-navhud.png"
-              label="Nav HUD"
-              className="right-[20%] top-[2%] w-[42%] rotate-[7deg] z-20"
-            />
-            <ScreenCard
-              src="/images/app-screen-cockpit.png"
-              label="Pre-trip cockpit"
-              className="right-[6%] top-[12%] w-[38%] rotate-[14deg] z-10 opacity-90"
-            />
-          </div>
+          <p className="mt-4 max-w-md text-[12.5px] leading-relaxed text-white/40">
+            If Android blocks the install, allow &ldquo;Install unknown apps&rdquo; for your browser, then open the file again.
+          </p>
         </div>
       </div>
     </section>
-  );
-}
-
-function ScreenCard({
-  src,
-  label,
-  className,
-}: {
-  src: string;
-  label: string;
-  className: string;
-}) {
-  return (
-    <div
-      className={`group absolute overflow-hidden rounded-[20px] ring-1 ring-white/10 shadow-[0_30px_70px_-20px_rgba(0,0,0,0.8)] transition-all duration-300 ease-out hover:z-30 hover:-translate-y-3 hover:rotate-0 hover:scale-[1.05] ${className}`}
-    >
-      <Image
-        src={src}
-        alt={label}
-        width={269}
-        height={604}
-        className="h-auto w-full"
-      />
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-2.5 opacity-0 transition-opacity duration-300 group-hover:opacity-100">
-        <p className="text-[10.5px] font-medium text-white">{label}</p>
-      </div>
-    </div>
   );
 }
 

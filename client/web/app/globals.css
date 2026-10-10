@@ -428,3 +428,53 @@
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer { animation: none; }
 }
+
+/* ---- landing polish ---- */
+html { scroll-padding-top: 5rem; }
+::selection { background: rgba(20, 184, 153, 0.28); }
+
+@keyframes phone-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+.phone-float { animation: phone-float 7s ease-in-out infinite; }
+
+/* A chip that pops in once, the moment its step of the story is reached. */
+@keyframes chip-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.chip-in { animation: chip-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Slow light sweep across the primary download button. */
+@keyframes sheen {
+  0% { transform: translateX(-120%) skewX(-18deg); }
+  60%, 100% { transform: translateX(260%) skewX(-18deg); }
+}
+.sheen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: sheen 4.5s ease-in-out infinite;
+  pointer-events: none;
+}
+
+@keyframes ring-out {
+  0% { transform: scale(0.9); opacity: 0.5; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+.ring-out { animation: ring-out 3.2s ease-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .phone-float, .chip-in, .sheen::after, .ring-out { animation: none; }
+}
+
+@keyframes tab-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [style*="tab-progress"] { animation: none !important; transform: scaleX(1); }
+}
