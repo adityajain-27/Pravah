@@ -128,7 +128,7 @@ export function BridgePanel() {
   };
 
   return (
-    <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
+    <div className="glass-panel-light flex w-full flex-col overflow-hidden rounded-2xl shadow-sm">
       <div className="flex items-center justify-between gap-2 border-b border-neutral-100 px-4 py-3">
         <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-900">
           <IconMountain className="h-3.5 w-3.5 text-neutral-500" />
@@ -144,7 +144,7 @@ export function BridgePanel() {
         </button>
       </div>
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto">
+      <div className="scrollbar-thin max-h-[460px] overflow-y-auto">
         {loading && (
           <div className="flex flex-col gap-1.5 p-3">
             {[0, 1, 2, 3].map((i) => (

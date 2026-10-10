@@ -178,16 +178,16 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   // "Diphu has 2 days of insulin and NH-6 is cut" story, bottlenecks are the
   // most-disrupted named corridors.
   refreshSituational: async () => {
-    set({ situationalLoading: true });
     try {
       const [gaps, necks] = await Promise.all([fetchSupplyGaps(), fetchBottlenecks(20)]);
       set({
         supplyGaps: gaps,
         bottlenecks: necks,
+        situationalLoading: false,
         situationalLastUpdated: new Date().toISOString(),
       });
-    } finally {
-      set({ situationalLoading: false });
+    } catch (err) {
+      console.error("PRAVAH situational refresh failed:", err);
     }
   },
 

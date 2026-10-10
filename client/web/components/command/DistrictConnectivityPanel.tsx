@@ -19,6 +19,7 @@ const BAND_BADGE: Record<AccessibilityBand, { label: string; chip: string }> = {
   poor: { label: "Poor", chip: "bg-orange-50 text-orange-700 ring-orange-200" },
   isolated: { label: "Isolated", chip: "bg-red-50 text-red-700 ring-red-200" },
 };
+const PAGE_SIZE = 10;
 
 function formatDuration(seconds: number | null): string {
   if (seconds == null) return "—";
@@ -37,6 +38,9 @@ export function DistrictConnectivityPanel() {
   const [selectedBand, setSelectedBand] = useState<AccessibilityBand | "all">("all");
   const [cutOffOnly, setCutOffOnly] = useState(false);
 
+  // Pagination
+  const [currentPage, setCurrentPage] = useState(1);
+
   const loadData = async () => {
     setLoading(true);
     setError(null);
@@ -53,6 +57,11 @@ export function DistrictConnectivityPanel() {
   useEffect(() => {
     loadData();
   }, []);
+
+  // Reset to page 1 whenever search or filter options change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, selectedBand, cutOffOnly]);
 
   const filtered = useMemo(() => {
     return districts.filter((d) => {
@@ -74,10 +83,21 @@ export function DistrictConnectivityPanel() {
 
   const totalDistricts = districts.length;
   const cutOffCount = districts.filter((d) => d.is_cut_off).length;
-  const isolatedCount = districts.filter((d) => d.band === "isolated").length;
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const validCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (validCurrentPage - 1) * PAGE_SIZE;
+  const paginatedRows = useMemo(() => {
+    return filtered.slice(startIndex, startIndex + PAGE_SIZE);
+  }, [filtered, startIndex]);
+
+  // Generate page numbers array (1 .. totalPages)
+  const pageNumbers = useMemo(() => {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }, [totalPages]);
 
   return (
-    <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
+    <div className="glass-panel-light flex w-full flex-col overflow-hidden rounded-2xl shadow-sm">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-100 px-4 py-3">
         <div className="flex items-center gap-2">
@@ -151,7 +171,7 @@ export function DistrictConnectivityPanel() {
       </div>
 
       {/* Table Content */}
-      <div className="scrollbar-thin flex-1 overflow-y-auto">
+      <div className="scrollbar-thin w-full overflow-x-auto">
         {loading && districts.length === 0 && (
           <div className="flex flex-col gap-2 p-4">
             {[0, 1, 2, 3, 4].map((i) => (
@@ -182,6 +202,7 @@ export function DistrictConnectivityPanel() {
           <table className="w-full border-collapse text-left">
             <thead className="sticky top-0 bg-white/95 backdrop-blur z-10">
               <tr className="border-b border-neutral-100 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">
+                <th className="w-10 px-3 py-2 text-center font-semibold">S.no.</th>
                 <th className="px-4 py-2 font-semibold">District</th>
                 <th className="px-2 py-2 text-right font-semibold">Guwahati Transit</th>
                 <th className="px-2 py-2 text-right font-semibold">External Score</th>
@@ -192,9 +213,10 @@ export function DistrictConnectivityPanel() {
               </tr>
             </thead>
             <tbody>
-              {filtered.map((d) => {
+              {paginatedRows.map((d, idx) => {
                 const bandInfo = d.band ? BAND_BADGE[d.band] : null;
                 const isCut = d.is_cut_off === true;
+                const rowNumber = startIndex + idx + 1;
 
                 return (
                   <tr
@@ -203,6 +225,11 @@ export function DistrictConnectivityPanel() {
                       isCut ? "bg-red-50/20" : ""
                     }`}
                   >
+                    {/* Row Index */}
+                    <td className="px-3 py-2.5 text-center font-mono text-[11px] text-neutral-400">
+                      {rowNumber}
+                    </td>
+
                     {/* District & State */}
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-1.5">
@@ -276,9 +303,9 @@ export function DistrictConnectivityPanel() {
                     <td className="px-4 py-2.5">
                       {d.supply_gaps && d.supply_gaps.length > 0 ? (
                         <div className="flex flex-wrap gap-1">
-                          {d.supply_gaps.map((g, idx) => (
+                          {d.supply_gaps.map((g, gapIdx) => (
                             <span
-                              key={idx}
+                              key={gapIdx}
                               className={`rounded px-1.5 py-0.5 text-[9.5px] font-medium capitalize ${
                                 g.severity === "critical"
                                   ? "bg-red-100 text-red-700"
@@ -303,13 +330,53 @@ export function DistrictConnectivityPanel() {
         )}
       </div>
 
+      {/* Pagination Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-neutral-100 bg-neutral-50/80 px-4 py-2.5">
+
+        {/* Numbered Pagination Buttons */}
+        <div className="flex flex-wrap items-center gap-1">
+          <button
+            onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+            disabled={validCurrentPage === 1}
+            className="flex h-7 items-center rounded-md border border-neutral-200 bg-white px-2.5 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-neutral-100 disabled:opacity-35 disabled:hover:bg-white"
+          >
+            ← Prev
+          </button>
+
+          <div className="flex flex-wrap items-center gap-1">
+            {pageNumbers.map((page) => (
+              <button
+                key={page}
+                onClick={() => setCurrentPage(page)}
+                className={`flex h-7 min-w-[28px] items-center justify-center rounded-md px-1.5 text-[11px] font-medium transition-colors ${
+                  validCurrentPage === page
+                    ? "bg-neutral-900 text-white font-semibold shadow-sm"
+                    : "border border-neutral-200 bg-white text-neutral-600 hover:bg-neutral-100"
+                }`}
+                title={`Go to page ${page} (rows ${(page - 1) * PAGE_SIZE + 1}–${Math.min(page * PAGE_SIZE, filtered.length)})`}
+              >
+                {page}
+              </button>
+            ))}
+          </div>
+
+          <button
+            onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+            disabled={validCurrentPage === totalPages}
+            className="flex h-7 items-center rounded-md border border-neutral-200 bg-white px-2.5 text-[11px] font-medium text-neutral-600 transition-colors hover:bg-neutral-100 disabled:opacity-35 disabled:hover:bg-white"
+          >
+            Next →
+          </button>
+        </div>
+      </div>
+
       {/* Footnote */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 bg-neutral-50/50 px-4 py-2 text-[10.5px] text-neutral-400">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-neutral-100 bg-neutral-50/40 px-4 py-1.5 text-[10px] text-neutral-400">
         <div>
-          Formula: <code className="text-neutral-600 font-mono text-[10px]">accessibility = 0.5 × external + 0.5 × internal</code>. Districts with external score &lt; 0.20 are flagged as cut off.
+          Formula: <code className="text-neutral-600 font-mono text-[10px]">accessibility = 0.5 × external + 0.5 × internal</code>. External score &lt; 0.20 marks district cut off.
         </div>
         <div>
-          Showing {filtered.length} of {totalDistricts} districts
+          Total catalog: {totalDistricts} districts
         </div>
       </div>
     </div>

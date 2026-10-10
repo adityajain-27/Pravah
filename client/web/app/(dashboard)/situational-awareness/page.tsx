@@ -54,23 +54,14 @@ function Stat({
 }
 
 export default function SituationalAwarenessPage() {
-  const connect = useDashboardStore((s) => s.connect);
   const supplyGaps = useDashboardStore((s) => s.supplyGaps);
   const bottlenecks = useDashboardStore((s) => s.bottlenecks);
-  const situationalLoading = useDashboardStore((s) => s.situationalLoading);
   const situationalLastUpdated = useDashboardStore((s) => s.situationalLastUpdated);
   const refreshSituational = useDashboardStore((s) => s.refreshSituational);
-  const connectionStatus = useDashboardStore((s) => s.connectionStatus);
 
   const [refreshing, setRefreshing] = useState(false);
 
-  // Opens the live Socket.IO connection and runs automated polling sync
-  // so alerts and live reroutes continuously refresh situational state.
-  useEffect(() => {
-    const disconnect = connect();
-    return disconnect;
-  }, [connect]);
-
+  // Single fetch on mount — updates naturally with DB state without constant polling lag
   useEffect(() => {
     refreshSituational().catch(() => {});
   }, [refreshSituational]);
@@ -94,21 +85,19 @@ export default function SituationalAwarenessPage() {
   }, null);
   const disruptedSegments = bottlenecks.reduce((n, b) => n + b.disrupted_segment_count, 0);
 
-  const isBusy = situationalLoading || refreshing;
-
   return (
     <div className="bg-command flex min-h-dvh flex-col">
       <CommandNav />
 
-      <div className="flex flex-1 flex-col gap-3 px-4 pb-6 pt-4 lg:px-6">
-        {/* Page Header with Realtime Status and Refresh Trigger */}
+      <div className="flex flex-1 flex-col gap-6 px-4 pb-16 pt-4 lg:px-6">
+        {/* Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <h1 className="text-[19px] font-bold tracking-tight text-neutral-900">Situational awareness</h1>
               <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live DB Sync
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                Live DB
               </span>
             </div>
             <p className="mt-0.5 text-[12.5px] text-neutral-500">
@@ -117,15 +106,17 @@ export default function SituationalAwarenessPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-[11px] text-neutral-400">
-              {situationalLastUpdated ? `Updated ${timeAgo(situationalLastUpdated)}` : "Syncing..."}
-            </span>
+            {situationalLastUpdated && (
+              <span className="text-[11px] text-neutral-400">
+                Updated {timeAgo(situationalLastUpdated)}
+              </span>
+            )}
             <button
               onClick={handleManualRefresh}
-              disabled={isBusy}
+              disabled={refreshing}
               className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11.5px] font-medium text-neutral-700 shadow-sm hover:bg-neutral-50 disabled:opacity-50"
             >
-              {isBusy ? (
+              {refreshing ? (
                 <>
                   <IconLoader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
                   <span>Syncing...</span>
@@ -173,27 +164,29 @@ export default function SituationalAwarenessPage() {
         </div>
 
         {/* Core Tactical Panels: Supply Gaps & Corridor Bottlenecks */}
-        <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-2">
-          <div className="min-h-[320px] lg:max-h-[480px]">
+        <div className="grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="h-[420px]">
             <SupplyGapPanel gaps={supplyGaps} />
           </div>
-          <div className="min-h-[320px] lg:max-h-[480px]">
+          <div className="h-[420px]">
             <BottleneckPanel bottlenecks={bottlenecks} />
           </div>
         </div>
 
-        {/* Live District Connectivity & Accessibility from Database */}
-        <div className="min-h-[360px] lg:max-h-[540px]">
+        {/* 1. Live District Connectivity & Accessibility Table */}
+        <section className="w-full">
           <DistrictConnectivityPanel />
-        </div>
+        </section>
 
-        {/* Bridges & Load Limit Registry with Inline Override */}
-        <div className="min-h-[320px] lg:max-h-[520px]">
+        {/* 2. Bridges & Load Limit Registry Table */}
+        <section className="w-full">
           <BridgePanel />
-        </div>
+        </section>
 
-        {/* ML Risk Re-scoring (Admin role restricted) */}
-        <PredictionRefresh />
+        {/* 3. Re-score Risk Predictions (Admin role restricted) */}
+        <section className="w-full">
+          <PredictionRefresh />
+        </section>
       </div>
     </div>
   );
