@@ -10,6 +10,12 @@ import { IconAlert, IconEye, IconEyeOff, IconIdBadge, IconLock } from "@/compone
 
 type Mode = "password" | "otp";
 
+// Demo access for the SIH evaluation. Credentials belong to a dedicated
+// test account. Remove this block (and the "Continue as Admin" button)
+// after the evaluation.
+const DEMO_EMAIL = "adityaalba26@gmail.com";
+const DEMO_PASSWORD = "test@1122";
+
 export default function LoginPage() {
   return (
     <Suspense fallback={null}>
@@ -54,6 +60,19 @@ function LoginForm() {
   const switchMode = (m: Mode) => {
     setMode(m);
     setLocalError(null);
+  };
+
+  const signInAs = async (id: string, pw: string) => {
+    setLocalError(null);
+    setBusy(true);
+    try {
+      const user = await login(id, pw);
+      goHome(user.role);
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitPassword = async (e: FormEvent) => {
@@ -207,6 +226,20 @@ function LoginForm() {
               className="mt-1 rounded-full bg-teal-500 px-4 py-2.5 text-[13.5px] font-semibold text-neutral-950 transition-colors hover:bg-teal-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {loading ? "Signing in…" : "Sign in"}
+            </button>
+
+            <div className="mt-1 flex items-center gap-3 text-[11px] uppercase tracking-[0.18em] text-white/25">
+              <span className="h-px flex-1 bg-white/10" />
+              Evaluator access
+              <span className="h-px flex-1 bg-white/10" />
+            </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => signInAs(DEMO_EMAIL, DEMO_PASSWORD)}
+              className="rounded-full border border-white/15 bg-white/[0.06] px-4 py-2.5 text-[13.5px] font-semibold text-white transition-colors hover:border-teal-400/50 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Continue as Admin
             </button>
           </form>
         ) : (
