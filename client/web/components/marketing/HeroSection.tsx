@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { featureStrip } from "@/data/disruptions";
+import { HeroPhone } from "./HeroPhone";
 import {
   IconArrowRight,
   IconChevronDown,
@@ -66,54 +67,66 @@ export function HeroSection() {
           <div className="absolute inset-0 bg-gradient-to-r from-neutral-950/70 via-transparent to-neutral-950/50" />
         </div>
 
-        {/* copy */}
-        <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center px-6 text-center">
-          <div className="mb-6 flex items-center gap-3 text-[12px] font-medium tracking-[0.25em] text-white/70">
-            <span className="h-px w-6 bg-white/40" />
-            DISASTER-RESILIENT LOGISTICS
-            <span className="h-px w-6 bg-white/40" />
+        {/* copy + phone */}
+        <div className="relative z-10 mx-auto grid w-full max-w-[1440px] items-center gap-14 px-6 lg:grid-cols-12 lg:px-12">
+          <div className="flex flex-col items-center text-center lg:col-span-7 lg:items-start lg:text-left">
+            <div className="rise-in rise-1 mb-6 inline-flex items-center gap-2.5 rounded-full border border-white/15 bg-white/[0.06] py-1.5 pl-3 pr-4 text-[12.5px] font-medium text-white/80 backdrop-blur">
+              <span className="relative flex h-2 w-2">
+                <span className="signal-ping absolute inline-flex h-full w-full rounded-full bg-teal-400" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-teal-400" />
+              </span>
+              Watching the roads of the North East
+            </div>
+
+            <h1 className="rise-in rise-2 font-devanagari bg-gradient-to-b from-white to-teal-300 bg-clip-text text-[72px] leading-none text-transparent sm:text-[104px] lg:text-[124px]">
+              प्रवाह
+            </h1>
+
+            <p className="rise-in rise-3 mt-6 max-w-xl text-[28px] font-semibold leading-[1.15] tracking-tight text-white sm:text-[38px]">
+              Keep essential supplies moving when the road ahead changes.
+            </p>
+
+            <p className="rise-in rise-4 mt-5 max-w-lg text-[15.5px] leading-relaxed text-white/70">
+              PRAVAH reads weather, terrain and reports from the field to spot
+              a blocked road early, then reroutes critical loads before a
+              truck is stranded on a mountain pass.
+            </p>
+
+            <div className="rise-in rise-5 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
+              <Link
+                href="/login"
+                className="group inline-flex items-center gap-2 rounded-full bg-teal-500 px-7 py-3.5 text-[15px] font-semibold text-neutral-950 shadow-[0_10px_40px_-8px_rgba(45,212,191,0.65)] transition-all hover:-translate-y-0.5 hover:bg-teal-400"
+              >
+                Enter command center
+                <IconArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </Link>
+              <Link
+                href="/#mobile"
+                className="inline-flex items-center gap-2 rounded-full border border-white/35 px-7 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-white/10"
+              >
+                Get the mobile app
+              </Link>
+              <Link
+                href="/#how-it-works"
+                className="inline-flex items-center gap-2 px-3 py-3.5 text-[14.5px] font-medium text-white/75 transition-colors hover:text-white"
+              >
+                <IconPlay className="h-3.5 w-3.5" />
+                See how it works
+              </Link>
+            </div>
           </div>
 
-          <h1 className="font-devanagari bg-gradient-to-b from-white to-teal-300 bg-clip-text text-[64px] leading-none text-transparent sm:text-[84px]">
-            प्रवाह
-          </h1>
-
-          <p className="mt-6 text-[28px] font-semibold leading-tight text-white sm:text-[34px]">
-            Keep essential supplies moving
-            <br />
-            when the <span className="text-teal-400">road ahead changes.</span>
-          </p>
-
-          <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-white/70">
-            PRAVAH combines weather, terrain, field intelligence and AI to
-            anticipate disruptions and reroute critical logistics across the
-            North East.
-          </p>
-
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-full bg-teal-600 px-6 py-3 text-[14.5px] font-semibold text-white transition-colors hover:bg-teal-500"
-            >
-              Enter Command Center
-              <IconArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/#how-it-works"
-              className="inline-flex items-center gap-2 rounded-full border border-white/35 px-6 py-3 text-[14.5px] font-semibold text-white transition-colors hover:bg-white/10"
-            >
-              <IconPlay className="h-3.5 w-3.5" />
-              See how it works
-            </Link>
+          <div className="rise-in rise-6 lg:col-span-5">
+            <HeroPhone />
           </div>
+        </div>
 
-          <div className="mt-14 flex flex-col items-center gap-1.5 text-[11px] tracking-[0.15em] text-white/55">
-            <span className="flex h-6 w-4 items-start justify-center rounded-full border border-white/40 p-1">
-              <span className="h-1.5 w-0.5 rounded-full bg-white/60" />
-            </span>
-            SCROLL TO EXPLORE
-            <IconChevronDown className="h-3.5 w-3.5" />
-          </div>
+        <div className="rise-in rise-6 absolute inset-x-0 bottom-10 z-10 hidden flex-col items-center gap-1.5 text-[12px] text-white/55 sm:flex">
+          <span className="flex h-6 w-4 items-start justify-center rounded-full border border-white/40 p-1">
+            <span className="scroll-dot h-1.5 w-0.5 rounded-full bg-white/60" />
+          </span>
+          Scroll to explore
+          <IconChevronDown className="nudge-down h-3.5 w-3.5" />
         </div>
       </section>
     </div>
