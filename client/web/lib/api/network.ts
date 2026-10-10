@@ -14,8 +14,11 @@
 
 import { http } from "@/lib/api/http";
 import type {
+  AccessibilityBand,
   Bottleneck,
   Bridge,
+  DistrictAccessibility,
+  DistrictConnectivity,
   RiskHeatmapCell,
   RiskHorizon,
   RiskType,
@@ -110,3 +113,31 @@ export function fetchSupplyGaps(): Promise<SupplyGap[]> {
 export function fetchBottlenecks(limit = 20): Promise<Bottleneck[]> {
   return http.get<Bottleneck[]>(`/situational-awareness/bottlenecks?limit=${limit}`);
 }
+
+/**
+ * Precomputed district-level connectivity from Guwahati to district HQs.
+ * Reads the `districts` table refreshed by ai_server/analysis_engine/dist_connectivity.py.
+ */
+export function fetchConnectivity(limit = 125): Promise<DistrictConnectivity[]> {
+  return http.get<DistrictConnectivity[]>(`/situational-awareness/connectivity?limit=${limit}`);
+}
+
+/**
+ * Composite accessibility scoring combining external & internal connectivity
+ * along with commodity shortages for each district.
+ */
+export function fetchAccessibility(
+  opts: {
+    limit?: number;
+    band?: AccessibilityBand;
+    isCutOff?: boolean;
+    stateName?: string;
+  } = {},
+): Promise<DistrictAccessibility[]> {
+  const params = new URLSearchParams({ limit: String(opts.limit ?? 125) });
+  if (opts.band) params.set("band", opts.band);
+  if (opts.isCutOff !== undefined) params.set("is_cut_off", String(opts.isCutOff));
+  if (opts.stateName) params.set("state_name", opts.stateName);
+  return http.get<DistrictAccessibility[]>(`/situational-awareness/accessibility?${params.toString()}`);
+}
+

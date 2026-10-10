@@ -512,6 +512,47 @@ export type Bottleneck = {
   segment_ids: string[];
 };
 
+export type AccessibilityBand = "good" | "degraded" | "poor" | "isolated";
+
+export type DistrictSupplyGap = {
+  commodity_type: CommodityType;
+  severity: SupplyGapSeverity;
+  is_cut_off: boolean;
+  stock_days_remaining: number | null;
+};
+
+export type DistrictConnectivity = {
+  district_id: number;
+  name: string;
+  state_name: string | null;
+  hq: { lon: number; lat: number } | null;
+  baseline_duration_s: number | null;
+  connectivity: number | null;
+  internal_connectivity: number | null;
+  is_cut_off: boolean | null;
+  computed_at: string | null;
+  stale: boolean;
+};
+
+export type DistrictAccessibility = DistrictConnectivity & {
+  accessibility_index: number | null;
+  band: AccessibilityBand | null;
+  supply_gaps: DistrictSupplyGap[];
+  supply_gap_count: number;
+};
+
+export type AccessibilityMeta = {
+  count: number;
+  cut_off_threshold: number;
+  stale_after_minutes: number;
+  stale_count: number;
+  generated_at: string;
+  weights?: { connectivity: number; internal_connectivity: number };
+  formula?: string;
+  bands?: Record<string, string>;
+  cut_off_count?: number;
+};
+
 /** GET /users/:id/reliability — the Beta-prior trust score behind a reporter. */
 export type UserReliability = {
   user_id: string;

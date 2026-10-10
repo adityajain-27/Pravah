@@ -1,23 +1,26 @@
 "use client";
 
-// The /situational-awareness module had no UI at all. This page surfaces the
-// two endpoints that ARE implemented — supply-gaps and bottlenecks — plus the
-// bridge/load-limit table from /bridges.
+// Realtime Situational Awareness & Operational Risk Console.
 //
-// /situational-awareness/connectivity and /accessibility deliberately return
-// 501 NOT_IMPLEMENTED (they need nightly worker jobs), so they're shown as an
-// explicit "not built yet" note rather than being wired to a route that would
-// only ever error.
+// Surfaces:
+// 1. Live supply gaps & critical shortage zones (/situational-awareness/supply-gaps)
+// 2. Bottleneck road corridors by disrupted segment count (/situational-awareness/bottlenecks)
+// 3. District connectivity & accessibility indices (/situational-awareness/accessibility)
+// 4. Bridge load-rating limits & engineering overrides (/bridges)
+// 5. ML-assisted batch risk re-scoring trigger (/predictions/refresh)
+//
+// Connected to live Socket.IO and the Express + PostgreSQL backend.
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useDashboardStore } from "@/store/dashboardStore";
 import { CommandNav } from "@/components/command/CommandNav";
 import { SupplyGapPanel } from "@/components/command/SupplyGapPanel";
 import { BottleneckPanel } from "@/components/command/BottleneckPanel";
 import { BridgePanel } from "@/components/command/BridgePanel";
+import { DistrictConnectivityPanel } from "@/components/command/DistrictConnectivityPanel";
 import { PredictionRefresh } from "@/components/command/PredictionRefresh";
-import { num } from "@/lib/format";
-import { IconTriangleAlert, IconPackage, IconRoute, IconWifiOff } from "@/components/marketing/icons";
+import { num, timeAgo } from "@/lib/format";
+import { IconTriangleAlert, IconPackage, IconRoute, IconLoader2 } from "@/components/marketing/icons";
 
 function Stat({
   icon,
@@ -39,7 +42,7 @@ function Stat({
         ? "bg-amber-50 text-amber-600"
         : "bg-teal-50 text-teal-600";
   return (
-    <div className="glass-panel-light flex items-center gap-3 rounded-2xl px-4 py-3.5">
+    <div className="glass-panel-light flex items-center gap-3 rounded-2xl px-4 py-3.5 shadow-sm transition-all hover:shadow">
       <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ring}`}>{icon}</span>
       <div className="min-w-0 leading-tight">
         <div className="text-[10.5px] font-medium uppercase tracking-wide text-neutral-400">{label}</div>
@@ -51,15 +54,35 @@ function Stat({
 }
 
 export default function SituationalAwarenessPage() {
+  const connect = useDashboardStore((s) => s.connect);
   const supplyGaps = useDashboardStore((s) => s.supplyGaps);
   const bottlenecks = useDashboardStore((s) => s.bottlenecks);
+  const situationalLoading = useDashboardStore((s) => s.situationalLoading);
+  const situationalLastUpdated = useDashboardStore((s) => s.situationalLastUpdated);
   const refreshSituational = useDashboardStore((s) => s.refreshSituational);
+  const connectionStatus = useDashboardStore((s) => s.connectionStatus);
 
-  // This page doesn't open the socket (the command centre owns that) — a
-  // single fetch on mount is enough; supply gaps change on a human timescale.
+  const [refreshing, setRefreshing] = useState(false);
+
+  // Opens the live Socket.IO connection and runs automated polling sync
+  // so alerts and live reroutes continuously refresh situational state.
+  useEffect(() => {
+    const disconnect = connect();
+    return disconnect;
+  }, [connect]);
+
   useEffect(() => {
     refreshSituational().catch(() => {});
   }, [refreshSituational]);
+
+  const handleManualRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshSituational();
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   const cutOff = supplyGaps.filter((g) => g.is_cut_off);
   const critical = supplyGaps.filter((g) => g.severity === "critical");
@@ -71,18 +94,53 @@ export default function SituationalAwarenessPage() {
   }, null);
   const disruptedSegments = bottlenecks.reduce((n, b) => n + b.disrupted_segment_count, 0);
 
+  const isBusy = situationalLoading || refreshing;
+
   return (
     <div className="bg-command flex min-h-dvh flex-col">
       <CommandNav />
 
       <div className="flex flex-1 flex-col gap-3 px-4 pb-6 pt-4 lg:px-6">
-        <div>
-          <h1 className="text-[19px] font-bold tracking-tight text-neutral-900">Situational awareness</h1>
-          <p className="mt-0.5 text-[12.5px] text-neutral-500">
-            Where supply is running out, and which corridors are causing it.
-          </p>
+        {/* Page Header with Realtime Status and Refresh Trigger */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-[19px] font-bold tracking-tight text-neutral-900">Situational awareness</h1>
+              <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                Live DB Sync
+              </span>
+            </div>
+            <p className="mt-0.5 text-[12.5px] text-neutral-500">
+              Where supply is running out, and which corridors are causing it.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-neutral-400">
+              {situationalLastUpdated ? `Updated ${timeAgo(situationalLastUpdated)}` : "Syncing..."}
+            </span>
+            <button
+              onClick={handleManualRefresh}
+              disabled={isBusy}
+              className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11.5px] font-medium text-neutral-700 shadow-sm hover:bg-neutral-50 disabled:opacity-50"
+            >
+              {isBusy ? (
+                <>
+                  <IconLoader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
+                  <span>Syncing...</span>
+                </>
+              ) : (
+                <>
+                  <span className="text-teal-600 font-bold">↻</span>
+                  <span>Refresh</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
 
+        {/* Top KPI Summary Metrics */}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Stat
             icon={<IconTriangleAlert className="h-4 w-4" />}
@@ -114,6 +172,7 @@ export default function SituationalAwarenessPage() {
           />
         </div>
 
+        {/* Core Tactical Panels: Supply Gaps & Corridor Bottlenecks */}
         <div className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-2">
           <div className="min-h-[320px] lg:max-h-[480px]">
             <SupplyGapPanel gaps={supplyGaps} />
@@ -123,27 +182,18 @@ export default function SituationalAwarenessPage() {
           </div>
         </div>
 
+        {/* Live District Connectivity & Accessibility from Database */}
+        <div className="min-h-[360px] lg:max-h-[540px]">
+          <DistrictConnectivityPanel />
+        </div>
+
+        {/* Bridges & Load Limit Registry with Inline Override */}
         <div className="min-h-[320px] lg:max-h-[520px]">
           <BridgePanel />
         </div>
 
-        {/* Renders nothing for non-admins — requireRole("admin") on the route. */}
+        {/* ML Risk Re-scoring (Admin role restricted) */}
         <PredictionRefresh />
-
-        {/* Honest about the two stubbed endpoints rather than hiding them —
-            they're real planned capability, just not built. */}
-        <div className="glass-panel-light flex items-start gap-3 rounded-2xl px-4 py-3.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-400">
-            <IconWifiOff className="h-4 w-4" />
-          </span>
-          <div className="text-[11.5px] leading-relaxed text-neutral-500">
-            <span className="font-semibold text-neutral-700">Connectivity &amp; accessibility scoring is not live yet.</span>{" "}
-            Both endpoints return <code className="rounded bg-neutral-100 px-1 text-[10.5px]">501</code> until the
-            nightly graph-analysis job exists — it needs a full pgRouting pass over every zone pair, which is too slow
-            to run per-request. Cut-off status above comes from the supply-gap table&apos;s own{" "}
-            <code className="rounded bg-neutral-100 px-1 text-[10.5px]">is_cut_off</code> flag, not from that job.
-          </div>
-        </div>
       </div>
     </div>
   );

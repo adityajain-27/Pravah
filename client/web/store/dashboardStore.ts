@@ -42,6 +42,8 @@ type DashboardState = {
   vehicles: Vehicle[];
   supplyGaps: SupplyGap[];
   bottlenecks: Bottleneck[];
+  situationalLoading: boolean;
+  situationalLastUpdated: string | null;
   connectionStatus: ConnectionStatus;
   selectedDisruptionId: number | null;
   selectedAlert: Alert | null;
@@ -90,6 +92,8 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   vehicles: [],
   supplyGaps: [],
   bottlenecks: [],
+  situationalLoading: false,
+  situationalLastUpdated: null,
   connectionStatus: "connecting",
   selectedDisruptionId: null,
   selectedAlert: null,
@@ -174,8 +178,17 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
   // "Diphu has 2 days of insulin and NH-6 is cut" story, bottlenecks are the
   // most-disrupted named corridors.
   refreshSituational: async () => {
-    const [gaps, necks] = await Promise.all([fetchSupplyGaps(), fetchBottlenecks(10)]);
-    set({ supplyGaps: gaps, bottlenecks: necks });
+    set({ situationalLoading: true });
+    try {
+      const [gaps, necks] = await Promise.all([fetchSupplyGaps(), fetchBottlenecks(20)]);
+      set({
+        supplyGaps: gaps,
+        bottlenecks: necks,
+        situationalLastUpdated: new Date().toISOString(),
+      });
+    } finally {
+      set({ situationalLoading: false });
+    }
   },
 
   // Pulls the evidence ledger + confidence_breakdown for one disruption.
@@ -240,6 +253,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
       socket.on("alert:new", (alert: Alert) => {
         set((s) => ({ alerts: [alert, ...s.alerts].slice(0, 50) }));
         get().refreshDisruptions();
+        get().refreshSituational().catch(() => {});
       });
 
       // ws.emitter.js#emitRerouteBatchComplete — fires once, after
@@ -253,6 +267,7 @@ export const useDashboardStore = create<DashboardState>((set, get) => ({
         const id = `${result.disruption_id}-${Date.now()}`;
         set((s) => ({ rerouteToasts: [...s.rerouteToasts, { id, result }] }));
         get().refreshDisruptions();
+        get().refreshSituational().catch(() => {});
       });
 
       socket.on("connect", () => set({ connectionStatus: "live" }));
