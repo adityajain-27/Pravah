@@ -113,8 +113,8 @@ export default function ShipmentsPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]">
-          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_1fr]">
+          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4 lg:sticky lg:top-6 self-start">
             <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
               New shipment
             </h2>
@@ -175,10 +175,12 @@ export default function ShipmentsPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-3">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
+          <div className="flex min-w-0 flex-col">
+            <h2 className="mb-3 text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
               Shipments ({shipments.length})
             </h2>
+            
+            <div className="flex flex-col gap-3">
 
             {loading && shipments.length === 0 && (
               <div className="glass-panel-light rounded-2xl px-6 py-12 text-center text-[13px] text-neutral-400">
@@ -220,6 +222,7 @@ export default function ShipmentsPage() {
                 />
               </div>
             ))}
+            </div>
           </div>
         </div>
       </div>

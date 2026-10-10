@@ -38,10 +38,13 @@ function ConnectionSignal({ status }: { status: ConnectionStatus }) {
     return (
       <span
         title="Live — realtime feed connected"
-        className="relative flex h-7 w-7 shrink-0 items-center justify-center"
+        className="flex shrink-0 items-center gap-1.5 px-1 text-[11px] font-medium text-teal-500"
       >
-        <span className="signal-ping absolute h-2 w-2 rounded-full bg-teal-500" />
-        <span className="relative h-2 w-2 rounded-full bg-teal-500" />
+        <span className="relative flex h-2 w-2 items-center justify-center">
+          <span className="signal-ping absolute h-2 w-2 rounded-full bg-teal-500" />
+          <span className="relative h-2 w-2 rounded-full bg-teal-500" />
+        </span>
+        Online
       </span>
     );
   }
@@ -116,66 +119,71 @@ export function CommandNav() {
           login console, so the whole app reads as one system */}
       <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-teal-400/60 to-transparent" />
       <RerouteToasts />
-      <div className="flex items-center justify-between px-6 py-3 lg:px-8">
-        <div className="flex items-center gap-8">
-          {/* Was Link href="/" — that sent people out of the console and onto
-              the public marketing site. The dashboard logo should keep you
-              inside the app, at the home for your role. */}
-          <Link href={homePathForRole(user?.role)} className="flex items-center gap-2">
+      <div className="flex w-full flex-nowrap items-center justify-between gap-2 overflow-x-auto px-2 py-2.5 scrollbar-none lg:px-4">
+        <div className="flex shrink-0 items-center gap-2 lg:gap-3">
+          <Link href={homePathForRole(user?.role)} className="flex shrink-0 items-center gap-2">
             <svg width="22" height="22" viewBox="0 0 32 32" fill="none" aria-hidden>
               <path d="M2 20c3-4 6-6 9-6s5.5 3 8.5 3 5-2.5 8.5-3" stroke="#2DD4BF" strokeWidth="2.6" strokeLinecap="round" />
               <path d="M4 14c3-5 6.5-8 10-8s6 3.5 9 3.5 4.5-1.8 6-3.5" stroke="#ffffff" strokeWidth="2.6" strokeLinecap="round" />
             </svg>
             <span className="text-[15px] font-bold tracking-tight text-white">PRAVAH</span>
           </Link>
-          <nav className="hidden items-center gap-1 md:flex">
+          
+
+
+          <nav className="hidden items-center md:flex">
             {sections.map((s) => {
               const active = pathname === s.href;
               return (
                 <Link
                   key={s.href}
                   href={s.href}
-                  className={`relative rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-colors ${
+                  className={`relative shrink-0 rounded-xl px-2 py-1.5 transition-colors ${
                     active ? "text-teal-300" : "text-white/45 hover:text-white"
                   }`}
                 >
                   {active && (
-                    <span className="absolute inset-0 -z-10 rounded-full border border-teal-400/25 bg-teal-400/10" />
+                    <span className="absolute inset-0 -z-10 rounded-xl border border-teal-400/25 bg-teal-400/10" />
                   )}
-                  {s.label}
+                  <span className="flex flex-col items-center justify-center text-[10.5px] font-semibold leading-[1.15] tracking-wide">
+                    {s.label.split(" ").map((word, i) => (
+                      <span key={i}>{word}</span>
+                    ))}
+                  </span>
                 </Link>
               );
             })}
           </nav>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 flex-nowrap items-center gap-1.5 lg:gap-2">
           <LiveClock />
-          <span className="hidden h-4 w-px bg-white/10 lg:block" />
+          <span className="hidden h-4 w-px shrink-0 bg-white/10 lg:block" />
           <button
             onClick={() => setPaletteOpen(true)}
             aria-label="Open command palette"
-            className="hidden items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-white/40 hover:border-white/20 hover:text-white/70 lg:flex"
+            className="hidden shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-white/40 hover:border-white/20 hover:text-white/70 lg:flex"
           >
-            Search <Kbd>Ctrl</Kbd>
-            <Kbd>K</Kbd>
+            Search <Kbd>Ctrl + K</Kbd>
           </button>
           <SchedulerControl />
           <NotificationBell />
           <ConnectionSignal status={status} />
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-teal-500 text-[12px] font-semibold text-neutral-950">
+          
+          <div className="flex shrink-0 items-center gap-2 border-l border-white/10 pl-2 lg:pl-3">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-500 text-[11px] font-semibold text-neutral-950">
               {(user?.name ?? "?").slice(0, 2).toUpperCase()}
             </span>
             <div className="hidden leading-tight sm:block">
-              <div className="text-[12.5px] font-medium text-white">{user?.name ?? "—"}</div>
-              <div className="text-[11px] text-white/35">{user ? ROLE_LABEL[user.role] : ""}</div>
+              <div className="text-[12px] font-medium text-white whitespace-nowrap">{user?.name ?? "—"}</div>
+              <div className="text-[10.5px] text-white/35 whitespace-nowrap">{user ? ROLE_LABEL[user.role] : ""}</div>
             </div>
             <button
               onClick={handleLogout}
-              className="ml-1 rounded-full px-2.5 py-1 text-[11px] font-medium text-white/35 hover:bg-white/10 hover:text-white"
+              aria-label="Sign out"
+              className="ml-0.5 shrink-0 rounded-full p-1.5 text-white/35 hover:bg-white/10 hover:text-white transition-colors"
             >
-              Sign out
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             </button>
           </div>
         </div>
