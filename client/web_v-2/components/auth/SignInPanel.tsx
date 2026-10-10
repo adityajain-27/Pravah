@@ -14,6 +14,11 @@ import { FormAlert, OfflineNote, PasswordInput, RESEND_SECONDS, focusFirstInvali
 
 type Props = { onSuccess: (u: AuthUser) => void; onForgot: () => void };
 
+// Demo access for the SIH evaluation. Credentials belong to a dedicated
+// test account. Remove this block (and the button below) after the demo.
+const DEMO_EMAIL = "adityaalba26@gmail.com";
+const DEMO_PASSWORD = "test@1122";
+
 function PasswordForm({ onSuccess, onForgot }: Props) {
   const t = useT("auth");
   const online = useOnline();
@@ -23,6 +28,17 @@ function PasswordForm({ onSuccess, onForgot }: Props) {
   const [errs, setErrs] = useState<{ identifier?: string; password?: string }>({});
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function demoLogin() {
+    setAlert(null);
+    setBusy(true);
+    try {
+      onSuccess(await signInWithPassword(normalizeIdentifier(DEMO_EMAIL), DEMO_PASSWORD));
+    } catch (err) {
+      setAlert(t(errorKey(err, "login")));
+      setBusy(false);
+    }
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -54,6 +70,12 @@ function PasswordForm({ onSuccess, onForgot }: Props) {
       <OfflineNote />
       <Button type="submit" size="lg" loading={busy} disabled={!online}>{busy ? t("password.submitting") : t("password.submit")}</Button>
       <Button type="button" variant="link" onClick={onForgot} className="self-start">{t("password.forgot")}</Button>
+      <div className="mt-2 flex flex-col gap-2 border-t border-line pt-4">
+        <p className="text-center text-xs text-ink-2">Evaluator access</p>
+        <Button type="button" variant="secondary" size="lg" onClick={demoLogin} disabled={busy || !online}>
+          Continue as Admin
+        </Button>
+      </div>
     </form>
   );
 }
