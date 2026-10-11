@@ -553,7 +553,7 @@ export function CommandMapView() {
   const tooFarOut = networkOn && zoom < NETWORK_MIN_ZOOM;
 
   return (
-    <div ref={containerRef} data-lenis-prevent className="glass-panel-light relative h-full w-full overflow-hidden rounded-2xl">
+    <div ref={containerRef} data-lenis-prevent className="glass-panel-light relative h-full w-full overflow-hidden rounded-xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
       <MapContainer
         center={NER_CENTER}
         zoom={7.5}

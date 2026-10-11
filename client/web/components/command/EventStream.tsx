@@ -30,18 +30,18 @@ export function EventStream() {
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
   return (
-    <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
-      <div className="flex items-center justify-between border-b border-neutral-100 px-4 py-3.5">
-        <h2 className="text-[13px] font-semibold text-neutral-900">Live event stream</h2>
-        <span className="flex items-center gap-1.5 text-[11px] font-medium text-teal-600">
+    <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/60 px-3 py-2">
+        <h2 className="text-[12px] font-semibold text-slate-900">Live event stream</h2>
+        <span className="flex items-center gap-1.5 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 ring-1 ring-inset ring-teal-600/20">
           <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-teal-500" />
           {disruptions.length} active
         </span>
       </div>
-      <div className="scrollbar-thin flex-1 overflow-y-auto px-2.5 py-2.5">
+      <div data-lenis-prevent className="scrollbar-thin flex-1 overflow-y-auto p-2">
         <ul className="flex flex-col gap-1.5">
           {disruptions.length === 0 && (
-            <li className="px-3 py-6 text-center text-[12px] text-neutral-400">No active disruptions.</li>
+            <li className="px-3 py-6 text-center text-[11.5px] text-slate-400">No active disruptions.</li>
           )}
           {disruptions.map((d) => {
             const isSelected = d.disruption_id === selectedId;
@@ -49,28 +49,30 @@ export function EventStream() {
               <li key={d.disruption_id}>
                 <button
                   onClick={() => selectDisruption(isSelected ? null : d.disruption_id)}
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition-colors ${
-                    isSelected ? "border-teal-200 bg-teal-50/70" : "border-neutral-100 bg-white hover:border-neutral-200 hover:bg-neutral-50"
+                  className={`w-full rounded-lg border p-2 text-left transition-all ${
+                    isSelected
+                      ? "border-teal-400 bg-teal-50/80 shadow-sm ring-1 ring-teal-400"
+                      : "border-slate-200/70 bg-white hover:border-slate-300 hover:bg-slate-50/70"
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-2 text-neutral-800">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-neutral-100 text-neutral-500">
-                        {KIND_ICON[d.type] ?? <IconRoute className="h-3.5 w-3.5" />}
+                  <div className="flex items-start justify-between gap-1.5">
+                    <div className="flex items-center gap-1.5 text-slate-900">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
+                        {KIND_ICON[d.type] ?? <IconRoute className="h-3 w-3" />}
                       </span>
-                      <span className="text-[13px] font-medium capitalize leading-tight">
+                      <span className="text-[11.5px] font-semibold capitalize leading-snug">
                         {d.type.replace(/_/g, " ")}
                       </span>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ring-1 ring-inset ${SEVERITY_STYLE[d.severity]}`}>
+                    <span className={`shrink-0 rounded-full px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider ring-1 ring-inset ${SEVERITY_STYLE[d.severity]}`}>
                       {d.severity}
                     </span>
                   </div>
-                  <div className="mt-1.5 flex items-center justify-between pl-8 text-[11px] text-neutral-400">
-                    <span>
+                  <div className="mt-1 flex items-center justify-between text-[10.5px] text-slate-500">
+                    <span className="font-medium">
                       {d.zone_name ?? (d.zone_id != null ? `Zone ${d.zone_id}` : "Unzoned")} · {d.status}
                     </span>
-                    <span>{timeAgo(d.started_at)}</span>
+                    <span className="text-slate-400">{timeAgo(d.started_at)}</span>
                   </div>
                 </button>
               </li>

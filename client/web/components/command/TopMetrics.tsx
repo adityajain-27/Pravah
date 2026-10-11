@@ -54,29 +54,30 @@ function Metric({
   bar?: number;
 }) {
   return (
-    <div className="group flex min-w-[150px] flex-1 items-center gap-3 px-4 py-3 transition-colors first:pl-5 last:pr-5 hover:bg-black/[0.015]">
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition-transform group-hover:scale-105 ${TONE_RING[tone]}`}>
-        {icon}
-      </span>
-      <div className="min-w-0 leading-tight">
-        <div className="text-[10.5px] font-medium uppercase tracking-wide text-neutral-400">{label}</div>
-        <div className="text-[17px] font-semibold tabular-nums text-neutral-900">
+    <div className="group flex flex-col justify-between rounded-xl border border-slate-200/80 bg-white px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all hover:border-slate-300">
+      <div className="flex items-center justify-between gap-1.5">
+        <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{label}</span>
+        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-transform group-hover:scale-105 ${TONE_RING[tone]}`}>
+          {icon}
+        </span>
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-2">
+        <div className="text-[18px] font-bold tracking-tight tabular-nums text-slate-900">
           <AnimatedNumber value={value} />
         </div>
-        {sub && <div className="truncate text-[10.5px] text-neutral-400">{sub}</div>}
-        {/* Severity share of the total. Deliberately a proportion, not a
-            sparkline — none of these endpoints returns a historical series,
-            so a trend line would be drawn from nothing. */}
-        {bar != null && (
-          <div className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-neutral-100">
-            <motion.div
-              className={`h-full rounded-full ${TONE_BAR[tone]}`}
-              animate={{ width: `${Math.round(Math.min(1, Math.max(0, bar)) * 100)}%` }}
-              transition={{ duration: 0.5, ease: "easeOut" }}
-            />
-          </div>
-        )}
+        {sub && <div className="truncate text-[10.5px] font-medium text-slate-400">{sub}</div>}
       </div>
+      {bar != null ? (
+        <div className="mt-1.5 h-0.5 w-full overflow-hidden rounded-full bg-slate-100">
+          <motion.div
+            className={`h-full rounded-full ${TONE_BAR[tone]}`}
+            animate={{ width: `${Math.round(Math.min(1, Math.max(0, bar)) * 100)}%` }}
+            transition={{ duration: 0.5, ease: "easeOut" }}
+          />
+        </div>
+      ) : (
+        <div className="mt-1.5 h-0.5 w-full rounded-full bg-transparent" />
+      )}
     </div>
   );
 }
@@ -112,7 +113,7 @@ export function TopMetrics() {
   }, [disruptions, alerts, supplyGaps, vehicles]);
 
   return (
-    <div className="glass-panel-light flex items-stretch divide-x divide-neutral-100 overflow-x-auto rounded-2xl">
+    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
       <Metric
         icon={<IconTriangleAlert className="h-4 w-4" />}
         label="Active disruptions"

@@ -91,11 +91,11 @@ export function IntelligenceDrawer() {
     // nav without hardcoding its height. z-[1100] clears the Leaflet
     // controls (CommandMapView.tsx uses z-[1000]), which would otherwise
     // paint on top of this — the map's grid cell makes no stacking context.
-    <div className="absolute inset-0 z-[1100] flex justify-end">
+    <div className="fixed inset-0 top-14 z-[1100] flex justify-end">
       {/* Scrim: dims the page so panel text can't be read through, and
           gives click-outside-to-close. */}
       <div
-        className="absolute inset-0 bg-neutral-900/15"
+        className="absolute inset-0 bg-neutral-900/20 backdrop-blur-[1px]"
         onClick={() => selectDisruption(null)}
         aria-hidden
       />
