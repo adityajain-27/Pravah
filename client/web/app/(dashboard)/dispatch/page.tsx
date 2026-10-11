@@ -199,9 +199,9 @@ export default function DispatchPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_1fr]">
           {/* ── Assign panel ─────────────────────────────────── */}
-          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4">
+          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4 lg:sticky lg:top-6 self-start">
             <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
               New assignment
             </h2>
@@ -382,15 +382,15 @@ export default function DispatchPage() {
                     <span className="shrink-0 text-[11.5px] font-medium text-teal-600">
                       {open ? "Hide route" : "View route"}
                     </span>
-                  </button>
-                  <div className="-mt-1 flex justify-end">
+                    <div className="-mt-1 flex justify-end">
                     <DeleteButton
                       what={`trip TR-${t.trip_id}`}
                       warning="Deletes the trip and frees its vehicle and shipment."
                       onDelete={async () => { if (open) setOpenTripId(null); await deleteTrip(t.trip_id); await load(); }}
                     />
                   </div>
-
+                  </button>
+                  
                   {open && (
                     <>
                       <Link href={`/trips/${t.trip_id}`} className="-mb-1 self-end text-[11.5px] font-medium text-teal-600 hover:text-teal-500">

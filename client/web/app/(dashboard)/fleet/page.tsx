@@ -107,8 +107,8 @@ export default function FleetPage() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[380px_1fr]">
-          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4">
+        <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_1fr]">
+          <div className="glass-panel-light flex flex-col gap-4 rounded-2xl p-4 lg:sticky lg:top-6 self-start">
             <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
               New vehicle
             </h2>
