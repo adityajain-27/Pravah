@@ -68,7 +68,7 @@ export function HeroPhone() {
         <div className="phone-float">
           <div className="overflow-hidden rounded-[2.4rem] shadow-[0_40px_90px_-20px_rgba(0,0,0,0.85)] ring-1 ring-white/15">
             <Image
-              src="/images/app-screen-alert.png"
+              src="/images/app/map-landslide.webp"
               alt="PRAVAH driver app showing a critical landslide alert 12 km ahead on NH-27 with an Accept Reroute button"
               width={240}
               height={604}

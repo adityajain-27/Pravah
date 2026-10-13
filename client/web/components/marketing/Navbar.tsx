@@ -6,6 +6,7 @@ import { IconArrowRight } from "./icons";
 
 const NAV_LINKS = [
   { href: "/#whats-inside", label: "What's inside" },
+  { href: "/#app", label: "Inside the app" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/live-map", label: "Live map" },
   { href: "/#impact", label: "Impact" },
@@ -15,15 +16,7 @@ const NAV_LINKS = [
 function Logo({ light }: { light: boolean }) {
   return (
     <Link href="/" className="flex shrink-0 items-center gap-2.5">
-      <svg width="30" height="30" viewBox="0 0 32 32" fill="none" aria-hidden>
-        <path d="M2 20c3-4 6-6 9-6s5.5 3 8.5 3 5-2.5 8.5-3" stroke="#14B899" strokeWidth="2.6" strokeLinecap="round" />
-        <path
-          d="M4 14c3-5 6.5-8 10-8s6 3.5 9 3.5 4.5-1.8 6-3.5"
-          stroke={light ? "#ffffff" : "#0B1F1B"}
-          strokeWidth="2.6"
-          strokeLinecap="round"
-        />
-      </svg>
+      <img src="/images/pravah-logo.svg" alt="" width={36} height={36} className="h-[36px] w-auto drop-shadow-[0_2px_8px_rgba(20,184,153,0.35)]" />
       <span className={`text-[19px] font-bold tracking-tight ${light ? "text-white" : "text-neutral-900"}`}>PRAVAH</span>
     </Link>
   );

@@ -15,7 +15,7 @@ const SCREENS = [
     tab: "Pre-trip",
     title: "Start the shift knowing the plan",
     body: "Vehicle, cargo, last sync and saved destinations on one screen, with the risk of each route shown before you set off.",
-    src: "/images/app-screen-cockpit.png",
+    src: "/images/app/driver-home.webp",
     w: 265,
   },
   {
@@ -23,7 +23,7 @@ const SCREENS = [
     tab: "Alerts",
     title: "Hear about it before you reach it",
     body: "A blockage ahead arrives with its location, what is known, and the delay it will cost. Accept the reroute or wait and watch.",
-    src: "/images/app-screen-alert.png",
+    src: "/images/app/map-landslide.webp",
     w: 240,
   },
   {
@@ -31,7 +31,7 @@ const SCREENS = [
     tab: "Routes",
     title: "Compare routes by risk, not only time",
     body: "ETA, distance, blockages and forecast side by side. The lowest-hazard route is recommended, and the cautions are spelled out.",
-    src: "/images/app-screen-routes.png",
+    src: "/images/app/map-satellite.webp",
     w: 267,
   },
   {
@@ -39,7 +39,7 @@ const SCREENS = [
     tab: "Navigation",
     title: "Guidance that stays out of the way",
     body: "Next turn, speed, ETA and hazards ahead on one glance, with a report-incident button for what you see on the road.",
-    src: "/images/app-screen-navhud.png",
+    src: "/images/app/nav-day.webp",
     w: 269,
   },
 ] as const;

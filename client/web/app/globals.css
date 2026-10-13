@@ -11,6 +11,7 @@
   --font-mono: var(--font-geist-mono);
   --font-heading: var(--font-sans);
   --font-devanagari: var(--font-devanagari);
+  --font-display: var(--font-bricolage), var(--font-sans), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -477,4 +478,249 @@ html { scroll-padding-top: 5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   [style*="tab-progress"] { animation: none !important; transform: scaleX(1); }
+}
+
+
+/* =====================================================================
+   Command Center design lift
+   ---------------------------------------------------------------------
+   One layer that every dashboard screen inherits: a topographic mist
+   backdrop, display-type page titles, refined glass cards, row cards that
+   rise in and lift on hover, calmer inputs, and a softer empty state.
+   ===================================================================== */
+:root {
+  --wave-mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M2 20c3-4 6-6 9-6s5.5 3 8.5 3 5-2.5 8.5-3' stroke='%2314B899' stroke-width='2.8' stroke-linecap='round'/%3E%3Cpath d='M4 14c3-5 6.5-8 10-8s6 3.5 9 3.5 4.5-1.8 6-3.5' stroke='%230B1F1B' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E");
+  --ink: #0b1f1b;
+  --ink-soft: #52605c;
+  --brand: #14b899;
+}
+
+.bg-command {
+  background-color: #f2f5f3;
+  background-image:
+    radial-gradient(ellipse 60% 38% at 8% -6%, rgba(20, 184, 153, 0.16), transparent 62%),
+    radial-gradient(ellipse 50% 34% at 100% 0%, rgba(45, 156, 219, 0.10), transparent 62%),
+    radial-gradient(ellipse 70% 50% at 50% 118%, rgba(20, 184, 153, 0.09), transparent 62%),
+    url("/images/terrain-texture.svg");
+  background-repeat: no-repeat;
+  background-size: auto, auto, auto, cover;
+  background-attachment: fixed;
+}
+
+/* Cards: a hairline that catches light at the top-left, layered depth. */
+.glass-panel-light {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(255, 255, 255, 0.86)) padding-box,
+    linear-gradient(135deg, rgba(20, 184, 153, 0.35), rgba(15, 35, 30, 0.06) 40%, rgba(15, 35, 30, 0.04)) border-box;
+  border: 1px solid transparent;
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.9) inset,
+    0 22px 44px -26px rgba(15, 35, 30, 0.28),
+    0 3px 8px -4px rgba(15, 35, 30, 0.08);
+}
+
+/* Page title: display face, with the PRAVAH wave as its mark. */
+.page-title {
+  font-family: var(--font-display);
+  font-size: clamp(24px, 2.4vw, 32px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.page-title::before {
+  content: "";
+  flex: none;
+  width: 1.15em;
+  height: 1.15em;
+  background: var(--wave-mark) center / contain no-repeat;
+}
+.page-head p {
+  margin-top: 0.4rem;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  max-width: 44rem;
+}
+
+/* A row in a list: rises in once, lifts on hover, shows a teal edge. */
+@keyframes row-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.row-card {
+  position: relative;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  animation: row-in 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.row-card::before {
+  content: "";
+  position: absolute;
+  inset: 12px auto 12px 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, #2dd4bf, #14b899);
+  opacity: 0;
+  transform: scaleY(0.4);
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.row-card:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.9) inset,
+    0 28px 50px -24px rgba(15, 35, 30, 0.36),
+    0 6px 14px -6px rgba(15, 35, 30, 0.12);
+}
+.row-card:hover::before { opacity: 1; transform: scaleY(1); }
+.row-card:nth-child(2) { animation-delay: 0.04s; }
+.row-card:nth-child(3) { animation-delay: 0.08s; }
+.row-card:nth-child(4) { animation-delay: 0.12s; }
+.row-card:nth-child(5) { animation-delay: 0.16s; }
+.row-card:nth-child(6) { animation-delay: 0.2s; }
+.row-card:nth-child(n + 7) { animation-delay: 0.24s; }
+
+/* Soft secondary button used for Refresh and similar. */
+.btn-soft {
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(15, 35, 30, 0.1), 0 6px 14px -8px rgba(15, 35, 30, 0.25);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+.btn-soft:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 0 0 1px rgba(20, 184, 153, 0.5), 0 10px 20px -10px rgba(20, 184, 153, 0.5);
+}
+.btn-soft:active:not(:disabled) { transform: translateY(0); }
+
+/* Calm, consistent focus on every dashboard field. */
+.bg-command input:focus-visible,
+.bg-command select:focus-visible,
+.bg-command textarea:focus-visible {
+  outline: none;
+  border-color: var(--brand);
+  box-shadow: 0 0 0 4px rgba(20, 184, 153, 0.16);
+}
+.bg-command input,
+.bg-command select,
+.bg-command textarea {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* Empty states: a wave mark and a dashed edge, so "nothing here" still looks designed. */
+.empty-card {
+  border: 1px dashed rgba(20, 184, 153, 0.35) !important;
+}
+.empty-card::before {
+  content: "";
+  display: block;
+  width: 40px;
+  height: 40px;
+  margin: 0 auto 12px;
+  background: var(--wave-mark) center / contain no-repeat;
+  opacity: 0.7;
+}
+
+/* Metric strip numerals */
+.metric-value {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+/* Nav: the sliding pill and edge fade for the scrollable link row */
+.nav-scroll {
+  scrollbar-width: none;
+}
+.nav-scroll::-webkit-scrollbar { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .row-card { animation: none; transition: none; }
+  .row-card:hover { transform: none; }
+  .btn-soft, .btn-soft:hover:not(:disabled) { transition: none; transform: none; }
+}
+
+/* ==========================================================================
+   Spatial landing: dark glass, 3D phones, NE map slab, gallery
+   ========================================================================== */
+.spatial-bg {
+  background-color: #050b0a;
+  background-image:
+    radial-gradient(ellipse 55% 45% at 15% 5%, rgba(20, 184, 153, 0.20), transparent 62%),
+    radial-gradient(ellipse 45% 40% at 95% 20%, rgba(56, 120, 255, 0.16), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 50% 110%, rgba(20, 184, 153, 0.14), transparent 62%),
+    url("/images/terrain-texture.svg");
+  background-size: auto, auto, auto, 900px;
+  background-blend-mode: normal, normal, normal, soft-light;
+}
+.grid-floor {
+  position: absolute;
+  inset: auto -20% 0 -20%;
+  height: 46%;
+  background-image:
+    linear-gradient(rgba(45, 212, 191, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 212, 191, 0.22) 1px, transparent 1px);
+  background-size: 64px 64px;
+  transform: perspective(520px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  animation: grid-slide 5s linear infinite;
+  pointer-events: none;
+}
+@keyframes grid-slide { to { background-position: 0 64px, 64px 0; } }
+
+.glass-dark {
+  /* Near-opaque dark base so white text stays readable even when the card
+     floats over a bright phone screen (backdrop blur alone isn't enough). */
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03)),
+    rgba(9, 22, 20, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.phone-bezel {
+  background: linear-gradient(145deg, #3b4a48 0%, #0d1514 45%, #28332f 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 40px 90px -24px rgba(0, 0, 0, 0.9),
+    0 0 80px -10px var(--glow, rgba(45, 212, 191, 0.35));
+}
+.phone-sheen {
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.06) 100%);
+}
+
+.spatial-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #5eead4; background: rgba(20, 184, 153, 0.12); border: 1px solid rgba(94, 234, 212, 0.25);
+}
+.spatial-title {
+  font-family: var(--font-display, inherit);
+  font-weight: 700; letter-spacing: -0.03em; line-height: 1.04;
+  background: linear-gradient(180deg, #fff 30%, #9eeadb 120%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* Map pins */
+@keyframes pin-ring { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
+.pin-ring { animation: pin-ring 2.2s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes route-flow { to { stroke-dashoffset: -40; } }
+.route-flow { animation: route-flow 1.4s linear infinite; }
+@keyframes alert-pop { 0% { opacity: 0; transform: translateY(8px) scale(0.92); } 100% { opacity: 1; transform: none; } }
+.alert-pop { animation: alert-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+/* Gallery marquee */
+@keyframes gallery-run { to { transform: translateX(-50%); } }
+.gallery-track { display: flex; width: max-content; animation: gallery-run 70s linear infinite; }
+.gallery-wrap:hover .gallery-track { animation-play-state: paused; }
+.gallery-card { transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1); transform: perspective(900px) rotateY(var(--ry, -10deg)) translateY(var(--ty, 0)); }
+.gallery-card:hover { transform: perspective(900px) rotateY(0deg) translateY(-14px) scale(1.04); }
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-floor, .pin-ring, .route-flow, .gallery-track { animation: none !important; }
 }
