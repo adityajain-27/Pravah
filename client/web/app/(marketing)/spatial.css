@@ -1,0 +1,218 @@
+/* PRAVAH spatial landing. Everything is scoped under .sp-root so it cannot leak into the dashboard. */
+.sp-root {
+  --sp-bg: #04090a;
+  --sp-teal: #2dd4bf;
+  --sp-teal-soft: #99f6e4;
+  --sp-red: #f87171;
+  --sp-amber: #fbbf24;
+  --sp-blue: #60a5fa;
+  background: var(--sp-bg);
+  color: #e8f5f2;
+  position: relative;
+}
+.sp-root ::selection { background: rgba(45, 212, 191, 0.35); }
+.sp-disp { font-family: var(--font-bricolage), var(--font-sans), system-ui, sans-serif; }
+.sp-mono { font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* ---------- atmosphere ---------- */
+.sp-aurora {
+  background:
+    radial-gradient(ellipse 60% 50% at 12% 0%, rgba(20, 184, 153, 0.22), transparent 62%),
+    radial-gradient(ellipse 50% 45% at 100% 15%, rgba(59, 110, 255, 0.18), transparent 62%),
+    radial-gradient(ellipse 70% 55% at 50% 115%, rgba(20, 184, 153, 0.14), transparent 62%);
+}
+.sp-noise::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.06; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.sp-grid-floor {
+  position: absolute; inset: auto -25% 0 -25%; height: 50%;
+  background-image:
+    linear-gradient(rgba(45, 212, 191, 0.20) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 212, 191, 0.20) 1px, transparent 1px);
+  background-size: 70px 70px;
+  transform: perspective(560px) rotateX(64deg);
+  transform-origin: 50% 100%;
+  -webkit-mask-image: linear-gradient(to top, #000 8%, transparent 80%);
+  mask-image: linear-gradient(to top, #000 8%, transparent 80%);
+  animation: sp-floor 6s linear infinite; pointer-events: none;
+}
+@keyframes sp-floor { to { background-position: 0 70px, 70px 0; } }
+
+/* ---------- surfaces ---------- */
+.sp-glass {
+  background: linear-gradient(150deg, rgba(255, 255, 255, 0.11), rgba(255, 255, 255, 0.025));
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  -webkit-backdrop-filter: blur(20px) saturate(1.5); backdrop-filter: blur(20px) saturate(1.5);
+  box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+.sp-card {
+  position: relative; overflow: hidden; border-radius: 28px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015));
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.4s ease, transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  transform-style: preserve-3d;
+}
+.sp-card::before { /* mouse spotlight */
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.4s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(45, 212, 191, 0.16), transparent 60%);
+}
+.sp-card::after { /* spotlight hairline */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity 0.4s;
+  padding: 1px; background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), rgba(153, 246, 228, 0.9), transparent 60%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.sp-card:hover::before, .sp-card:hover::after { opacity: 1; }
+
+/* ---------- type ---------- */
+.sp-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px; padding: 6px 13px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: #5eead4;
+  background: rgba(20, 184, 153, 0.11); border: 1px solid rgba(94, 234, 212, 0.25);
+}
+.sp-title {
+  font-family: var(--font-bricolage), var(--font-sans), system-ui, sans-serif; font-weight: 700; letter-spacing: -0.035em; line-height: 1.02;
+  background: linear-gradient(180deg, #ffffff 35%, #8fe9d8 130%); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.sp-grad-text {
+  background: linear-gradient(100deg, #5eead4 0%, #7dd3fc 50%, #5eead4 100%); background-size: 200% auto;
+  -webkit-background-clip: text; background-clip: text; color: transparent; animation: sp-shimmer 6s linear infinite;
+}
+@keyframes sp-shimmer { to { background-position: 200% center; } }
+
+/* ---------- buttons ---------- */
+.sp-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; overflow: hidden;
+  padding: 15px 28px; font-weight: 600; font-size: 15px; color: #03201c; isolation: isolate;
+  background: linear-gradient(135deg, #5eead4, #2dd4bf 55%, #14b8a6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.25) inset, 0 12px 40px -8px rgba(45, 212, 191, 0.6);
+  transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s;
+}
+.sp-btn::after { content: ""; position: absolute; inset: 0; z-index: -1; transform: translateX(-120%) skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent); transition: transform 0.7s; }
+.sp-btn:hover { transform: translateY(-2px) scale(1.02); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35) inset, 0 18px 50px -8px rgba(45, 212, 191, 0.8); }
+.sp-btn:hover::after { transform: translateX(120%) skewX(-20deg); }
+.sp-btn-ghost {
+  display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; padding: 15px 26px; font-weight: 600; font-size: 15px; color: #e8f5f2;
+  border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(255, 255, 255, 0.04); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  transition: background 0.3s, border-color 0.3s, transform 0.3s;
+}
+.sp-btn-ghost:hover { background: rgba(255, 255, 255, 0.1); border-color: rgba(153, 246, 228, 0.6); transform: translateY(-2px); }
+
+/* ---------- motion bits ---------- */
+@keyframes sp-pulse-ring { 0% { transform: scale(0.35); opacity: 0.9; } 100% { transform: scale(2.6); opacity: 0; } }
+.sp-ring { animation: sp-pulse-ring 2.4s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes sp-flow { to { stroke-dashoffset: -40; } }
+.sp-flow { animation: sp-flow 1.4s linear infinite; }
+@keyframes sp-rise { from { opacity: 0; transform: translateY(26px) scale(0.97); filter: blur(8px); } to { opacity: 1; transform: none; filter: none; } }
+.sp-rise { animation: sp-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sp-pop { 0% { opacity: 0; transform: translateY(10px) scale(0.92); } 100% { opacity: 1; transform: none; } }
+.sp-pop { animation: sp-pop 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+.sp-float { animation: sp-float 6s ease-in-out infinite; }
+@keyframes sp-scan { 0% { transform: translateY(-10%); opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(110%); opacity: 0; } }
+.sp-scan { animation: sp-scan 4.5s ease-in-out infinite; }
+@keyframes sp-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.sp-bar { transform-origin: left center; animation: sp-bar 1.2s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sp-blink { 50% { opacity: 0.25; } }
+.sp-blink { animation: sp-blink 1.2s steps(2) infinite; }
+@keyframes sp-marquee { to { transform: translateX(-50%); } }
+.sp-marquee { display: flex; width: max-content; animation: sp-marquee 40s linear infinite; }
+@keyframes sp-heat { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.95; } }
+.sp-heat { animation: sp-heat 3.2s ease-in-out infinite; }
+.sp-orbit { animation: sp-orbit 26s linear infinite; transform-origin: center; }
+@keyframes sp-orbit { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-root *, .sp-root *::before, .sp-root *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
+  .sp-grid-floor { animation: none !important; }
+}
+
+.sp-word { background: linear-gradient(180deg, #ffffff 40%, #8fe9d8 140%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 0.08em; }
+.sp-draw { stroke-dashoffset: 1; animation: sp-draw 2.2s 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+@keyframes sp-draw { to { stroke-dashoffset: 0; } }
+.sp-ring-fill { animation: sp-ringfill 1.8s 0.3s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes sp-ringfill { from { stroke-dashoffset: 289; } }
+.sp-phone {
+  background: linear-gradient(145deg, #3b4a48 0%, #0d1514 45%, #28332f 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 40px 90px -24px rgba(0, 0, 0, 0.9), 0 0 80px -10px var(--glow, rgba(45, 212, 191, 0.35));
+}
+.sp-sheen { background: linear-gradient(115deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.06) 100%); }
+
+/* ===== pipeline progress fill (Story) ===== */
+@keyframes sp-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.sp-fill { animation: sp-fill 7s linear both; }
+@media (prefers-reduced-motion: reduce) { .sp-fill { animation: none !important; transform: scaleX(1); } }
+
+/* ===== phone showcase + map section (kept self-contained here, so globals.css is untouched) ===== */
+.spatial-bg {
+  background-color: #050b0a;
+  background-image:
+    radial-gradient(ellipse 55% 45% at 15% 5%, rgba(20, 184, 153, 0.20), transparent 62%),
+    radial-gradient(ellipse 45% 40% at 95% 20%, rgba(56, 120, 255, 0.16), transparent 62%),
+    radial-gradient(ellipse 60% 50% at 50% 110%, rgba(20, 184, 153, 0.14), transparent 62%),
+    url("/images/terrain-texture.svg");
+  background-size: auto, auto, auto, 900px;
+  background-blend-mode: normal, normal, normal, soft-light;
+}
+.grid-floor {
+  position: absolute;
+  inset: auto -20% 0 -20%;
+  height: 46%;
+  background-image:
+    linear-gradient(rgba(45, 212, 191, 0.22) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(45, 212, 191, 0.22) 1px, transparent 1px);
+  background-size: 64px 64px;
+  transform: perspective(520px) rotateX(62deg);
+  transform-origin: 50% 100%;
+  mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  animation: grid-slide 5s linear infinite;
+  pointer-events: none;
+}
+@keyframes grid-slide { to { background-position: 0 64px, 64px 0; } }
+
+.glass-dark {
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 18px 50px -18px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.phone-bezel {
+  background: linear-gradient(145deg, #3b4a48 0%, #0d1514 45%, #28332f 100%);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 40px 90px -24px rgba(0, 0, 0, 0.9),
+    0 0 80px -10px var(--glow, rgba(45, 212, 191, 0.35));
+}
+.phone-sheen {
+  background: linear-gradient(115deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0) 32%, rgba(255, 255, 255, 0) 70%, rgba(255, 255, 255, 0.06) 100%);
+}
+
+.spatial-eyebrow {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 6px 12px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #5eead4; background: rgba(20, 184, 153, 0.12); border: 1px solid rgba(94, 234, 212, 0.25);
+}
+.spatial-title {
+  font-family: var(--font-bricolage), var(--font-sans), system-ui, sans-serif;
+  font-weight: 700; letter-spacing: -0.03em; line-height: 1.04;
+  background: linear-gradient(180deg, #fff 30%, #9eeadb 120%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+
+/* Map pins */
+@keyframes pin-ring { 0% { transform: scale(0.4); opacity: 0.9; } 100% { transform: scale(2.4); opacity: 0; } }
+.pin-ring { animation: pin-ring 2.2s ease-out infinite; transform-origin: center; transform-box: fill-box; }
+@keyframes route-flow { to { stroke-dashoffset: -40; } }
+.route-flow { animation: route-flow 1.4s linear infinite; }
+@keyframes alert-pop { 0% { opacity: 0; transform: translateY(8px) scale(0.92); } 100% { opacity: 1; transform: none; } }
+.alert-pop { animation: alert-pop 0.45s cubic-bezier(0.22, 1, 0.36, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  .grid-floor, .pin-ring, .route-flow { animation: none !important; }
+}
