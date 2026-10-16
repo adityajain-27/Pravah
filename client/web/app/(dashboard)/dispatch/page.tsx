@@ -99,16 +99,14 @@ export default function DispatchPage() {
       // allSettled) on purpose: if the fleet list fails there's nothing
       // useful to dispatch with, and a half-populated form would let an
       // officer submit an assignment that can't succeed.
-      const [s, v, d, t] = await Promise.all([
-        fetchPendingShipments(),
-        fetchAvailableVehicles(),
-        fetchDrivers(),
-        fetchTrips(),
+      // Each list paints as soon as ITS request lands (trips is the biggest
+      // block on the page, so it must not wait for the slowest of the four).
+      await Promise.all([
+        fetchPendingShipments().then(setShipments),
+        fetchAvailableVehicles().then(setVehicles),
+        fetchDrivers().then(setDrivers),
+        fetchTrips().then(setTrips),
       ]);
-      setShipments(s);
-      setVehicles(v);
-      setDrivers(d);
-      setTrips(t);
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "Could not load dispatch data.");
     } finally {

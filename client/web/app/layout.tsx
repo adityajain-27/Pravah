@@ -1,19 +1,16 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Geist, Geist_Mono, Inter, Noto_Sans_Devanagari } from "next/font/google";
+import { Bricolage_Grotesque, Geist_Mono, Inter, Noto_Sans_Devanagari } from "next/font/google";
 import "./globals.css";
 import { cn } from "@/lib/utils";
-
-const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
 const bricolage = Bricolage_Grotesque({
   variable: "--font-bricolage",
   subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
+  display: "swap",
 });
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+const inter = Inter({ subsets: ["latin"], variable: "--font-sans", display: "swap" });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
@@ -24,6 +21,7 @@ const notoDevanagari = Noto_Sans_Devanagari({
   variable: "--font-devanagari",
   subsets: ["devanagari"],
   weight: ["600", "700", "800"],
+  preload: false, // only the landing wordmark uses it; keep it off the dashboard critical path
 });
 
 export const metadata: Metadata = {
@@ -39,15 +37,14 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className={cn(
         "h-full",
         "antialiased",
-        geistSans.variable,
         geistMono.variable,
         "font-sans",
         inter.variable,
-        bricolage.variable,
-        notoDevanagari.variable
+        notoDevanagari.variable,
+        bricolage.variable
       )}
     >
-      <body className="min-h-full flex flex-col overflow-x-hidden w-full max-w-[100vw]">
+      <body className="min-h-full flex flex-col">
         {children}
       </body>
     </html>
