@@ -25,10 +25,10 @@ function CountUp({ to, decimals = 0 }: { to: number; decimals?: number }) {
 }
 
 const FACTS: { value: React.ReactNode; unit?: string; label: string }[] = [
-  { value: <CountUp to={8} />, label: "north-eastern states in one picture, from the Brahmaputra plains to the Eastern Himalaya" },
-  { value: <CountUp to={6} />, unit: "lakh", label: "road segments modelled, each one tracked as open, at risk or impassable" },
-  { value: <CountUp to={1} />, unit: "km", label: "buffer drawn around a confirmed disruption to find every route it touches" },
-  { value: "Offline", label: "reports and GPS pings wait on the phone and send themselves when the signal returns" },
+  { value: <CountUp to={8} />, label: "states, one live picture" },
+  { value: <CountUp to={6} />, unit: "lakh", label: "road segments tracked" },
+  { value: <CountUp to={1} />, unit: "km", label: "buffer around every disruption" },
+  { value: "Offline", label: "reports queue, then sync" },
 ];
 
 export function ImpactSection() {
@@ -49,9 +49,6 @@ export function ImpactSection() {
           <h2 className="max-w-xl text-[32px] font-bold leading-[1.1] tracking-tight text-neutral-900 sm:text-[44px]">
             Built around how the North East actually moves.
           </h2>
-          <p className="mt-5 max-w-xl text-[16px] leading-relaxed text-neutral-600">
-            Hill roads, monsoon landslides and patchy coverage are the starting point, not edge cases. That shapes how PRAVAH senses, decides and reaches the driver.
-          </p>
 
           <dl className="mt-12 grid gap-x-10 gap-y-10 sm:grid-cols-2">
             {FACTS.map((f, i) => (
