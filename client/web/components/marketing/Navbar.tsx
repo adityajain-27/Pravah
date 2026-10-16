@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { IconArrowRight } from "./icons";
 
 const NAV_LINKS = [
-  { href: "/#whats-inside", label: "What's inside" },
+  { href: "/#platform", label: "Platform" },
   { href: "/#app", label: "Inside the app" },
   { href: "/#how-it-works", label: "How it works" },
   { href: "/live-map", label: "Live map" },
@@ -15,9 +15,9 @@ const NAV_LINKS = [
 
 function Logo({ light }: { light: boolean }) {
   return (
-    <Link href="/" className="flex shrink-0 items-center gap-2.5">
-      <img src="/images/pravah-logo.svg" alt="" width={36} height={36} className="h-[36px] w-auto drop-shadow-[0_2px_8px_rgba(20,184,153,0.35)]" />
-      <span className={`text-[19px] font-bold tracking-tight ${light ? "text-white" : "text-neutral-900"}`}>PRAVAH</span>
+    <Link href="/" className="flex shrink-0 items-center gap-2">
+      <img src="/images/pravah-logo.png" alt="" width={28} height={28} className="h-[28px] w-auto drop-shadow-[0_2px_8px_rgba(20,184,153,0.35)]" />
+      <span className={`text-[16px] font-bold tracking-tight ${light ? "text-white" : "text-neutral-900"}`}>PRAVAH</span>
     </Link>
   );
 }
@@ -52,21 +52,27 @@ export function Navbar({
     };
   }, [open]);
 
-  const isDark = open || variant === "dark" || (variant === "auto" && !scrolled);
+  // One compact floating glass pill. Dark glass reads on both the dark hero and the light sections;
+  // the "light" variant (live map page) swaps to a light glass.
+  const isDark = open || variant !== "light";
   const isFloating = variant === "auto";
   const showBar = variant === "auto";
 
   return (
     <header
-      className={`${isFloating ? "fixed inset-x-0 top-0 z-50" : "sticky top-0 z-50"} transition-colors duration-300 ${
-        !isDark ? "border-b border-neutral-200 bg-white/90 backdrop-blur-md" : ""
-      } ${open ? "bg-neutral-950" : ""}`}
+      className={`${isFloating ? "fixed inset-x-0 top-0 z-50" : "sticky top-0 z-50"} px-3 pt-2.5 sm:px-5 sm:pt-3 ${open ? "bg-neutral-950/95 backdrop-blur-xl" : "pointer-events-none"}`}
     >
-      <nav className="mx-auto flex max-w-[1440px] items-center justify-between px-6 py-4 lg:px-12 lg:py-5">
+      <nav
+        className={`pointer-events-auto relative mx-auto flex max-w-[1040px] items-center justify-between gap-4 overflow-hidden rounded-full border py-1.5 pl-4 pr-1.5 backdrop-blur-2xl transition-all duration-300 sm:pl-5 ${
+          isDark
+            ? `border-white/12 ${scrolled ? "bg-neutral-950/75 shadow-[0_10px_40px_-12px_rgba(0,0,0,0.6)]" : "bg-neutral-950/25"}`
+            : "border-neutral-200/80 bg-white/65 shadow-[0_10px_40px_-14px_rgba(0,0,0,0.25)]"
+        }`}
+      >
         <Logo light={isDark} />
 
         <div
-          className={`hidden items-center gap-8 text-[14.5px] font-medium md:flex ${
+          className={`hidden items-center gap-5 text-[13.5px] font-medium lg:gap-6 md:flex ${
             isDark ? "text-white/85" : "text-neutral-600"
           }`}
         >
@@ -76,7 +82,7 @@ export function Navbar({
               <Link
                 key={link.href}
                 href={link.href}
-                className={`relative pb-1 transition-colors ${
+                className={`relative py-1 transition-colors ${
                   isDark ? "hover:text-white" : "hover:text-neutral-900"
                 } ${
                   isActive
@@ -90,10 +96,10 @@ export function Navbar({
           })}
         </div>
 
-        <div className="flex items-center gap-3 sm:gap-4">
+        <div className="flex items-center gap-2 sm:gap-2.5">
           <span
             aria-hidden
-            className={`font-devanagari hidden select-none bg-gradient-to-b bg-clip-text text-[22px] font-bold leading-none text-transparent lg:inline-block ${
+            className={`font-devanagari hidden select-none bg-gradient-to-b bg-clip-text text-[17px] font-bold leading-none text-transparent xl:inline-block ${
               isDark ? "from-white to-teal-300" : "from-neutral-800 to-teal-600"
             }`}
           >
@@ -101,18 +107,18 @@ export function Navbar({
           </span>
           <Link
             href="/login"
-            className={`hidden rounded-full border px-5 py-2 text-[14px] font-medium transition-colors sm:inline-block ${
-              isDark ? "border-white/40 text-white hover:bg-white/10" : "border-neutral-300 text-neutral-800 hover:bg-neutral-50"
+            className={`hidden rounded-full border px-4 py-1.5 text-[13px] font-medium transition-colors sm:inline-block ${
+              isDark ? "border-white/25 text-white hover:bg-white/10" : "border-neutral-300 text-neutral-800 hover:bg-neutral-50"
             }`}
           >
             Sign in
           </Link>
           <Link
             href="/login"
-            className="inline-flex items-center gap-1.5 rounded-full bg-teal-600 px-4 py-2 text-[13.5px] font-semibold text-white shadow-sm shadow-teal-900/10 transition-colors hover:bg-teal-500 sm:px-5 sm:text-[14px]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-teal-600 px-4 py-1.5 text-[13px] font-semibold text-white shadow-sm shadow-teal-900/10 transition-colors hover:bg-teal-500"
           >
             Get started
-            <IconArrowRight className="h-3.5 w-3.5" />
+            <IconArrowRight className="h-3 w-3" />
           </Link>
 
           <button
@@ -121,7 +127,7 @@ export function Navbar({
             aria-expanded={open}
             aria-controls="mobile-menu"
             onClick={() => setOpen((v) => !v)}
-            className={`relative flex h-10 w-10 items-center justify-center rounded-full border md:hidden ${
+            className={`relative flex h-8 w-8 items-center justify-center rounded-full border md:hidden ${
               isDark ? "border-white/30 text-white" : "border-neutral-300 text-neutral-800"
             }`}
           >
@@ -140,12 +146,19 @@ export function Navbar({
             />
           </button>
         </div>
+        {showBar && (
+          <div
+            aria-hidden
+            className="absolute inset-x-6 bottom-0 h-[2px] origin-left rounded-full bg-gradient-to-r from-teal-400 to-teal-200"
+            style={{ transform: `scaleX(${progress})`, opacity: scrolled ? 1 : 0, transition: "opacity .3s" }}
+          />
+        )}
       </nav>
 
       {/* mobile menu */}
       <div
         id="mobile-menu"
-        className={`md:hidden ${open ? "block" : "hidden"} h-[calc(100dvh-72px)] overflow-y-auto bg-neutral-950 px-6 pb-10`}
+        className={`md:hidden ${open ? "block" : "hidden"} pointer-events-auto mt-2 h-[calc(100dvh-64px)] overflow-y-auto px-3 pb-10`}
       >
         <ul className="flex flex-col">
           {NAV_LINKS.map((link) => (
@@ -170,13 +183,6 @@ export function Navbar({
         </Link>
       </div>
 
-      {showBar && (
-        <div
-          aria-hidden
-          className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-gradient-to-r from-teal-400 to-teal-200"
-          style={{ transform: `scaleX(${progress})`, opacity: scrolled ? 1 : 0, transition: "opacity .3s" }}
-        />
-      )}
     </header>
   );
 }
