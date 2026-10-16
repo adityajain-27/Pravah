@@ -1,15 +1,14 @@
 import Image from "next/image";
 import Link from "next/link";
 import { featureStrip } from "@/data/disruptions";
-import { HeroPhone } from "./HeroPhone";
+import { HeroConsole } from "./HeroConsole";
 import {
   IconArrowRight,
   IconChevronDown,
   IconCloudRain,
   IconFieldPerson,
   IconPackage,
-  IconPlay,
-  IconRoute,
+    IconRoute,
   IconTriangleAlert,
   IconTruck,
   IconWifiOff,
@@ -86,12 +85,6 @@ export function HeroSection() {
               Keep essential supplies moving when the road ahead changes.
             </p>
 
-            <p className="rise-in rise-4 mt-5 max-w-lg text-[15.5px] leading-relaxed text-white/70">
-              PRAVAH reads weather, terrain and reports from the field to spot
-              a blocked road early, then reroutes critical loads before a
-              truck is stranded on a mountain pass.
-            </p>
-
             <div className="rise-in rise-5 mt-9 flex flex-wrap items-center justify-center gap-3 lg:justify-start">
               <Link
                 href="/login"
@@ -101,23 +94,16 @@ export function HeroSection() {
                 <IconArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Link>
               <Link
-                href="/#mobile"
+                href="/#live"
                 className="inline-flex items-center gap-2 rounded-full border border-white/35 px-7 py-3.5 text-[15px] font-semibold text-white transition-colors hover:bg-white/10"
               >
-                Get the mobile app
-              </Link>
-              <Link
-                href="/#how-it-works"
-                className="inline-flex items-center gap-2 px-3 py-3.5 text-[14.5px] font-medium text-white/75 transition-colors hover:text-white"
-              >
-                <IconPlay className="h-3.5 w-3.5" />
-                See how it works
+                Watch the live map
               </Link>
             </div>
           </div>
 
           <div className="rise-in rise-6 lg:col-span-5">
-            <HeroPhone />
+            <HeroConsole />
           </div>
         </div>
 
