@@ -65,11 +65,6 @@ export function ChallengeSection() {
               <br />
               <span className="text-teal-600">Neither should we.</span>
             </h2>
-            <p className="mt-4 text-[15px] leading-relaxed text-neutral-500">
-              Landslides, floods and road damage can isolate communities,
-              delay medicines, food and fuel, and force vehicles to stop on
-              vulnerable mountain corridors.
-            </p>
           </div>
 
           <div className="grid grid-cols-2 gap-x-8 gap-y-8 sm:grid-cols-4 lg:divide-x lg:divide-neutral-200">
