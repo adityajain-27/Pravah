@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { CommandNav } from "@/components/command/CommandNav";
 import {
   createDisruption,
   deleteDisruption,
@@ -12,6 +11,8 @@ import {
 import { http } from "@/lib/api/http";
 import type { Disruption } from "@/lib/types/api";
 import { timeAgo } from "@/lib/format";
+import { Chip, Empty, ErrorBar, Field, PageShell, RowSkeleton, Stat, StatStrip, Surface, SurfaceHead } from "@/components/ui/ix";
+import { SEVERITY_COLOR } from "@/components/command/map/icons";
 
 const DISRUPTION_TYPE_OPTIONS = [
   {
@@ -46,6 +47,11 @@ export default function DisruptionsPage() {
   const [createdResult, setCreatedResult] = useState<CreateDisruptionResponse | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [deletingAll, setDeletingAll] = useState(false);
+
+  const [confirmAll, setConfirmAll] = useState(false);
+  const critical = disruptions.filter((d) => d.severity === "critical" || d.severity === "high").length;
+  const segmentCount = disruptions.reduce((n, d) => n + (d.affected_segment_ids?.length ?? 0), 0);
+  const zones = new Set(disruptions.map((d) => d.zone_name).filter(Boolean)).size;
 
   const activeTypeOption =
     DISRUPTION_TYPE_OPTIONS.find((opt) => opt.value === selectedType) ?? DISRUPTION_TYPE_OPTIONS[0];
@@ -127,203 +133,144 @@ export default function DisruptionsPage() {
   };
 
   return (
-    <div className="bg-command flex min-h-dvh flex-col">
-      <CommandNav />
-      <div className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 lg:px-8 lg:py-8">
-        <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-[20px] font-semibold text-neutral-900">Disruptions</h1>
-            <p className="mt-0.5 text-[13px] text-neutral-500">
-              Log corridor disruptions (Landslide, Construction, Traffic) and trigger 4-column OSRM customization.
-            </p>
-          </div>
-          <div className="flex items-center gap-2.5">
-            <button
-              onClick={handleDeleteAll}
-              disabled={deletingAll || loading || disruptions.length === 0}
-              className="rounded-full bg-red-600 px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-red-700 disabled:opacity-40"
-            >
-              {deletingAll ? "Deleting All & Resetting OSRM…" : "Delete All Disruptions"}
-            </button>
-            <button
-              onClick={load}
-              disabled={loading || deletingAll}
-              className="rounded-full bg-white px-3.5 py-1.5 text-[12.5px] font-medium text-neutral-500 ring-1 ring-neutral-200 hover:text-neutral-900 disabled:opacity-50"
-            >
-              {loading ? "Refreshing…" : "Refresh"}
-            </button>
-          </div>
-        </div>
-
-        {loadError && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl bg-red-50 px-4 py-3 text-[12.5px] text-red-700 ring-1 ring-red-100">
-            <span>{loadError}</span>
-            <button onClick={load} className="font-semibold">
-              Retry
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[400px_1fr]">
-          {/* Left Panel: Minimal Corridor Disruption Logger */}
-          <form onSubmit={handleSubmit} className="glass-panel-light flex flex-col gap-4 rounded-2xl p-5 h-fit">
-            <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
-              Log Corridor Disruption
-            </h2>
-
-            <div>
-              <label className="mb-1 block text-[11.5px] font-medium text-neutral-500">Disruption Type</label>
-              <select
-                value={selectedType}
-                onChange={(e) => setSelectedType(e.target.value)}
-                className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] font-medium text-neutral-900 outline-none focus:border-teal-400"
+    <PageShell
+      eyebrow="Corridor control"
+      title="Disruptions"
+      subtitle="Log a closure or slowdown on a corridor. Affected segments and the routing engine update automatically."
+      actions={
+        <>
+          {confirmAll ? (
+            <>
+              <button
+                onClick={() => { setConfirmAll(false); handleDeleteAll(); }}
+                disabled={deletingAll}
+                className="ix-btn ix-btn-danger ix-btn-sm"
               >
-                {DISRUPTION_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <span className="mt-1.5 block rounded-lg bg-neutral-50 px-2.5 py-1.5 text-[11px] font-medium text-neutral-600 ring-1 ring-neutral-200/70">
-                {activeTypeOption.ruleSummary}
-              </span>
-            </div>
-
-            <div>
-              <span className="mb-1 block text-[11.5px] font-medium text-neutral-500">
-                Corridor Pattern (&lt;Disaster&gt; on &lt;Road&gt; between &lt;A&gt; and &lt;B&gt;)
-              </span>
-              <textarea
-                rows={3}
-                value={text}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setText(val);
-                  const prefixMatch = val.match(/^\s*(landslide|construction|traffic)\b/i);
-                  if (prefixMatch) {
-                    setSelectedType(prefixMatch[1].toLowerCase());
-                  }
-                }}
-                placeholder={activeTypeOption.placeholder}
-                className="w-full rounded-xl border border-neutral-200 bg-white px-3 py-2 text-[13px] text-neutral-900 outline-none focus:border-teal-400"
-              />
-              <div className="mt-1.5 space-y-0.5 text-[11px] text-neutral-400">
-                <p>Required format: &lt;disaster_name&gt; on &lt;road_name&gt; between &lt;a&gt; and &lt;b&gt;</p>
-                <p>· &ldquo;Landslide on NH-13 between Bhalukpong and Bomdila&rdquo;</p>
-                <p>· &ldquo;Construction on NH-27 between Guwahati and Nagaon&rdquo;</p>
-                <p>· &ldquo;Traffic on NH-6 between Guwahati and Shillong&rdquo;</p>
-              </div>
-            </div>
-
-            {createError && (
-              <div className="rounded-xl bg-red-50 px-3 py-2 text-[12px] text-red-700 ring-1 ring-red-100">
-                {createError}
-              </div>
-            )}
-
-            {createdResult && (
-              <div className="rounded-xl bg-emerald-50 px-3 py-2.5 text-[12px] text-emerald-800 ring-1 ring-emerald-200 space-y-1">
-                <p className="font-semibold">
-                  Disruption #{createdResult.disruption?.disruption_id} logged ({createdResult.impacted_segments_count} segments ·{" "}
-                  {createdResult.osrm_webhook?.synced_segments_count ?? 0} OSRM edges)
-                </p>
-                {createdResult.speed_reduction?.description && (
-                  <p className="text-[11px] text-emerald-700">
-                    Rule: {createdResult.speed_reduction.description}
-                  </p>
-                )}
-                {createdResult.corridor && (
-                  <p className="text-[11px] text-emerald-700">
-                    Corridor: {createdResult.corridor.highway_ref || "Road"} ·{" "}
-                    {createdResult.corridor.landmark_a?.name || "—"} → {createdResult.corridor.landmark_b?.name || "—"}
-                  </p>
-                )}
-                <p className="text-[11px] font-medium">
-                  OSRM Customized:{" "}
-                  {createdResult.osrm_webhook?.customized ? "Yes (Ready to route)" : "Pending / Check console"}
-                </p>
-              </div>
-            )}
-
+                {deletingAll ? "Clearing & resetting routing…" : `Yes, clear all ${disruptions.length}`}
+              </button>
+              <button onClick={() => setConfirmAll(false)} className="ix-btn ix-btn-ghost ix-btn-sm">Cancel</button>
+            </>
+          ) : (
             <button
-              type="submit"
-              disabled={!canSubmit}
-              className="rounded-full bg-red-600 px-4 py-2.5 text-[13px] font-semibold text-white hover:bg-red-500 disabled:opacity-40"
+              onClick={() => setConfirmAll(true)}
+              disabled={deletingAll || loading || disruptions.length === 0}
+              className="ix-btn ix-btn-danger ix-btn-sm"
             >
-              {creating ? "Logging & Customizing OSRM…" : `Log ${activeTypeOption.label} Disruption`}
+              Clear all
             </button>
-          </form>
+          )}
+          <button onClick={load} disabled={loading || deletingAll} className="ix-btn ix-btn-quiet ix-btn-sm">
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
+        </>
+      }
+    >
+      <StatStrip>
+        <Stat label="Active" value={disruptions.length} sub="open disruptions" tone="red" />
+        <Stat label="High or critical" value={critical} sub="need attention first" tone="amber" />
+        <Stat label="Segments affected" value={segmentCount} sub="road segments re-weighted" tone="violet" />
+        <Stat label="Zones" value={zones} sub="districts touched" tone="sky" />
+      </StatStrip>
 
-          {/* Right Panel: Active Disruptions List with Delete & Bulk Delete */}
-          <div className="glass-panel-light flex flex-col overflow-hidden rounded-2xl">
-            <div className="flex items-center justify-between border-b border-neutral-100 px-5 py-3.5">
-              <h2 className="text-[13px] font-semibold uppercase tracking-wide text-neutral-400">
-                Active Disruptions
-              </h2>
-              <span className="text-[12px] text-neutral-400">{disruptions.length} active</span>
-            </div>
+      {loadError && <ErrorBar message={loadError} onRetry={load} />}
 
-            {loading ? (
-              <div className="flex flex-col gap-2 p-4">
-                {[0, 1, 2].map((i) => (
-                  <div key={i} className="h-14 animate-pulse rounded-xl bg-neutral-100" />
-                ))}
-              </div>
-            ) : disruptions.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center">
-                <p className="text-[13.5px] font-medium text-neutral-700">No active disruptions</p>
-                <p className="max-w-sm text-[12px] text-neutral-400">
-                  Log a corridor disruption on the left to update segment speeds &amp; rates and customize OSRM.
-                </p>
-              </div>
-            ) : (
-              <ul className="divide-y divide-neutral-100">
-                {disruptions.map((d) => {
-                  const isDeleting = deletingId === d.disruption_id;
-                  return (
-                    <li
-                      key={d.disruption_id}
-                      className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-[12.5px]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[12px] font-semibold text-neutral-500">
-                            #{d.disruption_id}
-                          </span>
-                          <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-red-600 ring-1 ring-inset ring-red-100">
-                            {d.type.replace(/_/g, " ")}
-                          </span>
-                          <span className="text-[11.5px] text-neutral-400">
-                            {d.affected_segment_ids?.length ?? 0} segments
-                          </span>
-                          <span className="text-[11px] text-neutral-400">· {timeAgo(d.started_at)}</span>
-                        </div>
-                        <p className="mt-1 truncate font-medium text-neutral-900">
-                          {d.title || d.description || `Disruption #${d.disruption_id}`}
-                        </p>
-                      </div>
-
-                      <Link
-                        href={`/disruptions/${d.disruption_id}`}
-                        className="shrink-0 rounded-full bg-white px-3.5 py-1.5 text-[12px] font-medium text-teal-600 ring-1 ring-neutral-200 hover:text-teal-500"
-                      >
-                        Details
-                      </Link>
-                      <button
-                        onClick={() => handleDelete(d.disruption_id)}
-                        disabled={isDeleting || deletingAll}
-                        className="shrink-0 rounded-full bg-red-600 px-3.5 py-1.5 text-[12px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
-                      >
-                        {isDeleting ? "Resetting & Customizing…" : "Delete"}
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
+        <form onSubmit={handleSubmit} className="ix-surface ix-surface-pad ix-sticky flex flex-col gap-4">
+          <div>
+            <h2 className="text-[14px] font-semibold text-[color:var(--ix-ink)]">Log a disruption</h2>
+            <p className="ix-hint mt-0.5">Describe it in one line. We match the road and both landmarks.</p>
           </div>
-        </div>
+
+          <Field label="Type">
+            <select value={selectedType} onChange={(e) => setSelectedType(e.target.value)} className="ix-select">
+              {DISRUPTION_TYPE_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+            </select>
+            <span className="ix-note !bg-[var(--ix-inset)] !text-[color:var(--ix-ink-2)] !shadow-none">{activeTypeOption.ruleSummary}</span>
+          </Field>
+
+          <Field label="Corridor" hint="<disaster> on <road> between <A> and <B>">
+            <textarea
+              rows={3}
+              value={text}
+              onChange={(e) => {
+                const val = e.target.value;
+                setText(val);
+                const prefixMatch = val.match(/^\s*(landslide|construction|traffic)\b/i);
+                if (prefixMatch) setSelectedType(prefixMatch[1].toLowerCase());
+              }}
+              placeholder={activeTypeOption.placeholder}
+              className="ix-textarea"
+            />
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="ix-hint">Fill an example:</span>
+              {DISRUPTION_TYPE_OPTIONS.map((o) => (
+                <button key={o.value} type="button" onClick={() => { setSelectedType(o.value); setText(o.placeholder); }} className="ix-btn ix-btn-ghost ix-btn-sm !h-7 !px-2.5 !text-[11.5px]">
+                  {o.label}
+                </button>
+              ))}
+            </div>
+          </Field>
+
+          {createError && <div className="ix-alert !mb-0">{createError}</div>}
+
+          {createdResult && (
+            <div className="ix-note space-y-1">
+              <p className="font-semibold">
+                #{createdResult.disruption?.disruption_id} logged · {createdResult.impacted_segments_count} segments · {createdResult.osrm_webhook?.synced_segments_count ?? 0} routing edges
+              </p>
+              {createdResult.speed_reduction?.description && <p>Rule: {createdResult.speed_reduction.description}</p>}
+              {createdResult.corridor && (
+                <p>{createdResult.corridor.highway_ref || "Road"} · {createdResult.corridor.landmark_a?.name || "—"} → {createdResult.corridor.landmark_b?.name || "—"}</p>
+              )}
+              <p className="font-medium">Routing {createdResult.osrm_webhook?.customized ? "updated — ready to route" : "pending, check the server console"}</p>
+            </div>
+          )}
+
+          <button type="submit" disabled={!canSubmit} className="ix-btn ix-btn-primary w-full">
+            {creating ? "Logging & updating routing…" : `Log ${activeTypeOption.label.toLowerCase()}`}
+          </button>
+        </form>
+
+        <Surface>
+          <SurfaceHead title="Active disruptions" hint={`${disruptions.length} open, newest first`} />
+          {loading ? (
+            <RowSkeleton />
+          ) : disruptions.length === 0 ? (
+            <Empty title="All corridors are clear" hint="Log a disruption on the left and it will appear here and on the Command Center map." />
+          ) : (
+            <ul className="ix-list">
+              {disruptions.map((d) => {
+                const isDeleting = deletingId === d.disruption_id;
+                const c = SEVERITY_COLOR[d.severity];
+                const n = d.affected_segment_ids?.length ?? 0;
+                return (
+                  <li key={d.disruption_id} className="ix-row flex-wrap" style={{ ["--rail" as string]: c }}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="ix-mono">#{d.disruption_id}</span>
+                        <Chip color={c}>{d.type.replace(/_/g, " ")}</Chip>
+                        <span className="ix-mono">{d.severity}</span>
+                      </div>
+                      <p className="ix-row-title mt-1.5 truncate">{d.title || d.description || `Disruption #${d.disruption_id}`}</p>
+                      <div className="ix-row-meta">
+                        {d.zone_name && <span>{d.zone_name}</span>}
+                        <span>{n} {n === 1 ? "segment" : "segments"}</span>
+                        <span>Started {timeAgo(d.started_at)}</span>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <Link href={`/disruptions/${d.disruption_id}`} className="ix-btn ix-btn-quiet ix-btn-sm">Details</Link>
+                      <button onClick={() => handleDelete(d.disruption_id)} disabled={isDeleting || deletingAll} className="ix-btn ix-btn-danger ix-btn-sm">
+                        {isDeleting ? "Deleting…" : "Delete"}
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Surface>
       </div>
-    </div>
+    </PageShell>
   );
 }
