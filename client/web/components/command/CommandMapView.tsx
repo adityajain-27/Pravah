@@ -1,14 +1,14 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, Marker, Polyline, Polygon, Circle, Popup, useMap } from "react-leaflet";
+import { MapContainer, Marker, Polyline, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { lineCoords, multiLineCoords, pointCoords, polygonCoords, type GeoJsonGeometry, type Severity } from "@/lib/types/api";
+import { lineCoords, type GeoJsonGeometry, type RiskHeatmapCell, type RiskHorizon, type RiskType } from "@/lib/types/api";
 import { useNetworkLayers } from "@/components/command/useNetworkLayers";
 import { SegmentPanel } from "@/components/command/SegmentPanel";
-import { SEGMENT_STATUS_COLOR, SEGMENT_STATUS_LABEL, riskColor } from "@/lib/format";
+import { SEGMENT_STATUS_COLOR, riskColor } from "@/lib/format";
 import { IconLayers, IconMinus, IconPlus, IconLocate, IconMaximize, IconMinimize } from "@/components/marketing/icons";
 import { useActiveTrips } from "@/components/command/useActiveTrips";
 import { useTripTrail } from "@/components/command/useTripTrail";
@@ -26,17 +26,21 @@ const NER_CENTER: [number, number] = [26.1445, 91.7362];
 // render as a grey smear that tells you nothing, and the risk layer is worse.
 // Both endpoints would still answer — this is a legibility guard, not an API
 // limit, so the toggles stay on and just report "zoom in".
-const NETWORK_MIN_ZOOM = 9;
+const NETWORK_MIN_ZOOM = 8;
+const MAX_ROADS = 1500;
+const MAX_RISK = 1200;
 
-type Layer = "hazards" | "roads" | "risk" | "dispatch";
-const LAYERS: { id: Layer; label: string }[] = [
-  { id: "hazards", label: "Disruptions" },
-  { id: "roads", label: "Road status" },
-  { id: "risk", label: "Risk 24h" },
-  { id: "dispatch", label: "Dispatch" },
-];
 
 import { fetchRoute } from "@/lib/api/router";
+import "./map/map.css";
+import { AlertLayer, DisruptionLayer, DistrictLayer, RadarLayer, ReportLayer, WeatherLayer } from "./map/layers";
+import {
+  BasemapLayer, LAYER_META, LENSES, Legend, LayerMenu, LensBar, RadarBar, RiskBar, WeatherCard, resolveBasemap,
+  type LayerId, type Lens,
+} from "./map/controls";
+import { useDistricts, useRadar, useWeather } from "./map/useMapData";
+import { truckBadge } from "./map/icons";
+import type { BasemapId } from "./map/basemaps";
 
 // One distinct colour per active trip (loops if there are more than 8).
 const DISPATCH_COLORS = [
@@ -54,12 +58,7 @@ const DISPATCH_COLORS = [
  * uses on the per-trip Dispatch panel, tinted to match this trip's dispatch
  * colour so it's identifiable against the other active trips on one map. */
 function truckIcon(color: string) {
-  return L.divIcon({
-    html: `<div style="width:20px;height:20px;border-radius:999px;background:${color};border:2px solid #ffffff;box-shadow:0 2px 8px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;color:white;font-size:10px;font-weight:700">▲</div>`,
-    className: "",
-    iconSize: [20, 20],
-    iconAnchor: [10, 10],
-  });
+  return truckBadge(color);
 }
 
 /**
@@ -333,25 +332,6 @@ function FlyToFocusedTrip({
   return null;
 }
 
-const SEVERITY_COLOR: Record<Severity, string> = {
-  unknown: "#9ca3af",
-  low: "#0284c7",
-  medium: "#d97706",
-  high: "#ea580c",
-  critical: "#dc2626",
-};
-
-function divIcon(html: string, size: number) {
-  return L.divIcon({ html, className: "", iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
-}
-
-function incidentIcon(severity: Severity, selected: boolean) {
-  const c = SEVERITY_COLOR[severity];
-  return divIcon(
-    `<div style="width:26px;height:26px;border-radius:999px;background:${c};display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,0.25);border:2px solid ${selected ? "#111827" : "#ffffff"};color:white;font-size:13px;font-weight:700">!</div>`,
-    26
-  );
-}
 
 function ZoomControls({ containerRef }: { containerRef: React.RefObject<HTMLDivElement | null> }) {
   const map = useMap();
@@ -394,20 +374,26 @@ function ZoomControls({ containerRef }: { containerRef: React.RefObject<HTMLDivE
  * because useNetworkLayers depends on useMap()/useMapEvents(), which are only
  * valid inside MapContainer's React context.
  *
- * Only segments that HAVE a segment_state row are drawn. Most of the network
- * has no row at all (segment_state is written on disruption or override), and
- * painting 5000 "open" grey lines over the basemap buries the handful of
- * segments that actually matter.
+ * Only segments that HAVE a segment_state row are drawn: most of the network
+ * has no row at all, and painting 5000 "open" lines buries the ones that matter.
  */
+function riskPin(p: number) {
+  const c = riskColor(p);
+  return L.divIcon({
+    className: "",
+    iconSize: [38, 22],
+    iconAnchor: [19, 11],
+    html: `<div style="display:flex;align-items:center;justify-content:center;height:22px;border-radius:999px;background:#fff;border:2px solid ${c};color:#0f172a;font:700 11px/1 inherit;box-shadow:0 2px 8px rgba(15,23,42,.25)">${Math.round(p * 100)}%</div>`,
+  });
+}
+
 function NetworkLayers({
-  roadsEnabled,
-  riskEnabled,
-  zoom,
-  onSelectSegment,
-  onStatus,
+  roadsEnabled, riskEnabled, riskHorizon, riskType, zoom, onSelectSegment, onStatus,
 }: {
   roadsEnabled: boolean;
   riskEnabled: boolean;
+  riskHorizon: RiskHorizon;
+  riskType: RiskType | undefined;
   zoom: number;
   onSelectSegment: (id: string) => void;
   onStatus: (s: { loading: boolean; truncated: boolean; roads: number; risk: number }) => void;
@@ -416,95 +402,153 @@ function NetworkLayers({
   const { segments, risk, loading, truncated } = useNetworkLayers({
     roadsEnabled: roadsEnabled && enabled,
     riskEnabled: riskEnabled && enabled,
+    riskHorizon,
+    riskType,
   });
 
+  // Painting thousands of polylines is what made the map hang. Cap what is
+  // drawn to the most important few (impassable first, highest risk first);
+  // the rest are noise at this zoom anyway.
   const roadLines = useMemo(
     () =>
       segments
         .filter((s) => s.status && s.status !== "open")
+        .sort((a, b) => Number(b.status === "impassable") - Number(a.status === "impassable"))
+        .slice(0, MAX_ROADS)
         .map((s) => ({ s, coords: lineCoords(s.geom) }))
         .filter((x) => x.coords),
     [segments],
   );
 
-  const riskLines = useMemo(
+  // One cell per segment (the worst across risk types) so overlapping
+  // landslide/flood/congestion rows don't stack into a muddy line.
+  const riskLines = useMemo(() => {
+    const best = new Map<string, RiskHeatmapCell>();
+    for (const c of risk) {
+      if (c.probability < 0.2) continue;
+      const k = String(c.segment_id);
+      const cur = best.get(k);
+      if (!cur || c.probability > cur.probability) best.set(k, c);
+    }
+    return [...best.values()]
+      .sort((a, b) => b.probability - a.probability)
+      .slice(0, MAX_RISK)
+      .map((c) => ({ c, coords: lineCoords(c.geom) }))
+      .filter((x): x is { c: RiskHeatmapCell; coords: [number, number][] } => !!x.coords && x.coords.length > 1);
+  }, [risk]);
+
+  const hotspots = useMemo(
     () =>
-      risk
-        // Below ~20% the colour is indistinguishable from "fine" — drawing it
-        // just thickens every road on screen.
-        .filter((c) => c.probability >= 0.2)
-        .map((c) => ({ c, coords: lineCoords(c.geom) }))
-        .filter((x) => x.coords),
-    [risk],
+      [...riskLines]
+        .sort((a, b) => b.c.probability - a.c.probability)
+        .slice(0, 8)
+        .map(({ c, coords }) => ({ c, mid: coords[Math.floor(coords.length / 2)] })),
+    [riskLines],
   );
 
-  // Report counts/loading up to the parent, which renders the legend and
-  // status pill outside MapContainer.
   useEffect(() => {
     onStatus({ loading, truncated, roads: roadLines.length, risk: riskLines.length });
   }, [onStatus, loading, truncated, roadLines.length, riskLines.length]);
 
+  // Memoised so unrelated parent renders (zoom state, status box) don't
+  // rebuild every polyline element.
+  const riskEls = useMemo(
+    () =>
+      riskLines.map(({ c, coords }) => (
+        <Polyline
+          key={`risk-${c.segment_id}`}
+          positions={coords}
+          pathOptions={{ color: riskColor(c.probability), weight: 8, opacity: 0.4, lineCap: "round" }}
+          eventHandlers={{ click: () => onSelectSegment(String(c.segment_id)) }}
+        />
+      )),
+    [riskLines, onSelectSegment],
+  );
+  const roadEls = useMemo(
+    () =>
+      roadLines.map(({ s, coords }) => (
+        <Polyline
+          key={`road-${s.segment_id}`}
+          positions={coords!}
+          pathOptions={{
+            color: SEGMENT_STATUS_COLOR[s.status!],
+            weight: s.status === "impassable" ? 5 : 4,
+            opacity: 0.9,
+            dashArray: s.status === "impassable" ? "6 5" : undefined,
+          }}
+          eventHandlers={{ click: () => onSelectSegment(s.segment_id) }}
+        />
+      )),
+    [roadLines, onSelectSegment],
+  );
+
   return (
     <>
-      {/* Risk under roads: a confirmed status should always win the pixel. */}
+      {riskEnabled && enabled && riskEls}
+      {roadsEnabled && enabled && roadEls}
+
       {riskEnabled &&
         enabled &&
-        riskLines.map(({ c, coords }) => (
-          <Polyline
-            key={`risk-${c.segment_id}-${c.risk_type}`}
-            positions={coords!}
-            pathOptions={{ color: riskColor(c.probability), weight: 7, opacity: 0.28, lineCap: "round" }}
-          />
-        ))}
-
-      {roadsEnabled &&
-        enabled &&
-        roadLines.map(({ s, coords }) => (
-          <Polyline
-            key={`road-${s.segment_id}`}
-            positions={coords!}
-            pathOptions={{
-              color: SEGMENT_STATUS_COLOR[s.status!],
-              weight: s.status === "impassable" ? 5 : 4,
-              opacity: 0.9,
-              // Impassable reads as a hard break in the network, not just
-              // another coloured road.
-              dashArray: s.status === "impassable" ? "6 5" : undefined,
-            }}
-            eventHandlers={{ click: () => onSelectSegment(s.segment_id) }}
+        hotspots.map(({ c, mid }) => (
+          <Marker
+            key={`hot-${c.segment_id}`}
+            position={mid}
+            icon={riskPin(c.probability)}
+            zIndexOffset={600}
+            eventHandlers={{ click: () => onSelectSegment(String(c.segment_id)) }}
           />
         ))}
     </>
   );
 }
 
+/** Pans/zooms to a point on request (weather card, alert → disruption). */
+function FlyTo({ target }: { target: { lat: number; lon: number; seq: number; zoom?: number } | null }) {
+  const map = useMap();
+  useEffect(() => {
+    if (target) map.flyTo([target.lat, target.lon], target.zoom ?? Math.max(map.getZoom(), 9), { duration: 0.8 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target]);
+  return null;
+}
+
 export function CommandMapView() {
   const disruptions = useDashboardStore((s) => s.disruptions);
+  const alerts = useDashboardStore((s) => s.alerts);
+  const fieldReports = useDashboardStore((s) => s.fieldReports);
   const selectedId = useDashboardStore((s) => s.selectedDisruptionId);
   const selectDisruption = useDashboardStore((s) => s.selectDisruption);
 
   const activeTrips = useActiveTrips();
 
   const containerRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<Set<Layer>>(new Set<Layer>(["hazards", "roads", "dispatch"]));
+  const [lens, setLens] = useState<Lens>("ops");
+  const [active, setActive] = useState<Set<LayerId>>(() => new Set(LENSES[0].layers));
+  const [basemapId, setBasemapId] = useState<BasemapId>("auto");
+  const [riskHorizon, setRiskHorizon] = useState<RiskHorizon>("24h");
+  const [riskType, setRiskType] = useState<RiskType | undefined>(undefined);
   const [zoom, setZoom] = useState(7.5);
   const [selectedSegment, setSelectedSegment] = useState<string | null>(null);
   const [netStatus, setNetStatus] = useState({ loading: false, truncated: false, roads: 0, risk: 0 });
-
-  // Legend/list panels (road-status key, dispatch list) hidden via the
-  // layers icon, independent of whether their map layer is actually on —
-  // lets you keep dispatch routes drawn while collapsing the list to see more map.
   const [panelsHidden, setPanelsHidden] = useState(false);
-  // seq bumps on every click, even re-clicking the same trip, so FlyToFocusedTrip's
-  // effect (keyed on this object identity) always re-fires instead of bailing out
-  // when tripId is unchanged from last time.
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [flyTarget, setFlyTarget] = useState<{ lat: number; lon: number; seq: number; zoom?: number } | null>(null);
   const [focused, setFocused] = useState<{ tripId: number; seq: number } | null>(null);
   const [routeCache, setRouteCache] = useState<Record<number, [number, number][]>>({});
   const handleRouteReady = useCallback((tripId: number, coords: [number, number][]) => {
     setRouteCache((prev) => ({ ...prev, [tripId]: coords }));
   }, []);
 
-  const toggle = (l: Layer) =>
+  const needDistricts = active.has("districts") || active.has("weather");
+  const districts = useDistricts(needDistricts);
+  const weather = useWeather(active.has("weather"), districts.placed);
+  const radar = useRadar(active.has("radar"));
+
+  const switchLens = (l: Lens) => {
+    setLens(l);
+    setActive(new Set(LENSES.find((x) => x.id === l)!.layers));
+  };
+  const toggle = (l: LayerId) =>
     setActive((prev) => {
       const next = new Set(prev);
       if (next.has(l)) next.delete(l);
@@ -512,48 +556,45 @@ export function CommandMapView() {
       return next;
     });
 
-  // Stable identities: NetworkLayers/ZoomWatcher list these in effect deps, so
-  // a fresh arrow each render would re-subscribe (and re-report) every time.
-  const handleStatus = useCallback(
-    (s: { loading: boolean; truncated: boolean; roads: number; risk: number }) => setNetStatus(s),
-    [],
-  );
+  const handleStatus = useCallback((s: { loading: boolean; truncated: boolean; roads: number; risk: number }) => setNetStatus(s), []);
   const handleZoom = useCallback((z: number) => setZoom(z), []);
   const handleSelectSegment = useCallback((id: string) => setSelectedSegment(id), []);
+  const fly = useCallback((lat: number, lon: number, zoom?: number) => setFlyTarget((p) => ({ lat, lon, zoom, seq: (p?.seq ?? 0) + 1 })), []);
 
-  // geom is a Point for report-originated disruptions but a Polygon buffer
-  // for map-click/manual ones (incidents.repository.js#createWith1KmBuffer)
-  // — pointCoords(d.geom) returned null for every Polygon row, which is why
-  // no disruption pin ever rendered here before. geom_centroid is always a
-  // Point regardless of the source, so the marker always has somewhere to sit.
-  const plottable = useMemo(
-    () => disruptions.map((d) => ({ d, coords: pointCoords(d.geom_centroid) })).filter((x) => x.coords),
-    [disruptions]
-  );
+  // Auto basemap follows day/night at the stations we actually have data for.
+  const isDay = useMemo(() => {
+    if (weather.weather.length === 0) return null;
+    return weather.weather.filter((w) => w.isDay).length >= weather.weather.length / 2;
+  }, [weather.weather]);
+  const basemap = resolveBasemap(basemapId, isDay);
+  const dark = basemap.dark;
 
-  // The affected-area outline, drawn for every active disruption (not just
-  // while the log dialog is open) — a Polygon when geom is the real buffer
-  // shape, a Circle fallback for the rarer Point-only disruption (a report
-  // with no buffer computed yet).
-  const bufferShapes = useMemo(
-    () =>
-      disruptions
-        .filter((d) => d.status === "active")
-        .map((d) => ({
-          d,
-          lines: multiLineCoords(d.geom),
-          ring: polygonCoords(d.geom),
-          point: pointCoords(d.geom_centroid),
-        }))
-        .filter((x) => x.lines || x.ring || x.point),
-    [disruptions],
+  const openDisruption = useCallback(
+    (id: number) => {
+      selectDisruption(id);
+      const d = disruptions.find((x) => x.disruption_id === id);
+      const c = d?.geom_centroid?.type === "Point" ? (d.geom_centroid.coordinates as number[]) : null;
+      if (c) fly(c[1], c[0]);
+    },
+    [disruptions, selectDisruption, fly],
   );
 
   const networkOn = active.has("roads") || active.has("risk");
   const tooFarOut = networkOn && zoom < NETWORK_MIN_ZOOM;
 
+  const counts: Partial<Record<LayerId, number | null>> = {
+    hazards: disruptions.filter((d) => d.status !== "resolved").length,
+    reports: fieldReports.filter((r) => r.lat != null).length,
+    alerts: alerts.length,
+    dispatch: activeTrips.length,
+    districts: districts.placed.length || null,
+    weather: weather.weather.length || null,
+  };
+
+  const updated = weather.updatedAt ?? districts.updatedAt;
+
   return (
-    <div ref={containerRef} data-lenis-prevent className="glass-panel-light relative h-full w-full overflow-hidden rounded-xl border border-slate-200/80 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+    <div ref={containerRef} data-lenis-prevent className="ix-surface relative h-full w-full overflow-hidden rounded-2xl">
       <MapContainer
         center={NER_CENTER}
         zoom={7.5}
@@ -561,171 +602,108 @@ export function CommandMapView() {
         maxBounds={[[21.5, 88.0], [29.5, 97.5]]}
         maxBoundsViscosity={1.0}
         zoomControl={false}
+        preferCanvas
+        scrollWheelZoom={false}
         className="h-full w-full"
-        style={{ background: "#eaf1ec" }}
+        style={{ background: dark ? "#0b1412" : "#eaf1ec" }}
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-          url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-          maxZoom={19}
-        />
+        <BasemapLayer basemap={basemap} />
         <ZoomControls containerRef={containerRef} />
         <ZoomWatcher onZoom={handleZoom} />
+        <WheelGuard />
+        <FlyTo target={flyTarget} />
+
+        {active.has("radar") && <RadarLayer radar={radar} />}
 
         <NetworkLayers
           roadsEnabled={active.has("roads")}
           riskEnabled={active.has("risk")}
+          riskHorizon={riskHorizon}
+          riskType={riskType}
           zoom={zoom}
           onSelectSegment={handleSelectSegment}
           onStatus={handleStatus}
         />
 
-        {active.has("hazards") &&
-          bufferShapes.map(({ d, lines, ring, point }) => {
-            if (lines && lines.length > 0) {
-              return lines.map((lineCoordsArr, idx) => (
-                <Polyline
-                  key={`corridor-${d.disruption_id}-${idx}`}
-                  positions={lineCoordsArr}
-                  pathOptions={{
-                    color: SEVERITY_COLOR[d.severity],
-                    weight: d.disruption_id === selectedId ? 8 : 6,
-                    opacity: 0.9,
-                  }}
-                  eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
-                />
-              ));
-            }
-            return ring ? (
-              <Polygon
-                key={`buffer-${d.disruption_id}`}
-                positions={ring}
-                pathOptions={{
-                  color: SEVERITY_COLOR[d.severity],
-                  fillColor: SEVERITY_COLOR[d.severity],
-                  fillOpacity: d.disruption_id === selectedId ? 0.28 : 0.14,
-                  weight: d.disruption_id === selectedId ? 2.5 : 1.5,
-                  dashArray: "5 5",
-                }}
-                eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
-              />
-            ) : (
-              <Circle
-                key={`buffer-${d.disruption_id}`}
-                center={[point!.lat, point!.lon]}
-                radius={1000}
-                pathOptions={{
-                  color: SEVERITY_COLOR[d.severity],
-                  fillColor: SEVERITY_COLOR[d.severity],
-                  fillOpacity: d.disruption_id === selectedId ? 0.28 : 0.14,
-                  weight: d.disruption_id === selectedId ? 2.5 : 1.5,
-                  dashArray: "5 5",
-                }}
-                eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
-              />
-            );
-          })}
-
-        {active.has("hazards") &&
-          plottable.map(({ d, coords }) => (
-            <Marker
-              key={d.disruption_id}
-              position={[coords!.lat, coords!.lon]}
-              icon={incidentIcon(d.severity, d.disruption_id === selectedId)}
-              eventHandlers={{ click: () => selectDisruption(d.disruption_id === selectedId ? null : d.disruption_id) }}
-            />
-          ))}
+        {active.has("districts") && <DistrictLayer districts={districts.placed} />}
+        {active.has("weather") && <WeatherLayer districts={districts.placed} byId={weather.byId} />}
+        {active.has("hazards") && <DisruptionLayer disruptions={disruptions} selectedId={selectedId} onSelect={selectDisruption} showBuffers />}
+        {active.has("alerts") && <AlertLayer alerts={alerts} onOpenDisruption={openDisruption} />}
+        {active.has("reports") && <ReportLayer reports={fieldReports} />}
 
         {active.has("dispatch") && <DispatchRouteLayer trips={activeTrips} onRouteReady={handleRouteReady} />}
         <FlyToFocusedTrip focused={focused} trips={activeTrips} routeCache={routeCache} />
       </MapContainer>
 
-      <div className="pointer-events-none absolute inset-0">
-        <div className="pointer-events-auto absolute left-4 top-4 z-[1000] flex flex-col gap-1.5">
-          <div className="flex items-center gap-1 rounded-full bg-white/95 p-1 shadow-md ring-1 ring-neutral-200">
+      <div className="pointer-events-none absolute inset-0 z-[1000]">
+        <div className="pointer-events-auto absolute left-3 top-3 flex max-w-[calc(100%-5rem)] flex-col items-start gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <LensBar lens={lens} onLens={switchLens} />
+            <LayerMenu
+              active={active}
+              counts={counts}
+              onToggle={toggle}
+              basemapId={basemapId}
+              onBasemap={setBasemapId}
+              autoIsNight={isDay === false}
+            />
             <button
-              onClick={() => setPanelsHidden((prev) => !prev)}
-              className={`flex h-6 w-6 items-center justify-center rounded-full ml-1 ${
-                panelsHidden ? "text-teal-600" : "text-neutral-400 hover:text-neutral-700"
-              }`}
-              aria-label={panelsHidden ? "Show map panels" : "Hide map panels"}
+              onClick={() => setPanelsHidden((p) => !p)}
               aria-pressed={panelsHidden}
-              title={panelsHidden ? "Show legend & dispatch list" : "Hide legend & dispatch list"}
+              title={panelsHidden ? "Show panels" : "Hide panels"}
+              className="flex h-9 w-9 items-center justify-center rounded-2xl bg-white/95 text-neutral-500 shadow-lg ring-1 ring-neutral-200/80 hover:text-neutral-900"
             >
-              <IconLayers className="h-3.5 w-3.5" />
+              <IconLayers className="h-4 w-4" />
             </button>
-            {LAYERS.map((l) => (
-              <button
-                key={l.id}
-                onClick={() => toggle(l.id)}
-                className={`rounded-full px-3 py-1.5 text-[11px] font-medium transition-colors ${
-                  active.has(l.id) ? "bg-teal-600 text-white" : "text-neutral-500 hover:text-neutral-800"
-                }`}
-              >
-                {l.label}
-              </button>
-            ))}
           </div>
 
-          {/* Honest status line: says when the layer is off because of zoom,
-              still loading, or capped at the API's 5000-row limit. */}
-          {networkOn && !panelsHidden && (
-            <div className="max-w-[280px] rounded-xl bg-white/95 px-3 py-2 text-[10.5px] leading-relaxed text-neutral-500 shadow-md ring-1 ring-neutral-200">
+          {!panelsHidden && active.has("risk") && <RiskBar horizon={riskHorizon} onHorizon={setRiskHorizon} type={riskType} onType={setRiskType} />}
+
+          {!panelsHidden && active.has("weather") && (
+            <WeatherCard
+              weather={weather.weather}
+              districts={districts.placed}
+              status={{ loading: weather.loading, error: weather.error, pointCount: weather.pointCount }}
+              onFly={fly}
+            />
+          )}
+
+          {!panelsHidden && networkOn && (
+            <div className="max-w-[260px] rounded-xl bg-white/95 px-3 py-2 text-[10.5px] leading-relaxed text-neutral-500 shadow-md ring-1 ring-neutral-200">
               {tooFarOut ? (
-                <span>Zoom in to load the road network.</span>
+                <span>
+                  Zoom in to load the {active.has("risk") ? "risk forecast" : "road network"}.{" "}
+                  <button className="font-semibold text-teal-700 underline" onClick={() => fly(NER_CENTER[0], NER_CENTER[1], NETWORK_MIN_ZOOM)}>Zoom to network</button>
+                </span>
               ) : netStatus.loading ? (
                 <span>Loading network…</span>
               ) : (
                 <>
-                  <span className="font-medium text-neutral-700">
-                    {netStatus.roads} disrupted segment{netStatus.roads === 1 ? "" : "s"}
-                  </span>
-                  {active.has("risk") && <span> · {netStatus.risk} at risk</span>}
-                  {netStatus.truncated && (
-                    <span className="block text-amber-600">
-                      Capped at the API&apos;s 5000-row limit — zoom in for full coverage.
+                  {active.has("roads") && (
+                    <span className="font-medium text-neutral-700">
+                      {netStatus.roads} disrupted segment{netStatus.roads === 1 ? "" : "s"}
                     </span>
                   )}
+                  {active.has("risk") && <span>{active.has("roads") ? " · " : ""}{netStatus.risk} at risk ({riskHorizon})</span>}
+                  {netStatus.truncated && <span className="block text-neutral-400">Dense area: showing the highest-risk segments.</span>}
                 </>
               )}
             </div>
           )}
 
-          {active.has("roads") && !tooFarOut && !panelsHidden && (
-            <div className="rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
-              <ul className="flex flex-col gap-1">
-                {(["soft_avoid", "heavy_avoid", "impassable"] as const).map((s) => (
-                  <li key={s} className="flex items-center gap-1.5 text-[10.5px] text-neutral-600">
-                    <span className="h-0.5 w-4 rounded-full" style={{ background: SEGMENT_STATUS_COLOR[s] }} />
-                    {SEGMENT_STATUS_LABEL[s]}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {/* Dispatch legend — one colour chip per active trip. Clicking a
-              row flies the map to that trip's truck and route. */}
           {active.has("dispatch") && activeTrips.length > 0 && !panelsHidden && (
-            <div className="max-h-[40vh] overflow-y-auto rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
+            <div className="max-h-[32vh] w-[220px] overflow-y-auto overscroll-contain rounded-xl bg-white/95 px-3 py-2 shadow-md ring-1 ring-neutral-200">
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-neutral-400">Active dispatches</p>
               <ul className="flex flex-col gap-1">
                 {activeTrips.map((t, i) => (
                   <li key={t.trip_id}>
                     <button
                       onClick={() => setFocused((prev) => ({ tripId: t.trip_id, seq: (prev?.seq ?? 0) + 1 }))}
-                      className={`flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[10.5px] text-neutral-700 hover:bg-neutral-100 ${
-                        focused?.tripId === t.trip_id ? "bg-teal-50 ring-1 ring-teal-200" : ""
-                      }`}
+                      className={`flex w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-[10.5px] text-neutral-700 hover:bg-neutral-100 ${focused?.tripId === t.trip_id ? "bg-teal-50 ring-1 ring-teal-200" : ""}`}
                     >
-                      <span
-                        className="h-1.5 w-4 shrink-0 rounded-full"
-                        style={{ background: DISPATCH_COLORS[i % DISPATCH_COLORS.length] }}
-                      />
-                      <span className="font-medium">TR-{t.trip_id}</span>
-                      {t.origin_name && (
-                        <span className="truncate text-neutral-400">{t.origin_name} → {t.destination_name ?? "?"}</span>
-                      )}
+                      <span className="h-1.5 w-4 shrink-0 rounded-full" style={{ background: DISPATCH_COLORS[i % DISPATCH_COLORS.length] }} />
+                      <span className="shrink-0 whitespace-nowrap font-medium">TR-{t.trip_id}</span>
+                      {t.origin_name && <span className="truncate text-neutral-400">{t.origin_name} → {t.destination_name ?? "?"}</span>}
                     </button>
                   </li>
                 ))}
@@ -733,13 +711,73 @@ export function CommandMapView() {
             </div>
           )}
         </div>
+
+        {/* bottom-left: legend; bottom-centre: radar; bottom-right: status */}
+        {!panelsHidden && (
+          <div className="pointer-events-auto absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+            {legendOpen && <Legend lens={lens} active={active} />}
+            <button
+              onClick={() => setLegendOpen((o) => !o)}
+              aria-expanded={legendOpen}
+              className="rounded-full bg-white/95 px-3 py-1.5 text-[11px] font-semibold text-neutral-600 shadow-md ring-1 ring-neutral-200/80 hover:text-neutral-900"
+            >
+              {legendOpen ? "Hide key" : "Key"}
+            </button>
+          </div>
+        )}
+        {active.has("radar") && (
+          <div className="pointer-events-auto absolute bottom-3 left-1/2 -translate-x-1/2 max-[900px]:bottom-[4.5rem]">
+            <RadarBar radar={radar} />
+          </div>
+        )}
+        <div className={`pointer-events-none absolute bottom-3 right-3 items-center ${active.has("radar") ? "hidden" : "flex"}`}><div className="flex items-center gap-1.5 rounded-full bg-neutral-900/80 px-2.5 py-1 text-[10px] font-medium text-white/85 backdrop-blur">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+          {LENSES.find((l) => l.id === lens)!.label} · {[...active].filter((a) => a !== "radar").map((a) => LAYER_META[a].label).slice(0, 2).join(", ")}
+          {updated ? ` · ${new Date(updated).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
+        </div></div>
       </div>
 
-      {selectedSegment && (
-        <SegmentPanel segmentId={selectedSegment} onClose={() => setSelectedSegment(null)} />
-      )}
+      {selectedSegment && <SegmentPanel segmentId={selectedSegment} onClose={() => setSelectedSegment(null)} />}
     </div>
   );
+}
+
+/**
+ * Wheel-zoom only while the map is "armed" (clicked / dragged). Otherwise the
+ * wheel scrolls the page, so the map no longer traps the scroll when the
+ * pointer drifts over it. The +/- buttons always work.
+ */
+function WheelGuard() {
+  const map = useMap();
+  const [hint, setHint] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const el = map.getContainer();
+    const arm = () => map.scrollWheelZoom.enable();
+    const disarm = () => map.scrollWheelZoom.disable();
+    const onWheel = (e: WheelEvent) => {
+      if (map.scrollWheelZoom.enabled() || e.ctrlKey || e.metaKey) return;
+      setHint(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setHint(false), 1600);
+    };
+    el.addEventListener("pointerdown", arm);
+    el.addEventListener("mouseleave", disarm);
+    el.addEventListener("wheel", onWheel, { passive: true });
+    return () => {
+      el.removeEventListener("pointerdown", arm);
+      el.removeEventListener("mouseleave", disarm);
+      el.removeEventListener("wheel", onWheel);
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [map]);
+
+  return hint ? (
+    <div className="pointer-events-none absolute bottom-14 left-1/2 z-[1200] -translate-x-1/2 rounded-full bg-neutral-900/90 px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-lg">
+      Click the map to zoom with scroll
+    </div>
+  ) : null;
 }
 
 /** Keeps the parent's zoom state in sync so the layer guards can react to it. */

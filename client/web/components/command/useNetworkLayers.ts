@@ -10,11 +10,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useMap, useMapEvents } from "react-leaflet";
 import type { LatLngBounds } from "leaflet";
 import { fetchRiskHeatmap, fetchRoadSegments, type Bbox } from "@/lib/api/network";
-import type { RiskHeatmapCell, RoadSegment } from "@/lib/types/api";
+import type { RiskHeatmapCell, RiskHorizon, RiskType, RoadSegment } from "@/lib/types/api";
 
 // Pad the requested box slightly beyond the viewport so a small drag doesn't
 // immediately reveal unpainted edges.
-const PAD = 0.15;
+const PAD = 0.3;
 
 function boundsToBbox(b: LatLngBounds): Bbox {
   const latPad = (b.getNorth() - b.getSouth()) * PAD;
@@ -27,22 +27,36 @@ function boundsToBbox(b: LatLngBounds): Bbox {
   };
 }
 
-/** Fetch only when the view moved enough to matter — a 1px nudge shouldn't refetch. */
-function movedEnough(a: Bbox | null, b: Bbox, zoomChanged: boolean): boolean {
-  if (!a || zoomChanged) return true;
-  const w = b.maxLon - b.minLon;
-  const h = b.maxLat - b.minLat;
-  return (
-    Math.abs(a.minLon - b.minLon) > w * 0.25 ||
-    Math.abs(a.minLat - b.minLat) > h * 0.25 ||
-    Math.abs(a.maxLon - b.maxLon) > w * 0.25 ||
-    Math.abs(a.maxLat - b.maxLat) > h * 0.25
-  );
+// Geometry is simplified below this zoom, so crossing it needs fresh data.
+const DETAIL_ZOOM = 13;
+
+/**
+ * Refetch only when what's on screen is no longer covered by what we already
+ * have. Panning inside the padded box, or zooming in/out a little, reuses the
+ * data on hand: refetching (and repainting thousands of lines) on every wheel
+ * tick is what made the map stutter.
+ */
+function needsFetch(
+  last: Bbox | null,
+  view: Bbox,
+  zoom: number,
+  lastZoom: number | null,
+  wasTruncated: boolean,
+): boolean {
+  if (!last || lastZoom == null) return true;
+  const covered =
+    view.minLon >= last.minLon && view.minLat >= last.minLat && view.maxLon <= last.maxLon && view.maxLat <= last.maxLat;
+  if (!covered) return true;
+  if (zoom >= DETAIL_ZOOM !== lastZoom >= DETAIL_ZOOM) return true;
+  // The server capped the last answer: zooming well in shrinks the box, so a
+  // new request now returns the detail that was cut off.
+  if (wasTruncated && zoom >= lastZoom + 1.5) return true;
+  return false;
 }
 
-type Options = { roadsEnabled: boolean; riskEnabled: boolean };
+type Options = { roadsEnabled: boolean; riskEnabled: boolean; riskHorizon?: RiskHorizon; riskType?: RiskType };
 
-export function useNetworkLayers({ roadsEnabled, riskEnabled }: Options) {
+export function useNetworkLayers({ roadsEnabled, riskEnabled, riskHorizon = "24h", riskType }: Options) {
   const map = useMap();
   const [segments, setSegments] = useState<RoadSegment[]>([]);
   const [risk, setRisk] = useState<RiskHeatmapCell[]>([]);
@@ -51,6 +65,7 @@ export function useNetworkLayers({ roadsEnabled, riskEnabled }: Options) {
 
   const lastBbox = useRef<Bbox | null>(null);
   const lastZoom = useRef<number | null>(null);
+  const wasTruncated = useRef(false);
   // Guards against a slow response for an old viewport overwriting a newer
   // one — the user pans faster than the network answers.
   const requestSeq = useRef(0);
@@ -66,8 +81,10 @@ export function useNetworkLayers({ roadsEnabled, riskEnabled }: Options) {
       }
 
       const zoom = map.getZoom();
-      const bbox = boundsToBbox(map.getBounds());
-      if (!force && !movedEnough(lastBbox.current, bbox, zoom !== lastZoom.current)) return;
+      const b = map.getBounds();
+      const view: Bbox = { minLon: b.getWest(), minLat: b.getSouth(), maxLon: b.getEast(), maxLat: b.getNorth() };
+      if (!force && !needsFetch(lastBbox.current, view, zoom, lastZoom.current, wasTruncated.current)) return;
+      const bbox = boundsToBbox(b);
       lastBbox.current = bbox;
       lastZoom.current = zoom;
 
@@ -76,7 +93,7 @@ export function useNetworkLayers({ roadsEnabled, riskEnabled }: Options) {
       try {
         const [segs, cells] = await Promise.all([
           roadsEnabled ? fetchRoadSegments(bbox, zoom).catch(() => [] as RoadSegment[]) : Promise.resolve([]),
-          riskEnabled ? fetchRiskHeatmap(bbox, { horizon: "24h" }).catch(() => [] as RiskHeatmapCell[]) : Promise.resolve([]),
+          riskEnabled ? fetchRiskHeatmap(bbox, { horizon: riskHorizon, riskType }).catch(() => [] as RiskHeatmapCell[]) : Promise.resolve([]),
         ]);
         if (seq !== requestSeq.current) return; // a newer request already won
         setSegments(segs);
@@ -84,18 +101,19 @@ export function useNetworkLayers({ roadsEnabled, riskEnabled }: Options) {
         // Both endpoints cap at 5000 rows. Hitting the cap means the user is
         // looking at more network than the API will return, so the layer is
         // incomplete — say so rather than implying full coverage.
-        setTruncated(segs.length >= 5000 || cells.length >= 5000);
+        wasTruncated.current = segs.length >= 5000 || cells.length >= 5000;
+        setTruncated(wasTruncated.current);
       } finally {
         if (seq === requestSeq.current) setLoading(false);
       }
     },
-    [map, roadsEnabled, riskEnabled],
+    [map, roadsEnabled, riskEnabled, riskHorizon, riskType],
   );
 
   useMapEvents({
     moveend: () => {
       if (debounce.current) clearTimeout(debounce.current);
-      debounce.current = setTimeout(() => load(), 350);
+      debounce.current = setTimeout(() => load(), 450);
     },
   });
 
