@@ -12,12 +12,13 @@
 
 import type { SupplyGap } from "@/lib/types/api";
 import { num, titleize } from "@/lib/format";
-import { IconPackage, IconTriangleAlert } from "@/components/marketing/icons";
+import { IconPackage } from "@/components/marketing/icons";
+import { Chip, Empty, SurfaceHead } from "@/components/ui/ix";
 
-const SEVERITY_CHIP: Record<SupplyGap["severity"], string> = {
-  watch: "bg-sky-50 text-sky-700 ring-sky-100",
-  shortage: "bg-amber-50 text-amber-700 ring-amber-100",
-  critical: "bg-red-50 text-red-700 ring-red-100",
+const SEVERITY_COLOR: Record<SupplyGap["severity"], string> = {
+  watch: "#0284c7",
+  shortage: "#d97706",
+  critical: "#d92d20",
 };
 
 function daysLabel(v: string | number | null | undefined): string {
@@ -39,72 +40,49 @@ function daysTone(v: string | number | null | undefined): string {
 
 export function SupplyGapPanel({ gaps, compact = false }: { gaps: SupplyGap[]; compact?: boolean }) {
   const shown = compact ? gaps.slice(0, 6) : gaps;
+  const cut = gaps.filter((g) => g.is_cut_off).length;
 
   return (
-    <div className="glass-panel-light flex h-full flex-col overflow-hidden rounded-2xl">
-      <div className="flex items-center justify-between border-b border-neutral-100 px-4 py-3">
-        <h2 className="flex items-center gap-1.5 text-[13px] font-semibold text-neutral-900">
-          <IconPackage className="h-3.5 w-3.5 text-teal-600" />
-          Supply gaps
-        </h2>
-        {gaps.some((g) => g.is_cut_off) && (
-          <span className="flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 ring-1 ring-inset ring-red-100">
-            <IconTriangleAlert className="h-2.5 w-2.5" />
-            {gaps.filter((g) => g.is_cut_off).length} cut off
-          </span>
-        )}
-      </div>
+    <section className="ix-surface flex h-full flex-col overflow-hidden">
+      <SurfaceHead
+        title="Supply gaps"
+        hint="Days of stock left, worst first"
+        right={cut > 0 ? <Chip tone="red">{cut} cut off</Chip> : undefined}
+      />
 
-      <div className="scrollbar-thin flex-1 overflow-y-auto px-2.5 py-2.5">
-        {shown.length === 0 && (
-          <p className="px-3 py-6 text-center text-[12px] text-neutral-400">
-            No supply gaps recorded.
-          </p>
-        )}
-        <ul className="flex flex-col gap-1.5">
-          {shown.map((g) => (
-            <li
-              key={g.gap_id}
-              className={`rounded-xl border px-3 py-2.5 ${
-                g.is_cut_off ? "border-red-200 bg-red-50/50" : "border-neutral-100 bg-white"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="truncate text-[12.5px] font-semibold text-neutral-900">
-                    {g.zone?.name ?? (g.zone_id != null ? `Zone ${g.zone_id}` : "Unzoned")}
+      <div className="scrollbar-thin flex-1 overflow-y-auto">
+        {shown.length === 0 ? (
+          <Empty title="No supply gaps" hint="Every tracked zone has stock." icon={<IconPackage className="h-5 w-5" />} />
+        ) : (
+          <ul className="ix-list">
+            {shown.map((g) => (
+              <li key={g.gap_id} className="ix-row" style={{ ["--rail" as string]: g.is_cut_off ? "#d92d20" : SEVERITY_COLOR[g.severity] }}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="ix-row-title truncate !text-[13px]">
+                      {g.zone?.name ?? (g.zone_id != null ? `Zone ${g.zone_id}` : "Unzoned")}
+                    </span>
+                    <Chip color={SEVERITY_COLOR[g.severity]}>{g.severity}</Chip>
                   </div>
-                  <div className="mt-0.5 text-[11px] capitalize text-neutral-500">
-                    {titleize(g.commodity_type)}
-                    {g.priority && <span className="text-neutral-400"> · {titleize(g.priority)}</span>}
+                  <div className="ix-row-meta">
+                    <span>{titleize(g.commodity_type)}</span>
+                    {g.priority && <span>{titleize(g.priority)} priority</span>}
+                    {g.is_cut_off && <span className="font-semibold text-red-600">No route in</span>}
                   </div>
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wide ring-1 ring-inset ${SEVERITY_CHIP[g.severity]}`}>
-                  {g.severity}
-                </span>
-              </div>
-
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <span className={`text-[13px] font-bold tabular-nums ${daysTone(g.stock_days_remaining)}`}>
-                  {daysLabel(g.stock_days_remaining)}
-                  <span className="ml-1 text-[10px] font-medium text-neutral-400">of stock</span>
-                </span>
-                {g.is_cut_off && (
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-red-600">
-                    No route in
-                  </span>
-                )}
-              </div>
-            </li>
-          ))}
-        </ul>
+                <div className="shrink-0 text-right">
+                  <div className={`text-[18px] font-bold leading-none tabular-nums ${daysTone(g.stock_days_remaining)}`}>{daysLabel(g.stock_days_remaining)}</div>
+                  <div className="mt-1 text-[10.5px] text-[color:var(--ix-ink-4)]">of stock</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {compact && gaps.length > shown.length && (
-        <div className="border-t border-neutral-100 px-4 py-2 text-[11px] text-neutral-400">
-          +{gaps.length - shown.length} more
-        </div>
+        <div className="border-t border-[color:var(--ix-line)] px-4 py-2 text-[11.5px] text-[color:var(--ix-ink-3)]">+{gaps.length - shown.length} more on Situation</div>
       )}
-    </div>
+    </section>
   );
 }
