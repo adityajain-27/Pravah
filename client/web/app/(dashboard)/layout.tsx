@@ -1,3 +1,4 @@
+import "./interior.css";
 import { AuthGuard } from "@/components/command/AuthGuard";
 import { SmoothScrollProvider } from "@/components/providers/SmoothScrollProvider";
 import { Toaster } from "@/components/ui/toast";
