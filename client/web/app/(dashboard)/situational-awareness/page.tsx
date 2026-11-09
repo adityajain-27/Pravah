@@ -13,45 +13,13 @@
 
 import { useEffect, useState } from "react";
 import { useDashboardStore } from "@/store/dashboardStore";
-import { CommandNav } from "@/components/command/CommandNav";
 import { SupplyGapPanel } from "@/components/command/SupplyGapPanel";
 import { BottleneckPanel } from "@/components/command/BottleneckPanel";
 import { BridgePanel } from "@/components/command/BridgePanel";
 import { DistrictConnectivityPanel } from "@/components/command/DistrictConnectivityPanel";
 import { PredictionRefresh } from "@/components/command/PredictionRefresh";
 import { num, timeAgo } from "@/lib/format";
-import { IconTriangleAlert, IconPackage, IconRoute, IconLoader2 } from "@/components/marketing/icons";
-
-function Stat({
-  icon,
-  label,
-  value,
-  sub,
-  tone = "neutral",
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  sub?: string;
-  tone?: "neutral" | "danger" | "warn";
-}) {
-  const ring =
-    tone === "danger"
-      ? "bg-red-50 text-red-600"
-      : tone === "warn"
-        ? "bg-amber-50 text-amber-600"
-        : "bg-teal-50 text-teal-600";
-  return (
-    <div className="glass-panel-light flex items-center gap-3 rounded-2xl px-4 py-3.5 shadow-sm transition-all hover:shadow">
-      <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ring}`}>{icon}</span>
-      <div className="min-w-0 leading-tight">
-        <div className="text-[10.5px] font-medium uppercase tracking-wide text-neutral-400">{label}</div>
-        <div className="text-[19px] font-semibold text-neutral-900">{value}</div>
-        {sub && <div className="truncate text-[11px] text-neutral-400">{sub}</div>}
-      </div>
-    </div>
-  );
-}
+import { PageShell, Stat, StatStrip } from "@/components/ui/ix";
 
 export default function SituationalAwarenessPage() {
   const supplyGaps = useDashboardStore((s) => s.supplyGaps);
@@ -86,108 +54,33 @@ export default function SituationalAwarenessPage() {
   const disruptedSegments = bottlenecks.reduce((n, b) => n + b.disrupted_segment_count, 0);
 
   return (
-    <div className="bg-command flex min-h-dvh flex-col">
-      <CommandNav />
+    <PageShell
+      eyebrow={situationalLastUpdated ? `Live · updated ${timeAgo(situationalLastUpdated)}` : "Live"}
+      title="Situational awareness"
+      subtitle="Where supply is running out, and which corridors are causing it."
+      width="wide"
+      actions={
+        <button onClick={handleManualRefresh} disabled={refreshing} className="ix-btn ix-btn-quiet ix-btn-sm">
+          {refreshing ? "Syncing…" : "Refresh"}
+        </button>
+      }
+    >
+      <StatStrip>
+        <Stat label="Zones cut off" value={cutOff.length} sub={cutOff.length ? "no viable route in" : "all zones reachable"} tone={cutOff.length ? "red" : "green"} />
+        <Stat label="Critical gaps" value={critical.length} sub={`${supplyGaps.length} tracked in total`} tone={critical.length ? "amber" : "green"} />
+        <Stat label="Lowest stock" value={soonest ? (soonest.days < 1 ? "<1" : soonest.days.toFixed(1)) : "—"} unit={soonest ? "days" : undefined} sub={soonest?.zone} tone={soonest && soonest.days <= 3 ? "red" : "teal"} />
+        <Stat label="Disrupted segments" value={disruptedSegments} sub={`across ${bottlenecks.length} corridor${bottlenecks.length === 1 ? "" : "s"}`} tone={disruptedSegments ? "amber" : "green"} />
+      </StatStrip>
 
-      <div className="flex flex-1 flex-col gap-6 px-4 pb-16 pt-4 lg:px-6">
-        {/* Page Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-[19px] font-bold tracking-tight text-neutral-900">Situational awareness</h1>
-              <span className="flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Live DB
-              </span>
-            </div>
-            <p className="mt-0.5 text-[12.5px] text-neutral-500">
-              Where supply is running out, and which corridors are causing it.
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {situationalLastUpdated && (
-              <span className="text-[11px] text-neutral-400">
-                Updated {timeAgo(situationalLastUpdated)}
-              </span>
-            )}
-            <button
-              onClick={handleManualRefresh}
-              disabled={refreshing}
-              className="flex items-center gap-1.5 rounded-full border border-neutral-200 bg-white px-3 py-1.5 text-[11.5px] font-medium text-neutral-700 shadow-sm hover:bg-neutral-50 disabled:opacity-50"
-            >
-              {refreshing ? (
-                <>
-                  <IconLoader2 className="h-3.5 w-3.5 animate-spin text-teal-600" />
-                  <span>Syncing...</span>
-                </>
-              ) : (
-                <>
-                  <span className="text-teal-600 font-bold">↻</span>
-                  <span>Refresh</span>
-                </>
-              )}
-            </button>
-          </div>
+      <div className="flex flex-col gap-5">
+        <div className="grid min-h-0 grid-cols-1 gap-5 lg:grid-cols-2">
+          <div className="h-[420px]"><SupplyGapPanel gaps={supplyGaps} /></div>
+          <div className="h-[420px]"><BottleneckPanel bottlenecks={bottlenecks} /></div>
         </div>
-
-        {/* Top KPI Summary Metrics */}
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat
-            icon={<IconTriangleAlert className="h-4 w-4" />}
-            label="Zones cut off"
-            value={String(cutOff.length)}
-            sub={cutOff.length ? "no viable route in" : "all zones reachable"}
-            tone={cutOff.length ? "danger" : "neutral"}
-          />
-          <Stat
-            icon={<IconPackage className="h-4 w-4" />}
-            label="Critical gaps"
-            value={String(critical.length)}
-            sub={`${supplyGaps.length} tracked in total`}
-            tone={critical.length ? "warn" : "neutral"}
-          />
-          <Stat
-            icon={<IconPackage className="h-4 w-4" />}
-            label="Lowest stock"
-            value={soonest ? (soonest.days < 1 ? "<1 day" : `${soonest.days.toFixed(1)} d`) : "—"}
-            sub={soonest?.zone}
-            tone={soonest && soonest.days <= 3 ? "danger" : "neutral"}
-          />
-          <Stat
-            icon={<IconRoute className="h-4 w-4" />}
-            label="Disrupted segments"
-            value={String(disruptedSegments)}
-            sub={`across ${bottlenecks.length} corridor${bottlenecks.length === 1 ? "" : "s"}`}
-            tone={disruptedSegments ? "warn" : "neutral"}
-          />
-        </div>
-
-        {/* Core Tactical Panels: Supply Gaps & Corridor Bottlenecks */}
-        <div className="grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="h-[420px]">
-            <SupplyGapPanel gaps={supplyGaps} />
-          </div>
-          <div className="h-[420px]">
-            <BottleneckPanel bottlenecks={bottlenecks} />
-          </div>
-        </div>
-
-        {/* 1. Live District Connectivity & Accessibility Table */}
-        <section className="w-full">
-          <DistrictConnectivityPanel />
-        </section>
-
-        {/* 2. Bridges & Load Limit Registry Table */}
-        <section className="w-full">
-          <BridgePanel />
-        </section>
-
-        {/* 3. Re-score Risk Predictions (Admin role restricted) */}
-        <section className="w-full">
-          <PredictionRefresh />
-        </section>
+        <DistrictConnectivityPanel />
+        <BridgePanel />
+        <PredictionRefresh />
       </div>
-    </div>
+    </PageShell>
   );
 }

@@ -30,6 +30,9 @@ export default function CommandCenterPage() {
   const connect = useDashboardStore((s) => s.connect);
   const supplyGaps = useDashboardStore((s) => s.supplyGaps);
   const bottlenecks = useDashboardStore((s) => s.bottlenecks);
+  const disruptions = useDashboardStore((s) => s.disruptions);
+  const pendingReports = useDashboardStore((s) => s.pendingReportCount);
+  const activeCount = disruptions.filter((d) => d.status === "active").length;
 
   // Opens the single app-wide realtime connection for as long as this
   // screen is mounted. In production this is the Socket.io client from
@@ -40,46 +43,62 @@ export default function CommandCenterPage() {
   }, [connect]);
 
   return (
-    <div className="bg-command flex min-h-dvh flex-col">
+    <div className="bg-command ix-root flex h-dvh flex-col overflow-hidden">
       <CommandNav />
 
-      {/* Main dashboard content container */}
+      {/* relative: the containing block for IntelligenceDrawer's absolute
+          overlay, so the drawer covers the dashboard but never the nav.
+          overflow-y-auto because the bottom strip pushes the page past the
+          viewport — the old layout was viewport-locked with nothing below
+          the map to scroll to. */}
       <motion.div
         variants={stagger}
         initial="hidden"
         animate="show"
-        className="relative mx-auto flex w-full max-w-[1720px] flex-1 flex-col gap-2.5 px-3 py-2.5 lg:gap-3 lg:px-5 lg:py-3"
+        className="scrollbar-thin relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pb-4 lg:px-6 lg:pb-6"
       >
-        {/* KPI metric cards: 5 evenly spaced in one compact row */}
+        <motion.div variants={riseIn} className="flex flex-wrap items-end justify-between gap-3 pt-5">
+          <div>
+            <span className="ix-eyebrow"><i />Live operations</span>
+            <h1 className="ix-title">Command center</h1>
+            <p className="ix-sub">
+              {activeCount === 0
+                ? "All corridors are clear right now."
+                : `${activeCount} active ${activeCount === 1 ? "disruption" : "disruptions"} across the North East`}
+              {pendingReports > 0 ? `, ${pendingReports} ${pendingReports === 1 ? "report" : "reports"} waiting for review.` : "."}
+            </p>
+          </div>
+        </motion.div>
+
         <motion.div variants={riseIn}>
           <TopMetrics />
         </motion.div>
 
-        {/* Balanced 3-column layout:
-            Left: Live Event Stream (~20%)
-            Center: Dominant interactive map (~60%)
-            Right: Recent Alerts & Intelligence (~20%) */}
+        {/* The map gets the most pixels — it's the thing an officer reads
+            first. EventStream left, confidence/alerts right. */}
         <motion.div
           variants={riseIn}
-          className="grid grid-cols-1 gap-2.5 lg:gap-3 lg:h-[calc(100dvh-13.5rem)] lg:min-h-[440px] lg:max-h-[530px] lg:grid-cols-[1fr_3fr_1fr]"
+          className="grid min-h-0 grid-cols-1 gap-3 lg:h-[calc(100dvh-19rem)] lg:min-h-[420px] lg:grid-cols-[280px_1fr_300px]"
         >
-          <div className="order-2 h-[420px] lg:order-1 lg:h-full">
+          <div className="hidden min-h-0 lg:block">
             <EventStream />
           </div>
-          <div className="order-1 h-[460px] lg:order-2 lg:h-full">
+          <div className="min-h-[380px]">
             <CommandMap />
           </div>
-          <div className="order-3 h-[420px] lg:order-3 lg:h-full">
+          <div className="hidden min-h-0 lg:block">
             <IntelligencePanel />
           </div>
         </motion.div>
 
-        {/* Bottom situational awareness sections */}
-        <motion.div variants={riseIn} className="grid grid-cols-1 gap-2.5 lg:gap-3 lg:grid-cols-2">
-          <div className="min-h-[220px]">
+        {/* Bottom strip: the two situational-awareness reads plus the fleet
+            roster. Compact mode caps each at 6 rows — the full lists live on
+            /situational-awareness. */}
+        <motion.div variants={riseIn} className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+          <div className="max-h-[300px] min-h-[220px]">
             <SupplyGapPanel gaps={supplyGaps} compact />
           </div>
-          <div className="min-h-[220px]">
+          <div className="max-h-[300px] min-h-[220px]">
             <BottleneckPanel bottlenecks={bottlenecks} compact />
           </div>
         </motion.div>
